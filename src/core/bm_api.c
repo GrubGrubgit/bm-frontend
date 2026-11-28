@@ -692,8 +692,9 @@ static int abs_cell(int *sx, int *sy) {
   int cx, cy;
   *sx = 0; *sy = 0;
   if (x == 0 || y == 0) return 0;
-  cx = x >> 12; if (cx < 0) cx = 0; if (cx > 7) cx = 7;
-  cy = y >> 12; if (cy < 0) cy = 0; if (cy > 7) cy = 7;
+  // out-of-frame (gatehouse beyond the 32x32-block level) rejects: dot hides, nothing marks
+  cx = x >> 12; if (cx < 0 || cx > 7) return 0;
+  cy = y >> 12; if (cy < 0 || cy > 7) return 0;
   *sx = cx; *sy = cy;
   return 1;
 }

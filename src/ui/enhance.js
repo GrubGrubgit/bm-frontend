@@ -7,7 +7,7 @@
 // store (per-pack namespace). No doorway matching here (the retired P4
 // shell detector module is kept on disk for cross-check only). Slot map:
 // shell 1..8 <-> engine 0..7. Wasm engine only.
-import { saveEntrance, loadEntrance, saveVisits, loadVisits } from '../pack/store.js';
+import { saveEntrance, loadEntrance, saveVisits } from '../pack/store.js';
 import { visitsHash } from '../pack/minimap.js';
 const LS_KEY = 'bm-enhance-v1';
 const MASTER_KEY = 'bm-enhance-master-v1';
@@ -71,7 +71,7 @@ export function buildEnhancePanel(env) {
     enabled: loadFlag(), master: loadMaster(), mapShow: loadMapShow(),
     pushedMaster: -1, pushedSaving: -1, pushedMap: -1, pushInst: null, enableInp: null, mapInp: null, mapStat: null,
     listEl: null, packKey: null, refreshing: false,
-    visitCache: null, visitCur: -2, visitTimer: 240, visitDirty: false, wasPregame: null, visitHash: null, syncSeq: 0,
+    visitCache: null, visitCur: -2, visitTimer: 240, visitDirty: false, wasPregame: null, visitHash: null, syncSeq: 0, watchTimer: 30,
   };
   const det = document.createElement('details');
   det.id = 'enhanceCtn';
@@ -196,44 +196,23 @@ export function buildEnhancePanel(env) {
       return Array.from(mem.slice(ex.bm_visit_ptr(), ex.bm_visit_ptr() + 128));
     } catch (eR) { return null; }
   }
-  function writeVisitBytes(ex, bytes) {
-    try {
-      if (!ex || !ex.bm_visit_reset || !ex.bm_visit_set) return false;
-      ex.bm_visit_reset();
-      for (var lv = 1; lv <= 16; lv++) for (var sc = 0; sc < 64; sc++) {
-        if ((bytes[(lv - 1) * 8 + (sc >> 3)] >> (sc & 7)) & 1) {
-          try { ex.bm_visit_set(lv, sc % 8, (sc / 8) | 0, 1); } catch (eS) {}
-        }
-      }
-      return true;
-    } catch (eW) { return false; }
-  }
   async function syncVisits(reason) {
+    // Adopt-only: the engine visit_bits is the truth (it rides inside the
+    // freeze/SRAM blob since SAVE_VERSION 2). The IDB record is a snapshot
+    // mirror only -- never restored into the engine, so a fresh boot always
+    // starts clean and a pack switch resets. SRAM entrance loads restore
+    // visits via the blob; save-state replays re-mark naturally.
     var ex = exOf();
-    if (!ex || !ex.bm_visit_ptr || !ex.bm_visit_set || !ex.bm_ram_rd) return;
+    if (!ex || !ex.bm_visit_ptr || !ex.bm_ram_rd) return;
     var seq = ++st.syncSeq;
     try {
       var tag = tagOf();
       var eng = readVisitBytes(ex);
       if (!eng) return;
-      var rec = null;
-      try { rec = await loadVisits(tag.pack); } catch (eL) { rec = null; }
       if (seq !== st.syncSeq) return;
-      var idb = (rec && rec.v === 1 && rec.bytes && rec.bytes.length === 128) ? rec.bytes : null;
-      var merged = new Array(128);
-      var engDiff = false, idbDiff = false;
-      for (var i = 0; i < 128; i++) {
-        var m = eng[i] & 255;
-        if (idb) m = m | (idb[i] & 255);
-        merged[i] = m;
-        if (m !== eng[i]) engDiff = true;
-        if (!idb || m !== (idb[i] & 255)) idbDiff = true;
-      }
-      if (engDiff) writeVisitBytes(ex, merged);
-      if (idbDiff || !idb) {
-        try { await saveVisits(tag.pack, { v: 1, kind: 'visits', pack: tag.pack, packCrc: tag.packCrc, savedAt: new Date().toISOString(), bytes: merged }); } catch (eS2) {}
-      }
-      st.visitCache = merged;
+      try { await saveVisits(tag.pack, { v: 1, kind: 'visits', pack: tag.pack, packCrc: tag.packCrc, savedAt: new Date().toISOString(), bytes: eng }); } catch (eS2) {}
+      st.visitCache = eng.slice ? eng.slice() : eng;
+      try { st.visitHash = visitsHash(eng); } catch (eH) {}
       st.visitDirty = false;
     } catch (eG) {}
   }
@@ -306,9 +285,33 @@ export function buildEnhancePanel(env) {
       try { if (ex.bm_enhanced_set && st.pushedMaster !== (st.master ? 1 : 0)) { ex.bm_enhanced_set(st.master ? 1 : 0); st.pushedMaster = st.master ? 1 : 0; } } catch (e) {}
       try { if (ex.bm_saving_set && st.pushedSaving !== (st.enabled ? 1 : 0)) { ex.bm_saving_set(st.enabled ? 1 : 0); st.pushedSaving = st.enabled ? 1 : 0; } } catch (e) {}
       try { if (ex.bm_map_show_set && st.pushedMap !== (st.mapShow ? 1 : 0)) { ex.bm_map_show_set(st.mapShow ? 1 : 0); st.pushedMap = st.mapShow ? 1 : 0; } } catch (e) {}
+      try {
+        st.watchTimer--;
+        if (st.watchTimer <= 0) {
+          st.watchTimer = 30;
+          try {
+            if (ex.bm_enhanced_get && st.pushedMaster !== -1) {
+              var liveE = ex.bm_enhanced_get() ? 1 : 0, wantE = st.master ? 1 : 0;
+              if (liveE !== wantE) { try { ex.bm_enhanced_set(wantE); } catch (eH1) {} st.pushedMaster = wantE; try { log('enhance: healed enhanced to ' + (wantE ? 'on' : 'OFF')); } catch (eL1) {} }
+            }
+          } catch (eW1) {}
+          try {
+            if (ex.bm_saving_get && st.pushedSaving !== -1) {
+              var liveS = ex.bm_saving_get() ? 1 : 0, wantS = st.enabled ? 1 : 0;
+              if (liveS !== wantS) { try { ex.bm_saving_set(wantS); } catch (eH2) {} st.pushedSaving = wantS; try { log('enhance: healed saves to ' + (wantS ? 'on' : 'off')); } catch (eL2) {} }
+            }
+          } catch (eW2) {}
+          try {
+            if (ex.bm_map_show_get) {
+              var liveM = ex.bm_map_show_get() ? 1 : 0;
+              if (liveM !== (st.mapShow ? 1 : 0)) { st.mapShow = !!liveM; try { storeMapShow(st.mapShow); } catch (eSM) {} try { if (st.mapInp) st.mapInp.checked = !!liveM; } catch (eMI) {} st.pushedMap = liveM; }
+            }
+          } catch (eW3) {}
+        }
+      } catch (eW) {}
       let key = 'stock::unknown';
       try { const t = env.packTag(); key = String(t.pack) + '::' + String(t.packCrc); } catch (e) {}
-      if (key !== st.packKey) { st.packKey = key; refreshList().catch(() => {}); syncVisits('pack'); try { if (ex && ex.bm_map_invalidate) ex.bm_map_invalidate(); } catch (eI) {} }
+      if (key !== st.packKey) { st.packKey = key; refreshList().catch(() => {}); try { if (ex && ex.bm_visit_reset) ex.bm_visit_reset(); } catch (eVR) {} syncVisits('pack'); try { if (ex && ex.bm_map_invalidate) ex.bm_map_invalidate(); } catch (eI) {} }
       try {
         if (ex && ex.bm_visit_cur && ex.bm_ram_rd) {
           var dd = 0, ce = 0;

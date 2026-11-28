@@ -364,7 +364,7 @@ int bm_mem_size(void) {
 // string pointers (uw_caller/max_gap_site). APU has no voice regs
 // (RD(0x4015) returns constant 0; ring+head+tail fully determine audio).
 #define SAVE_MAGIC 0x424D5356u
-#define SAVE_VERSION 1u
+#define SAVE_VERSION 2u
 #define SAVE_MAX 8192u
 #define WAIT_PC0 0xE93Au
 #define WAIT_PC1 0xE93Cu
@@ -374,6 +374,8 @@ static int thaw_flag;
 static int thaw_result;
 static int last_int_pc;
 static uint32_t save_len;
+static void visit_snapshot(uint8_t *d, uint32_t *o);
+static void visit_restore(const uint8_t *d, uint32_t *o, uint32_t ver);
 static void w32(uint8_t *d, uint32_t *o, uint32_t v) { d[(*o)++] = (uint8_t)v; d[(*o)++] = (uint8_t)(v >> 8); d[(*o)++] = (uint8_t)(v >> 16); d[(*o)++] = (uint8_t)(v >> 24); }
 static void w64(uint8_t *d, uint32_t *o, uint64_t v) { w32(d, o, (uint32_t)v); w32(d, o, (uint32_t)(v >> 32)); }
 static uint32_t r32(const uint8_t *d, uint32_t *o) { uint32_t v = d[*o] | ((uint32_t)d[*o+1] << 8) | ((uint32_t)d[*o+2] << 16) | ((uint32_t)d[*o+3] << 24); *o += 4; return v; }
@@ -420,6 +422,7 @@ static uint32_t save_write(uint8_t *d, uint32_t int_pc) {
   for (i = 0; i < 32u; i++) d[o++] = pal[i];
   for (i = 0; i < 256u; i++) d[o++] = oam[i];
   for (i = 0; i < 256u; i++) { w32(d, &o, apu_ring[i].a); w32(d, &o, apu_ring[i].v); w32(d, &o, apu_ring[i].c); }
+  visit_snapshot(d, &o);
   d[8] = (uint8_t)o; d[9] = (uint8_t)(o >> 8); d[10] = (uint8_t)(o >> 16); d[11] = (uint8_t)(o >> 24);
   return o;
 }
@@ -459,6 +462,7 @@ static void save_read(const uint8_t *d) {
   for (i = 0; i < 32u; i++) pal[i] = d[o++];
   for (i = 0; i < 256u; i++) oam[i] = d[o++];
   for (i = 0; i < 256u; i++) { apu_ring[i].a = (uint16_t)r32(d, &o); apu_ring[i].v = (uint8_t)r32(d, &o); apu_ring[i].c = r32(d, &o); }
+  visit_restore(d, &o, d[4] | ((uint32_t)d[5] << 8) | ((uint32_t)d[6] << 16) | ((uint32_t)d[7] << 24));
   for (i = 0; i < 2048u; i++) presnap2_ram[i] = ram[i];
   presnap2_cyc = cycles;
   presnap2_S = S; presnap2_P = P; presnap2_A = A; presnap2_X = X; presnap2_Y = Y; presnap2_pc = nmi_pc;
@@ -480,7 +484,7 @@ void thaw_maybe(void) {
     len = thaw_stage[8] | ((uint32_t)thaw_stage[9] << 8) | ((uint32_t)thaw_stage[10] << 16) | ((uint32_t)thaw_stage[11] << 24);
     if (len < 64 || len > SAVE_MAX) { thaw_result = -1; goto tw_done; }
     if (r32(d, &o) != SAVE_MAGIC) { thaw_result = -2; goto tw_done; }
-    if (r32(d, &o) != SAVE_VERSION) { thaw_result = -3; goto tw_done; }
+    { uint32_t blobver = r32(d, &o); if (blobver != 1u && blobver != SAVE_VERSION) { thaw_result = -3; goto tw_done; } }
     if (r32(d, &o) != len) { thaw_result = -4; goto tw_done; }
     o += 4 * 5;
     { uint32_t frozen_pc = r32(d, &o);
@@ -520,7 +524,7 @@ static int sram_valid_blob(const uint8_t *d, uint32_t len) {
   uint32_t o = 0;
   if (len < 64 || len > SAVE_MAX) return -1;
   if (r32(d, &o) != SAVE_MAGIC) return -2;
-  if (r32(d, &o) != SAVE_VERSION) return -3;
+  { uint32_t blobver = r32(d, &o); if (blobver != 1u && blobver != SAVE_VERSION) return -3; }
   if (r32(d, &o) != len) return -4;
   return 0;
 }
@@ -691,6 +695,37 @@ static int abs_cell(int *sx, int *sy) {
   *sx = cx; *sy = cy;
   return 1;
 }
+// Transit hold (door teleports are 2-phase: the area flips first while X/Y
+// still hold the old room position for ~90 frames, then the position jumps
+// to the doorway spawn). Marking or dotting during the hold would stamp the
+// stale cell into the new level, so visit_mark/visit_cur and both map dots
+// hide until the teleport jump (or a 300-frame timeout / load).
+static int th_area = -1, th_x = 0, th_y = 0, th_hold = 0, th_timer = 0;
+static void transit_note(void) {
+  int area = ram[0x14] & 15;
+  int x = (ram[0x403] << 8) | ram[0x402];
+  int y = (ram[0x405] << 8) | ram[0x404];
+  if (th_area < 0) { th_area = area; th_x = x; th_y = y; return; }
+  if (area != th_area) { th_hold = 1; th_timer = 0; th_area = area; th_x = x; th_y = y; return; }
+  if (th_hold) {
+    int dx = x - th_x; if (dx < 0) dx = -dx;
+    int dy = y - th_y; if (dy < 0) dy = -dy;
+    if (dx + dy > 2048) th_hold = 0;
+    else if (++th_timer > 300) th_hold = 0;
+  }
+  th_x = x; th_y = y;
+}
+int bm_visit_held(void) { return th_hold; }
+static void visit_snapshot(uint8_t *d, uint32_t *o) {
+  uint32_t i;
+  for (i = 0; i < 128u; i++) d[(*o)++] = ((const uint8_t *)visit_bits)[i];
+}
+static void visit_restore(const uint8_t *d, uint32_t *o, uint32_t ver) {
+  uint32_t i;
+  if (ver >= 2u) { for (i = 0; i < 128u; i++) ((uint8_t *)visit_bits)[i] = d[(*o)++]; }
+  else memset(visit_bits, 0, sizeof visit_bits);
+  th_area = -1; th_hold = 0; th_timer = 0;
+}
 static void visit_mark(void) {
   int area = ram[0x14] & 15;
   int lv = area < 8 ? area + 9 : area - 7;
@@ -715,6 +750,7 @@ void bm_visit_set(int lv, int sx, int sy, int v) {
 int bm_visit_cur(void) {
   int area, lv, sx, sy, maxsy;
   if (ram[0xDD] == 0 && ram[0x37E] == 0) return -1;
+  if (th_hold) return -1;
   area = ram[0x14] & 15;
   lv = area < 8 ? area + 9 : area - 7;
   if (!abs_cell(&sx, &sy)) return -1;
@@ -722,7 +758,7 @@ int bm_visit_cur(void) {
   if (sy >= maxsy) sy = maxsy - 1;
   return (lv - 1) * 64 + sy * 8 + sx;
 }
-void bm_visit_reset(void) { memset(visit_bits, 0, sizeof visit_bits); }
+void bm_visit_reset(void) { memset(visit_bits, 0, sizeof visit_bits); th_area = -1; th_hold = 0; th_timer = 0; }
 static int ev5_phase = 0;
 static int ev5_run = 0;
 static int ev5_lastkey = -1;
@@ -910,7 +946,7 @@ static void map_blit(void) {
   rows = map_rows[lv - 1];
   { int cell_ok = abs_cell(&sx, &sy);
     maxsy = (rows + 3) >> 2; if (sy >= maxsy) sy = maxsy - 1;
-    if (!cell_ok) { sx = -1; sy = -1; } }
+    if (!cell_ok || th_hold) { sx = -1; sy = -1; } }
   for (x = MAP_X0 - 1; x <= MAP_X0 + 48; x++) {
     map_put(x, MAP_Y0 - 1, 117, 117, 117);
     map_put(x, MAP_Y0 + 32, 117, 117, 117);
@@ -1049,7 +1085,7 @@ static void map_blit_full(void) {
     int cx0, cy0, dx, dy;
     int blink = (ram[0xBE] == 0) ? 0 : ((frame_no >> 4) & 1);
     uint8_t dr = blink ? 252 : 248, dg = blink ? 252 : 56, db = blink ? 252 : 56;
-    if (!abs_cell(&sx, &sy)) { sx = -1; sy = -1; }
+    if (th_hold || !abs_cell(&sx, &sy)) { sx = -1; sy = -1; }
     if (sy >= maxsy) sy = maxsy - 1;
     if (sx < 0 || sy < 0) return;
     cx0 = FM_X0 + sx * FM_CW + 4; cy0 = Y0 + sy * FM_CH + 2;
@@ -1225,6 +1261,7 @@ static void engine_reset_to_title(void) {
   pending_warp = -1; pending_warp_raw = -1; oracle_align_done = 0;
   bm_trap_seen = 0; bm_trap_val = 0; bm_trap_name[0] = 0; apu_head = 0; apu_tail = 0;
   memset(visit_bits, 0, sizeof visit_bits);
+  th_area = -1; th_hold = 0; th_timer = 0;
   memset(map_valid, 0, sizeof map_valid);
   pad_sample_fn = pad_fn;
   nmi_fire_fn = nmi_frame;
@@ -1381,7 +1418,7 @@ void menu_tick(void) {
     ev5_phase = 0; ev5_run = 0; ev5_lastkey = -1; ev5_cursor = 0; ev5_cool = 0; ev5_pending_save = -1; ev5_pending_down = 0; ev5_down_inj = 0; ev5_snap_taken = 0; ev5_saw_one = 0; ev5_be0run = 0; ev5_curside = -1; ev5_curside = -1;
     return;
   }
-  if (gameplay) visit_mark();
+  if (gameplay) { transit_note(); if (!th_hold) visit_mark(); }
   if (pmenu_swallow_cd > 0) pmenu_swallow_cd--;
   if (pmenu_inject > 0) pmenu_inject--;
   if (ev5_down_inj > 0) ev5_down_inj--;  // frame-counted: one NMI tick per poll-visible frame, exactly like a stock 8f tap

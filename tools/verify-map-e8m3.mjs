@@ -1,5 +1,5 @@
 // E8-M3 engine HUD minimap: abstract room grid (Metroid-style).
-// Fixed 48x32 box top-right: 6x4 cell per screen, 5x3 visited fill,
+// 64x40 viewport into 96x64 backing (12x8 cells), follows player, clamped, no wrap.
 // dark unvisited, gold door notches, 2x2 blinking player dot.
 // Run: node tools/verify-map-e8m3.mjs (from frontend/)
 import { readFileSync } from 'fs';
@@ -142,7 +142,7 @@ ok('walk runs clean (both hit gameplay)', !RB.trap && !RA.trap && outB[900].cur 
     for (let y = 0; y < 240; y++) for (let x = 0; x < 256; x++) {
       const o = (y * 256 + x) * 4;
       if (a[o] !== b[o] || a[o + 1] !== b[o + 1] || a[o + 2] !== b[o + 2]) {
-        if (x >= 195 && x <= 244 && y >= 9 && y <= 42) nIn++;
+        if (x >= 187 && x <= 252 && y >= 3 && y <= 44) nIn++;
         else { nOut++; if (detail === '') detail = 'f' + f + ' x' + x + ' y' + y; }
       }
     }
@@ -151,7 +151,28 @@ ok('walk runs clean (both hit gameplay)', !RB.trap && !RA.trap && outB[900].cur 
   }
   ok('A/B diffs confined to minimap box + box differs', confined, detail + ' inside=' + inside);
 }
-const HX0 = 196, HY0 = 10, HBW = 48, HBH = 32;
+const HX0 = 188, HY0 = 4, HBW = 64, HBH = 40;
+const MCW = 12, MCH = 8, MFW = 10, MFH = 6;
+function mapOxOy(lv, rows, cur, vb) {
+  const maxsy = (rows + 3) >> 2;
+  const bw = 8 * MCW, bh = maxsy * MCH;
+  let sx = -1, sy = -1;
+  if (cur >= 0) { const d = decodeCur(cur); if (d && d.lv === lv) { sx = d.sx; sy = d.sy; if (sy >= maxsy) sy = maxsy - 1; } }
+  let ox, oy;
+  if (sx >= 0 && sy >= 0) { ox = sx * MCW + MCW / 2 - HBW / 2 | 0; oy = sy * MCH + MCH / 2 - HBH / 2 | 0; }
+  else {
+    let cnt = 0, sumx = 0, sumy = 0;
+    for (let yy = 0; yy < maxsy; yy++) for (let xx = 0; xx < 8; xx++) {
+      const q = vb[((lv - 1) * 8) + (((yy * 8 + xx) >> 3))];
+      if (((q >> ((yy * 8 + xx) & 7)) & 1)) { cnt++; sumx += xx * MCW + MCW / 2; sumy += yy * MCH + MCH / 2; }
+    }
+    if (cnt) { ox = (sumx / cnt | 0) - HBW / 2 | 0; oy = (sumy / cnt | 0) - HBH / 2 | 0; }
+    else { ox = (bw - HBW) / 2 | 0; oy = (bh - HBH) / 2 | 0; }
+  }
+  if (bw <= HBW) ox = 0; else { if (ox < 0) ox = 0; if (ox > bw - HBW) ox = bw - HBW; }
+  if (bh <= HBH) oy = 0; else { if (oy < 0) oy = 0; if (oy > bh - HBH) oy = bh - HBH; }
+  return { ox, oy, maxsy };
+}
 const C_BG = [5, 5, 18], C_RM = [64, 128, 232], C_GOLD = [248, 184, 0], C_GR = [117, 117, 117];
 const C_W = [252, 252, 252], C_R = [248, 56, 56];
 // Room-grid semantics on the natural walk (f=900): fills track visits,
@@ -162,23 +183,27 @@ const C_W = [252, 252, 252], C_R = [248, 56, 56];
   const rows = mm.levels[d.lv].rows;
   const maxsy = (rows + 3) >> 2;
   const bit = (sx, sy) => { const q = F.vb[((d.lv - 1) * 8) + (((sy * 8 + sx) >> 3))]; return (q >> ((sy * 8 + sx) & 7)) & 1; };
-  const dotX = HX0 + d.sx * 6 + 2, dotY = HY0 + d.sy * 4 + 1;
+  const oo = mapOxOy(d.lv, rows, F.cur, F.vb);
+  const ox = oo.ox, oy = oo.oy;
+  const dotX = HX0 + d.sx * MCW + 4 - ox, dotY = HY0 + d.sy * MCH + 2 - oy;
   const frozen = F.be === 0;
   const blink = (F.fno >> 4) & 1;
   const dotC = frozen ? C_R : (blink ? C_W : C_R);
-  const inDot = (x, y) => x >= dotX && x <= dotX + 1 && y >= dotY && y <= dotY + 1;
+  const inDot = (x, y) => x >= dotX && x <= dotX + 3 && y >= dotY && y <= dotY + 3;
   let bad = 0, detail = '', nW = 0, nR = 0;
   for (let y = HY0; y < HY0 + HBH; y++) for (let x = HX0; x < HX0 + HBW; x++) {
     const o = (y * 256 + x) * 4;
     if (F.bytes[o] === 252 && F.bytes[o + 1] === 252 && F.bytes[o + 2] === 252) nW++;
     if (F.bytes[o] === 248 && F.bytes[o + 1] === 56 && F.bytes[o + 2] === 56) nR++;
   }
-  const expW = dotC === C_W ? 4 : 0;
-  if (nW !== expW || nR !== (4 - expW)) { bad++; detail = 'dot W=' + nW + ' R=' + nR + ' blink=' + blink + ' be=' + F.be; }
-  for (let sy = 0; sy < 8 && bad < 5; sy++) for (let sx = 0; sx < 8 && bad < 5; sx++) {
-    const vis = sy < maxsy && bit(sx, sy);
-    for (let dy = 0; dy < 3 && bad < 5; dy++) for (let dx = 0; dx < 5; dx++) {
-      const x = HX0 + sx * 6 + dx, y = HY0 + sy * 4 + dy;
+  const expW = dotC === C_W ? 16 : 0;
+  if (nW !== expW || nR !== (16 - expW)) { bad++; detail = 'dot W=' + nW + ' R=' + nR + ' blink=' + blink + ' be=' + F.be; }
+  for (let sy = 0; sy < maxsy && bad < 5; sy++) for (let sx = 0; sx < 8 && bad < 5; sx++) {
+    const vis = bit(sx, sy);
+    for (let dy = 1; dy <= MFH && bad < 5; dy++) for (let dx = 1; dx <= MFW; dx++) {
+      const bx = sx * MCW + dx - ox, by = sy * MCH + dy - oy;
+      if (bx < 0 || bx >= HBW || by < 0 || by >= HBH) continue;
+      const x = HX0 + bx, y = HY0 + by;
       const o = (y * 256 + x) * 4;
       const r = F.bytes[o], g = F.bytes[o + 1], b = F.bytes[o + 2];
       if (inDot(x, y)) {
@@ -202,31 +227,41 @@ function expectedBox(F, lv, rows) {
   for (let y = HY0 - 1; y <= HY0 + HBH; y++) { setP(HX0 - 1, y, C_GR); setP(HX0 + HBW, y, C_GR); }
   for (let y = 0; y < HBH; y++) for (let x = 0; x < HBW; x++) setP(HX0 + x, HY0 + y, C_BG);
   const bit = (sx, sy) => { const q = F.vb[((lv - 1) * 8) + (((sy * 8 + sx) >> 3))]; return (q >> ((sy * 8 + sx) & 7)) & 1; };
+  const oob = mapOxOy(lv, rows, F.cur, F.vb);
+  const ox = oob.ox, oy = oob.oy;
   for (let sy = 0; sy < maxsy; sy++) for (let sx = 0; sx < 8; sx++) {
     if (!bit(sx, sy)) continue;
-    for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 5; dx++) setP(HX0 + sx * 6 + dx, HY0 + sy * 4 + dy, C_RM);
+    for (let dy = 1; dy <= MFH; dy++) for (let dx = 1; dx <= MFW; dx++) {
+      const px = sx * MCW + dx - ox, py = sy * MCH + dy - oy;
+      if (px < 0 || px >= HBW || py < 0 || py >= HBH) continue;
+      setP(HX0 + px, HY0 + py, C_RM);
+    }
   }
   for (const s of w.sides) {
     if (s.level !== lv || s.by >= rows) continue;
-    const osx = s.bx >> 2, osy = s.by >> 2, ox = s.bx & 3, oy = s.by & 3;
+    const osx = s.bx >> 2, osy = s.by >> 2, oxx = s.bx & 3, oyy = s.by & 3;
     if (osx < 0 || osx > 7 || osy < 0 || osy >= maxsy) continue;
     if (!bit(osx, osy)) continue;
-    const dn = oy, ds = 3 - oy, dw = ox, de = 3 - ox;
+    const dn = oyy, ds = 3 - oyy, dw = oxx, de = 3 - oxx;
     let edge = 0, m = dn;
     if (ds < m) { m = ds; edge = 1; }
     if (dw < m) { m = dw; edge = 2; }
     if (de < m) { m = de; edge = 3; }
-    const nx = HX0 + osx * 6, ny = HY0 + osy * 4;
-    if (edge === 0) for (let k = 1; k <= 3; k++) setP(nx + k, ny - 1, C_GOLD);
-    else if (edge === 1) for (let k = 1; k <= 3; k++) setP(nx + k, ny + 3, C_GOLD);
-    else if (edge === 2) for (let k = 0; k <= 2; k++) setP(nx - 1, ny + k, C_GOLD);
-    else for (let k = 0; k <= 2; k++) setP(nx + 5, ny + k, C_GOLD);
+    const nx = osx * MCW, ny = osy * MCH;
+    const put = (px, py) => { const vx = px - ox, vy = py - oy; if (vx < 0 || vx >= HBW || vy < 0 || vy >= HBH) return; setP(HX0 + vx, HY0 + vy, C_GOLD); };
+    if (edge === 0) for (let k = 3; k <= 8; k++) put(nx + k, ny - 1);
+    else if (edge === 1) for (let k = 3; k <= 8; k++) put(nx + k, ny + MCH - 1);
+    else if (edge === 2) for (let k = 2; k <= 5; k++) put(nx - 1, ny + k);
+    else for (let k = 2; k <= 5; k++) put(nx + MCW, ny + k);
   }
   const d = decodeCur(F.cur);
   const blink = (F.fno >> 4) & 1;
   const dot = F.be === 0 ? C_R : (blink ? C_W : C_R);
-  const cx0 = HX0 + d.sx * 6 + 2, cy0 = HY0 + d.sy * 4 + 1;
-  setP(cx0, cy0, dot); setP(cx0 + 1, cy0, dot); setP(cx0, cy0 + 1, dot); setP(cx0 + 1, cy0 + 1, dot);
+  for (let ddy = 0; ddy < 4; ddy++) for (let ddx = 0; ddx < 4; ddx++) {
+    const vx = d.sx * MCW + 4 + ddx - ox, vy = d.sy * MCH + 2 + ddy - oy;
+    if (vx < 0 || vx >= HBW || vy < 0 || vy >= HBH) continue;
+    setP(HX0 + vx, HY0 + vy, dot);
+  }
   return exp;
 }
 {
@@ -249,7 +284,7 @@ function expectedBox(F, lv, rows) {
       const o = k * 4, e = exp[k];
       if (F.bytes[o] !== e[0] || F.bytes[o + 1] !== e[1] || F.bytes[o + 2] !== e[2]) { bad++; if (first === '') first = 'k' + k + ' got=' + F.bytes[o] + ',' + F.bytes[o + 1] + ',' + F.bytes[o + 2] + ' exp=' + e.join(','); }
     }
-    if (Object.keys(exp).length !== 1700) { bad++; first = 'expkeys=' + Object.keys(exp).length; }
+    if (Object.keys(exp).length !== 2772) { bad++; first = 'expkeys=' + Object.keys(exp).length; }
   } else { bad++; first = RS.trap || 'no frame'; }
   ok('staged byte-exact box (fills+notches+border+dot)', bad === 0, 'bad=' + bad + ' ' + first);
 }
@@ -335,7 +370,7 @@ function expectedBox(F, lv, rows) {
       const o = (y * 256 + x) * 4;
       if (b[o] !== c[o] || b[o + 1] !== c[o + 1] || b[o + 2] !== c[o + 2]) {
         diffOnOff++;
-        if (x < 195 || x > 244 || y < 9 || y > 42) outRect = false;
+        if (x < 187 || x > 252 || y < 3 || y > 44) outRect = false;
       }
     }
   } else { sameOffA = false; }

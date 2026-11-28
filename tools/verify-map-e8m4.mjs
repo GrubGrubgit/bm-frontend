@@ -100,8 +100,28 @@ function loadPack(ex) {
 }
 function fnv(bytes) { let h = 2166136261; for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 16777219); } return h >>> 0; }
 // Full-map geometry (must match bm_api.c FM_X0/FM_CW/FM_CH + Y0 rule).
-const FM_X0 = 80, FM_CW = 12, FM_CH = 8;
-const fmY0 = (maxsy) => ((140 - maxsy * FM_CH) / 2) | 0;
+const FM_X0 = 56, FM_Y0 = 22, FM_VW = 144, FM_VH = 96, FM_CW = 24, FM_CH = 20;
+const fmY0 = (maxsy) => FM_Y0;
+function fmOxOy(lv, rows, cur, vb, clv) {
+  const maxsy = (rows + 3) >> 2;
+  const bw = 8 * FM_CW, bh = maxsy * FM_CH;
+  let sx = -1, sy = -1;
+  if (lv === clv && cur >= 0) { const d = { lv: ((cur / 64) | 0) + 1, sx: (cur % 64) % 8, sy: (((cur % 64) / 8) | 0) }; if (d.lv === lv) { sx = d.sx; sy = d.sy; if (sy >= maxsy) sy = maxsy - 1; } }
+  let ox, oy;
+  if (sx >= 0 && sy >= 0) { ox = sx * FM_CW + FM_CW / 2 - FM_VW / 2 | 0; oy = sy * FM_CH + FM_CH / 2 - FM_VH / 2 | 0; }
+  else {
+    let cnt = 0, sumx = 0, sumy = 0;
+    for (let yy = 0; yy < maxsy; yy++) for (let xx = 0; xx < 8; xx++) {
+      const q = vb[((lv - 1) * 8) + (((yy * 8 + xx) >> 3))];
+      if (((q >> ((yy * 8 + xx) & 7)) & 1)) { cnt++; sumx += xx * FM_CW + FM_CW / 2; sumy += yy * FM_CH + FM_CH / 2; }
+    }
+    if (cnt) { ox = (sumx / cnt | 0) - FM_VW / 2 | 0; oy = (sumy / cnt | 0) - FM_VH / 2 | 0; }
+    else { ox = (bw - FM_VW) / 2 | 0; oy = (bh - FM_VH) / 2 | 0; }
+  }
+  if (bw <= FM_VW) ox = 0; else { if (ox < 0) ox = 0; if (ox > bw - FM_VW) ox = bw - FM_VW; }
+  if (bh <= FM_VH) oy = 0; else { if (oy < 0) oy = 0; if (oy > bh - FM_VH) oy = bh - FM_VH; }
+  return { ox, oy, maxsy };
+}
 // L1 door cells to mark visited pre-drive (block coords from world sides).
 const w0 = buildWorld(stock);
 const doorCellsL1 = [];
@@ -117,6 +137,7 @@ function markAll(ex, f) {
     for (const c of doorCellsL1) ex.bm_visit_set(1, c[0], c[1], 1);
     ex.bm_visit_set(2, 1, 1, 1);
     ex.bm_visit_set(3, 2, 2, 1);
+    ex.bm_visit_set(6, 5, 0, 1);
   }
 }
 async function drive(o) {
@@ -173,32 +194,40 @@ const OPEN = WALK.concat([{ at: 1200, pad: 8 }, { at: 1300, pad: 4 }, { at: 1350
   const F = R.out[1450];
   const px = (x, y) => { const o = (y * 256 + x) * 4; return [F.bytes[o], F.bytes[o + 1], F.bytes[o + 2]]; };
   const isGray = (p) => p[0] === 117 && p[1] === 117 && p[2] === 117;
-  // L1: rows=32 maxsy=8 Y0=38. Border: x 79/176, y 37/102.
-  ok('map border gray (top/bottom/left/right)', !R.trap && isGray(px(100, 37)) && isGray(px(100, 102)) && isGray(px(79, 50)) && isGray(px(176, 50)) && isGray(px(176, 37)), R.trap);
+  // L1: rows=32 maxsy=8, viewport 144x96 at (56,22). Border x55/200 y21/118.
+  ok('map border gray (top/bottom/left/right)', !R.trap && isGray(px(120, 21)) && isGray(px(120, 118)) && isGray(px(55, 70)) && isGray(px(200, 70)) && isGray(px(200, 21)), R.trap);
   const w = buildWorld(stock);
   const cur = F.cur;
   const dc = cur >= 0 ? { lv: ((cur / 64) | 0) + 1, sx: (cur % 64) % 8, sy: (((cur % 64) / 8) | 0) } : null;
   const brkSet = new Set();
   { const bits = JB[1].bits; for (let bi = 0; bi < 1024; bi++) if ((bits[bi >> 3] >> (bi & 7)) & 1) brkSet.add(bi); }
-  const Y0 = fmY0(8);
+    const oo = fmOxOy(1, 32, F.cur, F.vb, dc ? dc.lv : 1);
+  const ox = oo.ox, oy = oo.oy, maxsy = oo.maxsy, Y0 = FM_Y0;
   const notchXY = (s) => {
-    const osx = s.bx >> 2, osy = s.by >> 2, ox = s.bx & 3, oy = s.by & 3;
-    const dn = oy, ds = 3 - oy, dw = ox, de = 3 - ox;
+    const osx = s.bx >> 2, osy = s.by >> 2, oxx = s.bx & 3, oyy = s.by & 3;
+    const dn = oyy, ds = 3 - oyy, dw = oxx, de = 3 - oxx;
     let edge = 0, m = dn;
     if (ds < m) { m = ds; edge = 1; }
     if (dw < m) { m = dw; edge = 2; }
     if (de < m) { m = de; edge = 3; }
-    const nx = FM_X0 + osx * FM_CW, ny = Y0 + osy * FM_CH;
-    if (edge === 0) return [nx + 4, ny - 1, nx + 7, ny - 1];
-    if (edge === 1) return [nx + 4, ny + FM_CH - 1, nx + 7, ny + FM_CH - 1];
-    if (edge === 2) return [nx - 1, ny + 2, nx - 1, ny + 5];
-    return [nx + FM_CW, ny + 2, nx + FM_CW, ny + 5];
+    const nx = osx * FM_CW, ny = osy * FM_CH;
+    let ax, ay, bx2, by2;
+    if (edge === 0) { ax = nx + 6; ay = ny - 1; bx2 = nx + 17; by2 = ny - 1; }
+    else if (edge === 1) { ax = nx + 6; ay = ny + FM_CH - 1; bx2 = nx + 17; by2 = ny + FM_CH - 1; }
+    else if (edge === 2) { ax = nx - 1; ay = ny + 7; bx2 = nx - 1; by2 = ny + 12; }
+    else { ax = nx + FM_CW; ay = ny + 7; bx2 = nx + FM_CW; by2 = ny + 12; }
+    const vx1 = ax - ox, vy1 = ay - oy, vx2 = bx2 - ox, vy2 = by2 - oy;
+    if (vx1 < 0 || vx1 >= FM_VW || vy1 < 0 || vy1 >= FM_VH) return null;
+    if (vx2 < 0 || vx2 >= FM_VW || vy2 < 0 || vy2 >= FM_VH) return null;
+    return [FM_X0 + vx1, FM_Y0 + vy1, FM_X0 + vx2, FM_Y0 + vy2];
   };
+
   let doorPick = null;
   for (const s of w.sides) {
     if (s.level !== 1 || s.by >= 32) continue;
     if (dc && (s.bx >> 2) === dc.sx && (s.by >> 2) === dc.sy) continue;
     if (brkSet.has(s.by * 32 + s.bx)) continue;
+    if (!notchXY(s)) continue;
     const t = w.sides[s.pair];
     const cross = (s.level <= 8) !== (t.level <= 8);
     if (!doorPick) doorPick = { s, cross };
@@ -206,41 +235,56 @@ const OPEN = WALK.concat([{ at: 1200, pad: 8 }, { at: 1300, pad: 4 }, { at: 1350
   let doorOk = false, doorDetail = 'none';
   if (doorPick) {
     const q = notchXY(doorPick.s);
+    if (!q) { doorOk = false; doorDetail = 'tick clipped'; } else {
     const exp = doorPick.cross ? [252, 252, 252] : [248, 184, 0];
     const p1 = px(q[0], q[1]), p2 = px(q[2], q[3]);
     doorOk = p1[0] === exp[0] && p1[1] === exp[1] && p1[2] === exp[2] && p2[0] === exp[0] && p2[1] === exp[1] && p2[2] === exp[2];
     doorDetail = (doorPick.cross ? 'white' : 'gold') + ' (' + q[0] + ',' + q[1] + ')=' + p1.join(',') + ' (' + q[2] + ',' + q[3] + ')=' + p2.join(',');
   }
+    }
   ok('door notch color (gold intra / white entrance)', !R.trap && doorOk, R.trap || doorDetail);
   const doorSet = new Set(w.sides.filter((s) => s.level === 1).map((s) => s.by * 32 + s.bx));
-  let brkPick = null;
-  for (let bi = 0; bi < 1024; bi++) {
-    if (!brkSet.has(bi) || doorSet.has(bi)) continue;
-    const sx = bi % 32, sy = (bi / 32) | 0;
-    if (dc && (sx >> 2) === dc.sx && (sy >> 2) === dc.sy) continue;
-    brkPick = bi; break;
-  }
+  // L6 breakable: L1 brks all live in screen (1,6), below the L1 player-follow
+  // viewport, so no L1 cyan is ever visible. Mark (5,0) visited (see markAll),
+  // cycle Right 1->2->3->6 and check the centroid viewport (ox=48,oy=0).
   let brkOk = false, brkDetail = 'none';
-  if (brkPick !== null) {
-    const cx0 = FM_X0 + ((brkPick % 32) >> 2) * FM_CW, cy0 = Y0 + (((brkPick / 32) | 0) >> 2) * FM_CH;
-    const a = px(cx0 + 2, cy0), b = px(cx0 + 9, cy0 + FM_CH - 1);
-    brkOk = a[0] === 0 && a[1] === 232 && a[2] === 216 && b[0] === 0 && b[1] === 232 && b[2] === 216;
-    brkDetail = 'bi' + brkPick + ' a=' + a.join(',') + ' b=' + b.join(',');
+  {
+    const RL6 = await drive({ span: 1700, rec: false, taps: OPEN.concat([{ at: 1500, pad: 128 }, { at: 1540, pad: 128 }, { at: 1580, pad: 128 }]), frames: [1600], out: {}, onFrame: markAll });
+    const F6 = RL6.out[1600];
+    if (!RL6.trap && F6 && F6.mylv === 6) {
+      const ex6 = RL6.ex;
+      let cnt = 0, sumx = 0, sumy = 0;
+      for (let yy = 0; yy < 8; yy++) for (let xx = 0; xx < 8; xx++) {
+        if (ex6.bm_visit_get(6, xx, yy)) { cnt++; sumx += xx * FM_CW + FM_CW / 2; sumy += yy * FM_CH + FM_CH / 2; }
+      }
+      let ox6 = 0, oy6 = 0;
+      if (cnt) { ox6 = (sumx / cnt | 0) - FM_VW / 2 | 0; oy6 = (sumy / cnt | 0) - FM_VH / 2 | 0; }
+      if (ox6 < 0) ox6 = 0; if (ox6 > 8 * FM_CW - FM_VW) ox6 = 8 * FM_CW - FM_VW;
+      if (oy6 < 0) oy6 = 0; if (oy6 > 8 * FM_CH - FM_VH) oy6 = 8 * FM_CH - FM_VH;
+      const px6 = (x, y) => { const o = (y * 256 + x) * 4; return [F6.bytes[o], F6.bytes[o + 1], F6.bytes[o + 2]]; };
+      const a = px6(140, 22), b = px6(140, 41);
+      brkOk = cnt > 0 && ex6.bm_visit_get(6, 5, 0) === 1 && ox6 === 48 && oy6 === 0 && a[0] === 0 && a[1] === 232 && a[2] === 216 && b[0] === 0 && b[1] === 232 && b[2] === 216;
+      brkDetail = 'cnt' + cnt + ' ox' + ox6 + ' oy' + oy6 + ' mylv' + F6.mylv + ' a=' + a.join(',') + ' b=' + b.join(',');
+    } else {
+      brkDetail = RL6.trap || ('mylv=' + (F6 && F6.mylv));
+    }
   }
-  ok('breakable cell border cyan', !R.trap && brkOk, R.trap || brkDetail);
+  ok('breakable cell border cyan (L6 5,0 viewport)', !R.trap && brkOk, R.trap || brkDetail);
   // Unvisited cell stays dark: first L1 cell with no door, no brk, not current.
   let fogOk = false, fogDetail = 'none';
   {
     const occ = new Set(doorSet);
     for (const b of brkSet) occ.add((((b / 32) | 0) >> 2) * 8 + ((b % 32) >> 2));
-    let pick = null;
+    let pick = null, pickVx = 0, pickVy = 0;
     for (let cy = 0; cy < 8 && !pick; cy++) for (let cx = 0; cx < 8 && !pick; cx++) {
       if (occ.has(cy * 8 + cx)) continue;
       if (dc && cx === dc.sx && cy === dc.sy) continue;
-      pick = [cx, cy];
+      const vx = cx * FM_CW + 12 - ox, vy = cy * FM_CH + 10 - oy;
+      if (vx < 0 || vx >= FM_VW || vy < 0 || vy >= FM_VH) continue;
+      pick = [cx, cy]; pickVx = vx; pickVy = vy;
     }
     if (pick) {
-      const c = px(FM_X0 + pick[0] * FM_CW + 6, Y0 + pick[1] * FM_CH + 4);
+      const c = px(FM_X0 + pickVx, FM_Y0 + pickVy);
       fogOk = c[0] === 5 && c[1] === 5 && c[2] === 18;
       fogDetail = 'cell' + pick.join(',') + ' c=' + c.join(',');
     }
@@ -249,21 +293,23 @@ const OPEN = WALK.concat([{ at: 1200, pad: 8 }, { at: 1300, pad: 4 }, { at: 1350
   // Visited fill: door cell center shows room fill.
   let fillOk = false, fillDetail = 'none';
   if (doorPick) {
-    const c = px(FM_X0 + ((doorPick.s.bx >> 2)) * FM_CW + 6, Y0 + ((doorPick.s.by >> 2)) * FM_CH + 4);
+    const fx = ((doorPick.s.bx >> 2)) * FM_CW + 12 - ox, fy = ((doorPick.s.by >> 2)) * FM_CH + 10 - oy;
+    const c = (fx >= 0 && fx < FM_VW && fy >= 0 && fy < FM_VH) ? px(FM_X0 + fx, FM_Y0 + fy) : [0,0,0];
     fillOk = c[0] === 64 && c[1] === 128 && c[2] === 232;
     fillDetail = 'c=' + c.join(',');
   }
   ok('visited cell shows room fill', !R.trap && fillOk, R.trap || fillDetail);
   let dotOk = false, dotDetail = 'none';
   if (dc && dc.lv === 1) {
-    const cx = FM_X0 + dc.sx * FM_CW + 4, cy = Y0 + dc.sy * FM_CH + 2;
-    const c = px(cx + 1, cy + 1);
+    const dx0 = dc.sx * FM_CW + 9 - ox, dy0 = dc.sy * FM_CH + 7 - oy;
+    const c = (dx0+2 >= 0 && dx0+2 < FM_VW && dy0+2 >= 0 && dy0+2 < FM_VH) ? px(FM_X0 + dx0 + 2, FM_Y0 + dy0 + 2) : [0,0,0];
+    const cx = FM_X0 + dx0, cy = FM_Y0 + dy0;
     const blink = (F.be === 0) ? 0 : ((F.fno >> 4) & 1);
     const exp = blink ? [252, 252, 252] : [248, 56, 56];
     dotOk = c[0] === exp[0] && c[1] === exp[1] && c[2] === exp[2];
     dotDetail = 'cx' + cx + ' cy' + cy + ' be=' + F.be + ' fno=' + F.fno + ' c=' + c.join(',');
   }
-  ok('player dot 4x4 (BE-aware frozen/blink)', !R.trap && dotOk, R.trap || dotDetail);
+  ok('player dot 6x6 (BE-aware frozen/blink)', !R.trap && dotOk, R.trap || dotDetail);
   const G = R.out;
   const M2 = (await drive({ span: 1450, rec: false, taps: OPEN.slice(0, 3), frames: [1340], out: {}, onFrame: markAll })).out[1340];
   let cornerSame = true;
@@ -272,7 +318,7 @@ const OPEN = WALK.concat([{ at: 1200, pad: 8 }, { at: 1300, pad: 4 }, { at: 1350
     if (F.bytes[o] !== M2.bytes[o] || F.bytes[o + 1] !== M2.bytes[o + 1] || F.bytes[o + 2] !== M2.bytes[o + 2]) cornerSame = false;
   }
   let inside = 0;
-  for (let y = 38; y <= 102; y++) for (let x = 80; x <= 176; x++) {
+  for (let y = 22; y <= 117; y++) for (let x = 56; x <= 199; x++) {
     const o = (y * 256 + x) * 4;
     if (F.bytes[o] !== M2.bytes[o] || F.bytes[o + 1] !== M2.bytes[o + 1] || F.bytes[o + 2] !== M2.bytes[o + 2]) inside++;
   }
@@ -288,7 +334,7 @@ const OPEN = WALK.concat([{ at: 1200, pad: 8 }, { at: 1300, pad: 4 }, { at: 1350
   const ph = (f) => (R.out[f] ? R.out[f].dbg & 255 : -99);
   const cu = (f) => (R.out[f] ? (R.out[f].dbg >> 8) & 255 : -99);
   ok('cycle Right 1->2->3, Up 3->2', !R.trap && g(1520) === 2 && g(1560) === 3 && g(1600) === 2, R.trap || ([1520, 1560, 1600].map((f) => f + '=' + g(f)).join(' ')));
-  ok('Left 2->1, Left wraps 1->3 skipping unentered, Right wraps 3->1', !R.trap && g(1640) === 1 && g(1680) === 3 && g(1720) === 1, R.trap || ([1640, 1680, 1720].map((f) => f + '=' + g(f)).join(' ')));
+  ok('Left 2->1, Left clamps at 1 (no wrap), Right 1->2', !R.trap && g(1640) === 1 && g(1680) === 1 && g(1720) === 2, R.trap || ([1640, 1680, 1720].map((f) => f + '=' + g(f)).join(' ')));
   ok('B back to main cursor MAP + A reopens', !R.trap && ph(1780) === 1 && cu(1780) === 1 && ph(1840) === 4, R.trap || ('1780 ph=' + ph(1780) + ' cu=' + cu(1780) + ' 1840 ph=' + ph(1840)));
 }
 {

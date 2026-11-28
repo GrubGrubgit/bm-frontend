@@ -13,7 +13,8 @@ manifest.webmanifest + sw.js), writes dist/www/ with:
 Fails loudly if any expected anchor is missing or any https:// URL
 survives in the shipped HTML/JS (all game code + art must be local).
 
-Usage: python3 tools/packaging/make-www.py [--version 0.2.0]
+Usage: python3 tools/packaging/make-www.py [--version X.Y.Z]
+(default: frontend/VERSION file, else 0.2.0)
 """
 import argparse
 import json
@@ -48,9 +49,12 @@ def git_sha():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--version", default="0.2.0")
+    ap.add_argument("--version", default=None)
     args = ap.parse_args()
     ver = args.version
+    if not ver:
+        ver_file = REPO / "VERSION"
+        ver = ver_file.read_text(encoding="utf-8").strip() if ver_file.is_file() else "0.2.0"
 
     for name in ("index.html", "src", "manifest.webmanifest", "sw.js"):
         if not (REPO / name).exists():

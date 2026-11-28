@@ -72,6 +72,17 @@ A full pack editor that rebuilds the game's data tables from your ROM:
   as the dev server. No permissions, no network, no storage permission —
   supply the ROM once in-app and the pack persists there.
 
+## Versioning
+
+- Single source: frontend/VERSION (semver, currently 0.3.0). Bump it with
+  every user-facing release.
+- The PWA bundle (tools/packaging/make-www.py) and the APK build
+  (android/apk_build.sh) both stamp it into PACKAGING.json, shown in-app
+  as www vX.Y.Z and embedded in bug reports, plus the service-worker
+  cache name. The APK also takes versionName from it and a monotonic
+  versionCode from git rev-list --count HEAD.
+- Release tags are semver (v0.3.0); the old date-based tags stay as history.
+
 ## Sibling repos
 
 - Engine: [bm-recomp](https://github.com/GrubGrubgit/bm-recomp) - lifted game C, pinned by ENGINE_PIN, compiled unmodified.

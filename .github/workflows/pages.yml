@@ -60,7 +60,7 @@ jobs:
       - name: Assemble www bundle
         working-directory: frontend
         run: |
-          VER=ci-$(git rev-parse --short HEAD)
+          VER=$(cat VERSION 2>/dev/null || echo ci-$(git rev-parse --short HEAD))
           python3 tools/packaging/make-www.py --version $VER
           cat dist/www/PACKAGING.json
       - name: Upload Pages artifact

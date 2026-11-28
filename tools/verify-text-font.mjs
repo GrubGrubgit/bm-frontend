@@ -49,7 +49,7 @@ try {
   inst.exports.bm_boot();
 } catch (e) { if (e.message !== 'STOP') trap = String(e.message).slice(0, 80); }
 let flag = -1; try { flag = inst.exports.bm_trap_flag(); } catch (e) {}
-ok('title boot trap-free, blob staged (magic+7836)', !trap && flag === 0 && blob && blob.length === 7836 && (blob[0] | (blob[1] << 8) | (blob[2] << 16) | (blob[3] << 24)) >>> 0 === 0x424D5356);
+ok('title boot trap-free, blob staged (magic+7964)', !trap && flag === 0 && blob && blob.length === 7964 && (blob[0] | (blob[1] << 8) | (blob[2] << 16) | (blob[3] << 24)) >>> 0 === 0x424D5356);
 const vram = blob.slice(2428, 2428 + 2048);
 const row = (t, r) => Array.from(vram.slice(t * 1024 + r * 32, t * 1024 + r * 32 + 32));
 const isTxt = (t, s) => { for (let i = 0; i < s.length; i++) if (t[i] !== (s[i] === ' ' ? 0 : s.charCodeAt(i))) return false; return true; };

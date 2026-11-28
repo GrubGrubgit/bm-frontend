@@ -965,7 +965,15 @@ function shellOnStepErr(e) {
 async function shellStart() {
   if (shellRunning && !shellPaused) return l2host.frame();
   const pack = await l2ensurePack();
-  if (!l2host.inst || l2host.frame() < 0) await l2host.spawn(pack, wasmURL());
+  try {
+    if (!l2host.inst || l2host.frame() < 0) await l2host.spawn(pack, wasmURL());
+  } catch (eSp) {
+    var emSp = String((eSp && eSp.message) || eSp).slice(0, 120);
+    try { shellLog('start spawn FAILED: ' + emSp); } catch (eL) {}
+    try { toast(padToastEl, 'start failed: ' + emSp, 8000); } catch (eT) {}
+    try { window.__bmTrapBanner = 'start failed: ' + emSp; } catch (eB) {}
+    throw eSp;
+  }
   try { clearTrapBanner(); } catch (e) {}
   window.__bmStaticHint = false; window.__bmStaticN = 0;
   try { if (audioPlayer) audioPlayer.reset(); } catch (e) {}
@@ -1012,7 +1020,15 @@ async function shellReset() {
   replay.movie = null; replay.mode = "idle"; replay.recording = null; replay.pauseSave = null; replay.trapped = false;
   anchorSave = null;
   const pack = await l2ensurePack();
-  await l2host.spawn(pack, wasmURL());
+  try {
+    await l2host.spawn(pack, wasmURL());
+  } catch (eSp) {
+    var emSp = String((eSp && eSp.message) || eSp).slice(0, 120);
+    try { shellLog('reset spawn FAILED: ' + emSp); } catch (eL) {}
+    try { toast(padToastEl, 'reset failed: ' + emSp, 8000); } catch (eT) {}
+    try { window.__bmTrapBanner = 'reset failed: ' + emSp; } catch (eB) {}
+    throw eSp;
+  }
   try { clearTrapBanner(); } catch (e) {}
   window.__bmStaticHint = false; window.__bmStaticN = 0;
   try { if (audioPlayer) audioPlayer.reset(); } catch (e) {}

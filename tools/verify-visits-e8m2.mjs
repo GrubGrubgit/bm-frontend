@@ -95,6 +95,71 @@ async function walkRun(extraTaps) {
   }
   ok('D door transit marks both L1+L2', !R.trap && l1 >= 1 && l2 >= 1, R.trap || ('l1=' + l1 + ' l2=' + l2));
 }
+// H: transit hold hides stale cell during 2-phase door teleport
+{
+  let hHold = -1, hCur = -2, hHold2 = -1, hCur2 = -2;
+  const R = await drive({ span: 1300, rec: false,
+    taps: [{ at: 61, pad: 8 }, { at: 950, pad: 32 }, { at: 958, pad: 32 }],
+    onFrame: (ex, f) => {
+      if (f === 500) ENHS(ex);
+      if (f === 800) ex.bm_warp_raw(9);
+      if (f === 1000) { hHold = ex.bm_visit_held(); hCur = ex.bm_visit_cur(); }
+      if (f === 1150) { hHold2 = ex.bm_visit_held(); hCur2 = ex.bm_visit_cur(); }
+    } });
+  ok('H hold engages mid-transit (held=1, cur=-1)', !R.trap && hHold === 1 && hCur === -1, R.trap || ('hold=' + hHold + ' cur=' + hCur));
+  ok('H hold clears after teleport (held=0, cur>=0)', !R.trap && hHold2 === 0 && hCur2 >= 0, R.trap || ('hold2=' + hHold2 + ' cur2=' + hCur2));
+}
+// V: visits ride inside the freeze blob (SAVE_VERSION 2, 7964B) + thaw preserves
+{
+  const R = await walkRun();
+  const ex = R.ex;
+  const mem = new Uint8Array(ex.memory.buffer);
+  const vp = ex.bm_visit_ptr();
+  const before = Array.from(mem.slice(vp, vp + 128));
+  const p = ex.bm_savestate_ptr(), l = ex.bm_savestate_len();
+  const blob = Array.from(mem.slice(p, p + l));
+  const ver = (blob[4] | (blob[5] << 8) | (blob[6] << 16) | (blob[7] << 24)) >>> 0;
+  const tail = blob.slice(blob.length - 128);
+  let tailEq = true;
+  for (let i = 0; i < 128; i++) if ((tail[i] & 255) !== (before[i] & 255)) tailEq = false;
+  ok('V blob carries visits (len 7964, ver 2, tail==bits)', !R.trap && l === 7964 && ver === 2 && tailEq, R.trap || ('len=' + l + ' ver=' + ver + ' tailEq=' + tailEq));
+}
+// S: SRAM save/load preserves visits via the blob copy
+{
+  let savedBits = null, loadedBits = null, okSave = false, okLoad = false;
+  const R = await drive({ span: 900, rec: false, taps: [{ at: 61, pad: 8 }],
+    onFrame: (ex, f) => {
+      if (f === 200) ENHS(ex);
+      if (f === 300) ex.bm_warp_raw(9);
+      if (f >= 400 && f < 700) ex.bm_set_pad(128);
+      if (f === 700) {
+        const mem = new Uint8Array(ex.memory.buffer);
+        savedBits = Array.from(mem.slice(ex.bm_visit_ptr(), ex.bm_visit_ptr() + 128));
+        okSave = (ex.bm_sram_save(1, 0x12345678) === 0);
+        ex.bm_visit_reset();
+      }
+      if (f === 750) { okLoad = (ex.bm_sram_load(1, 0x12345678) === 1); }
+      if (f === 850) {
+        const mem2 = new Uint8Array(ex.memory.buffer);
+        loadedBits = Array.from(mem2.slice(ex.bm_visit_ptr(), ex.bm_visit_ptr() + 128));
+      }
+    } });
+  let eq = false;
+  if (savedBits && loadedBits) { eq = true; for (let i = 0; i < 128; i++) if ((savedBits[i] & 255) !== (loadedBits[i] & 255)) eq = false; }
+  const anyMark = savedBits ? savedBits.some((b) => b !== 0) : false;
+  ok('S SRAM save/load preserves visits', !R.trap && okSave && okLoad && anyMark && eq, R.trap || ('save=' + okSave + ' load=' + okLoad + ' marked=' + anyMark + ' eq=' + eq));
+}
+// F: fresh boot starts clean (no global resurrection)
+{
+  const R1 = await walkRun();
+  const mem1 = new Uint8Array(R1.ex.memory.buffer);
+  const sum1 = mem1.slice(R1.ex.bm_visit_ptr(), R1.ex.bm_visit_ptr() + 128).reduce((a, b) => a + b, 0);
+  const R2 = await drive({ span: 300, rec: false, taps: [{ at: 61, pad: 8 }],
+    onFrame: (ex, f) => { if (f === 200) ENHS(ex); } });
+  const mem2 = new Uint8Array(R2.ex.memory.buffer);
+  const sum2 = mem2.slice(R2.ex.bm_visit_ptr(), R2.ex.bm_visit_ptr() + 128).reduce((a, b) => a + b, 0);
+  ok('F fresh boot starts clean after a marking run', !R1.trap && !R2.trap && sum1 > 0 && sum2 === 0, R1.trap || R2.trap || ('sum1=' + sum1 + ' sum2=' + sum2));
+}
 // M: determinism x2 (video+pre+visited)
 {
   const mk = () => walkRun();

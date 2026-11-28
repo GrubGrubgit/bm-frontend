@@ -119,7 +119,7 @@ async function thawProof(area, F, K) {
   return {
     tres, ndiff: d.length, offs: d.slice(0, 12),
     magic: u32(SA, 0) === 0x424D5356 && u32(SB, 0) === 0x424D5356,
-    len: SA.length === 7836 && SB.length === 7836,
+    len: SA.length === 7964 && SB.length === 7964,
     waitOk: WAIT.has(waitFreeze),
   };
 }
@@ -177,7 +177,7 @@ try {
   });
 } catch (e) { if (e.message !== 'STOP') throw e; }
 ok('unstaged run thaw_result stays 0', !!unstaged && unstaged.tres === 0, unstaged && ('tres=' + unstaged.tres));
-ok('unstaged freeze magic+len valid', !!unstaged && unstaged.magic && unstaged.len === 7836, unstaged && (unstaged.len + ''));
+ok('unstaged freeze magic+len valid', !!unstaged && unstaged.magic && unstaged.len === 7964, unstaged && (unstaged.len + ''));
 console.log('----');
 console.log('pass=' + pass + ' fail=' + fail);
 if (fail) process.exit(1);
@@ -246,7 +246,7 @@ async function entranceFlow() {
   return { capF, capLen: captured.length, tres, ndiff: maskedDiff(SA, SB).length };
 }
 const flow = await entranceFlow();
-ok('flow captures on Up at door (f=1010, 7836B)', flow.capF === 1010 && flow.capLen === 7836, 'capF=' + flow.capF + ' len=' + flow.capLen + ' ' + (flow.error || ''));
+ok('flow captures on Up at door (f=1010, 7964B)', flow.capF === 1010 && flow.capLen === 7964, 'capF=' + flow.capF + ' len=' + flow.capLen + ' ' + (flow.error || ''));
 ok('flow load rewinds (tres==1)', flow.tres === 1, 'tres=' + flow.tres);
 ok('flow re-run masked byte-identical', flow.ndiff === 0, 'ndiff=' + flow.ndiff);
 console.log('----');

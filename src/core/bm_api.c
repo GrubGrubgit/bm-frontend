@@ -619,6 +619,8 @@ static void menu_boot_reset(void);
 static int pmenu_phase = 0;    // 0=off 1=main 2=load 3=settings 4=map
 static int pmenu_cursor = 0;
 static int pmenu_map_lv = 1;   // E8-M4 full-map viewed level (1-16; set to current on open)
+static int pmenu_map_pan = 0;  // 0=level mode (dpad steps levels), 1=scroll mode (dpad pans viewport)
+static int pmenu_map_mx = 0, pmenu_map_my = 0;  // manual pan offsets in backing px (reset on open/step)
 static int pmenu_cooldown = 0; // set on LOAD/QUIT dismiss; clears when unpaused
 static int pmenu_swallow = 0;  // pad filter: game sees 0 while menu is modal
 static int pmenu_prevpad = 0;
@@ -789,8 +791,8 @@ static int ev5_scx, ev5_scy, ev5_r2000, ev5_r2001, ev5_chr0, ev5_chr1, ev5_mmc;
 // E8-M4 pause full-map). Gate: enhanced && gameplay && no modal (E2/E3/E5);
 // map_show toggle (E8-M5). AREA-SIZED SCROLLABLE, NO WRAP (2026-11-28):
 // 64x40 viewport into 96x64 backing (12x8 cells), follows player, clamped.
-#define MAP_X0 188
-#define MAP_Y0 4
+#define MAP_X0 182
+#define MAP_Y0 10
 #define MAP_VW 64
 #define MAP_VH 40
 #define MAP_CW 12
@@ -983,6 +985,7 @@ static void map_blit(void) {
   }
   for (y = 0; y < MAP_VH; y++) for (x = 0; x < MAP_VW; x++)
     map_put(MAP_X0 + x, MAP_Y0 + y, MAP_BG_R, MAP_BG_G, MAP_BG_B);
+  if (th_hold) return;
   for (y = 0; y < maxsy; y++) for (x = 0; x < 8; x++) {
     bit = (visit_bits[lv - 1][((y * 8 + x) >> 3)] >> ((y * 8 + x) & 7)) & 1;
     if (!bit) continue;
@@ -1046,7 +1049,7 @@ static void pmenu_map_step(int d) {
   for (guard = 0; guard < 16; guard++) {
     lv += d;
     if (lv < 1 || lv > 16) return;
-    if (lv == clv || map_level_seen(lv)) { pmenu_map_lv = lv; return; }
+    if (lv == clv || map_level_seen(lv)) { pmenu_map_lv = lv; pmenu_map_mx = 0; pmenu_map_my = 0; return; }
   }
 }
 static void map_blit_full(void) {
@@ -1088,6 +1091,11 @@ static void map_blit_full(void) {
   }
   if (bw <= FM_VW) ox = 0; else { if (ox < 0) ox = 0; if (ox > bw - FM_VW) ox = bw - FM_VW; }
   if (bh <= FM_VH) oy = 0; else { if (oy < 0) oy = 0; if (oy > bh - FM_VH) oy = bh - FM_VH; }
+  { int aox = ox, aoy = oy;
+    ox = aox + pmenu_map_mx; oy = aoy + pmenu_map_my;
+    if (bw <= FM_VW) ox = 0; else { if (ox < 0) ox = 0; if (ox > bw - FM_VW) ox = bw - FM_VW; }
+    if (bh <= FM_VH) oy = 0; else { if (oy < 0) oy = 0; if (oy > bh - FM_VH) oy = bh - FM_VH; }
+    pmenu_map_mx = ox - aox; pmenu_map_my = oy - aoy; }
   for (x = FM_X0 - 1; x <= FM_X0 + FM_VW; x++) {
     map_put(x, FM_Y0 - 1, 117, 117, 117);
     map_put(x, FM_Y0 + FM_VH, 117, 117, 117);
@@ -1208,6 +1216,9 @@ int bm_map_entcnt(int lv) {
   return n;
 }
 int bm_map_mylv(void) { return pmenu_map_lv; }
+int bm_map_pan(void) { return pmenu_map_pan; }
+int bm_map_mx(void) { return pmenu_map_mx; }
+int bm_map_my(void) { return pmenu_map_my; }
 int bm_map_visible(void) { return map_gate(); }
 static int ev5_door_side(int area, int x, int y) {
   int i;
@@ -1305,8 +1316,13 @@ static void pmenu_draw_map(void) {
   menu_text(21, 8, "CYAN BREAKABLE");
   menu_text(22, 8, "DARK UNSEEN");
   menu_text(23, 8, "DOT YOU");
-  menu_text(24, 8, "LEFT RIGHT LEVEL");
-  menu_text(25, 8, "B BACK");
+  if (pmenu_map_pan) {
+    menu_text(24, 8, "DPAD SCROLL");
+    menu_text(25, 8, "SELECT LEVEL B BACK");
+  } else {
+    menu_text(24, 8, "LEFT RIGHT LEVEL");
+    menu_text(25, 8, "B BACK SELECT PAN");
+  }
 }
 // In-engine reset (QUIT TO TITLE): the bm_boot body, factored so the pause
 // menu can reset without the host. Preserves engine config (enhanced_mode,
@@ -1481,7 +1497,7 @@ void menu_tick(void) {
     menu_phase = 0; menu_cursor = 0; menu_cooldown = 0; menu_swallow = 0;
     menu_prevpad = gp;
     pmenu_phase = 0; pmenu_cursor = 0; pmenu_cooldown = 0; pmenu_swallow = 0;
-    pmenu_prevpad = gp; pmenu_inject = 0; pmenu_cause = 0; pmenu_prev_be = be; pmenu_pending_load = -1; pmenu_swallow_cd = 0; pmenu_map_lv = 1;
+    pmenu_prevpad = gp; pmenu_inject = 0; pmenu_cause = 0; pmenu_prev_be = be; pmenu_pending_load = -1; pmenu_swallow_cd = 0; pmenu_map_lv = 1; pmenu_map_pan = 0; pmenu_map_mx = 0; pmenu_map_my = 0;
     ev5_phase = 0; ev5_run = 0; ev5_lastkey = -1; ev5_cursor = 0; ev5_cool = 0; ev5_pending_save = -1; ev5_pending_down = 0; ev5_down_inj = 0; ev5_snap_taken = 0; ev5_saw_one = 0; ev5_be0run = 0; ev5_curside = -1; ev5_curside = -1;
     return;
   }
@@ -1537,7 +1553,7 @@ void menu_tick(void) {
         else if (e & (8 | 1)) {
           int a = pmenu_main_action(pmenu_cursor);
           if (a == 0) { pmenu_restore_render(); pmenu_inject = 8; pmenu_phase = 0; pmenu_cursor = 0; pmenu_swallow = 0; pmenu_swallow_cd = 12; }
-          else if (a == 4) { int ea2 = ram[0x14] & 15; pmenu_map_lv = ea2 < 8 ? ea2 + 9 : ea2 - 7; if (pmenu_map_lv < 1) pmenu_map_lv = 1; if (pmenu_map_lv > 16) pmenu_map_lv = 16; pmenu_phase = 4; pmenu_cursor = 0; }
+          else if (a == 4) { int ea2 = ram[0x14] & 15; pmenu_map_lv = ea2 < 8 ? ea2 + 9 : ea2 - 7; if (pmenu_map_lv < 1) pmenu_map_lv = 1; if (pmenu_map_lv > 16) pmenu_map_lv = 16; pmenu_map_pan = 0; pmenu_map_mx = 0; pmenu_map_my = 0; pmenu_phase = 4; pmenu_cursor = 0; }
           else if (a == 1) { pmenu_phase = 2; pmenu_cursor = 0; }
           else if (a == 2) { pmenu_phase = 3; pmenu_cursor = 0; }
           else { engine_reset_to_title(); }
@@ -1568,10 +1584,20 @@ void menu_tick(void) {
         if (e & 2) { pmenu_phase = 1; pmenu_cursor = 0; }
         else if (e & (8 | 1)) { if (pmenu_cursor == 5) { pmenu_phase = 1; pmenu_cursor = 0; } }
       } else if (pmenu_phase == 4) {
-        if (e & (64 | 16)) pmenu_map_step(-1);
-        if (e & (128 | 32)) pmenu_map_step(1);
-        if (e & 2) { pmenu_phase = 1; pmenu_cursor = 1; }
-        else if (e & (8 | 1)) { pmenu_phase = 1; pmenu_cursor = 1; }
+        if (e & 4) { pmenu_map_pan = !pmenu_map_pan; pmenu_map_mx = 0; pmenu_map_my = 0; }
+        else if (pmenu_map_pan) {
+          if (gp & 16) pmenu_map_my -= 8;
+          if (gp & 32) pmenu_map_my += 8;
+          if (gp & 64) pmenu_map_mx -= 8;
+          if (gp & 128) pmenu_map_mx += 8;
+          if (e & 2) { pmenu_phase = 1; pmenu_cursor = 1; pmenu_map_pan = 0; pmenu_map_mx = 0; pmenu_map_my = 0; }
+          else if (e & (8 | 1)) { pmenu_phase = 1; pmenu_cursor = 1; pmenu_map_pan = 0; pmenu_map_mx = 0; pmenu_map_my = 0; }
+        } else {
+          if (e & (64 | 16)) pmenu_map_step(-1);
+          if (e & (128 | 32)) pmenu_map_step(1);
+          if (e & 2) { pmenu_phase = 1; pmenu_cursor = 1; }
+          else if (e & (8 | 1)) { pmenu_phase = 1; pmenu_cursor = 1; }
+        }
       }
     }
     if (!pmenu_phase && saving_on) {
@@ -1705,7 +1731,7 @@ static void menu_boot_reset(void) {
   menu_phase = 0; menu_cursor = 0;
   menu_cooldown = 0; menu_swallow = 0; menu_prevpad = 0;
   pmenu_phase = 0; pmenu_cursor = 0;
-  pmenu_map_lv = 1;
+  pmenu_map_lv = 1; pmenu_map_pan = 0; pmenu_map_mx = 0; pmenu_map_my = 0;
   pmenu_cooldown = 0; pmenu_swallow = 0; pmenu_prevpad = 0;
   pmenu_inject = 0; pmenu_cause = 0; pmenu_prev_be = 0; pmenu_pending_load = -1; pmenu_swallow_cd = 0;
   ev5_phase = 0; ev5_run = 0; ev5_lastkey = -1; ev5_cursor = 0; ev5_cool = 0; ev5_pending_save = -1; ev5_pending_down = 0; ev5_down_inj = 0; ev5_snap_taken = 0; ev5_saw_one = 0; ev5_be0run = 0;

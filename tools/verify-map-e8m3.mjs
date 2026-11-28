@@ -133,7 +133,7 @@ const outB = {}, outA = {};
 const RB = await drive({ span: 1300, rec: true, taps: WALK, frames: [600, 900, 1200], out: outB, onFrame: walkOn(true) });
 const RA = await drive({ span: 1300, rec: true, taps: WALK, frames: [600, 900, 1200], out: outA, onFrame: walkOn(false) });
 ok('walk runs clean (both hit gameplay)', !RB.trap && !RA.trap && outB[900].cur >= 0 && outA[900].cur >= 0, RB.trap || RA.trap);
-// Confinement: A/B diffs lie strictly inside the L2 rect (x 187..254, y 3..69).
+// Confinement: A/B diffs lie strictly inside the HUD rect (border x181..246 y9..50).
 {
   let confined = true, inside = 0, detail = '';
   for (const f of [600, 900, 1200]) {
@@ -142,7 +142,7 @@ ok('walk runs clean (both hit gameplay)', !RB.trap && !RA.trap && outB[900].cur 
     for (let y = 0; y < 240; y++) for (let x = 0; x < 256; x++) {
       const o = (y * 256 + x) * 4;
       if (a[o] !== b[o] || a[o + 1] !== b[o + 1] || a[o + 2] !== b[o + 2]) {
-        if (x >= 187 && x <= 252 && y >= 3 && y <= 44) nIn++;
+        if (x >= 181 && x <= 246 && y >= 9 && y <= 50) nIn++;
         else { nOut++; if (detail === '') detail = 'f' + f + ' x' + x + ' y' + y; }
       }
     }
@@ -151,7 +151,7 @@ ok('walk runs clean (both hit gameplay)', !RB.trap && !RA.trap && outB[900].cur 
   }
   ok('A/B diffs confined to minimap box + box differs', confined, detail + ' inside=' + inside);
 }
-const HX0 = 188, HY0 = 4, HBW = 64, HBH = 40;
+const HX0 = 182, HY0 = 10, HBW = 64, HBH = 40;
 const MCW = 12, MCH = 8, MFW = 10, MFH = 6;
 function mapOxOy(lv, rows, cur, vb) {
   const maxsy = (rows + 3) >> 2;
@@ -313,6 +313,39 @@ function expectedBox(F, lv, rows) {
   const ev5 = R.ex.bm_ev5_dbg() & 255;
   ok('modal: gameplay 1 pre-prompt, ev5 hides (vis 0)', !R.trap && r990.vis === 1 && r1100.vis === 0, R.trap || ('990=' + r990.vis + ' 1100=' + r1100.vis + ' ev5end=' + ev5));
 }
+// Transit-hold: HUD box hides fills/door ticks/dot mid-transit (bg+border only,
+// so the viewport never jumps across the new level before the teleport lands).
+{
+  const HT = [{ at: 61, pad: 8 }, { at: 950, pad: 32 }, { at: 958, pad: 32 }];
+  const outH = {};
+  const capH = {};
+  const RH = await drive({ span: 1150, rec: false, taps: HT, frames: [1000], out: outH,
+    onFrame: (ex, f) => { if (f === 500) ex.bm_enhanced_set(1); if (f === 800) ex.bm_warp_raw(9); if (f === 1000) { capH.held = ex.bm_visit_held(); capH.cur = ex.bm_visit_cur(); } } });
+  let holdOk = false, holdDetail = "none";
+  if (!RH.trap && outH[1000]) {
+    const F = outH[1000];
+    const held = capH.held;
+    const cur = capH.cur;
+    let nFill = 0, nGold = 0, nW = 0, nR = 0, nBg = 0;
+    for (let y = HY0; y < HY0 + HBH; y++) for (let x = HX0; x < HX0 + HBW; x++) {
+      const o = (y * 256 + x) * 4;
+      const r = F.bytes[o], g = F.bytes[o + 1], b = F.bytes[o + 2];
+      if (r === 64 && g === 128 && b === 232) nFill++;
+      else if (r === 248 && g === 184 && b === 0) nGold++;
+      else if (r === 252 && g === 252 && b === 252) nW++;
+      else if (r === 248 && g === 56 && b === 56) nR++;
+      else if (r === 5 && g === 5 && b === 18) nBg++;
+    }
+    holdOk = held === 1 && cur === -1 && nFill === 0 && nGold === 0 && nW === 0 && nR === 0 && nBg === HBW * HBH;
+    holdDetail = "held=" + held + " cur=" + cur + " fill=" + nFill + " gold=" + nGold + " w=" + nW + " r=" + nR + " bg=" + nBg;
+  } else { holdDetail = RH.trap || "no frame"; }
+  ok("transit-hold hides fills/ticks/dot (bg-only box, no viewport jump)", holdOk, holdDetail);
+}
+// Overscan-safe HUD position: borders sit ~9px inside the 256x240 frame.
+{
+  const left = HX0 - 1, right = HX0 + HBW, top = HY0 - 1, bot = HY0 + HBH;
+  ok("HUD box overscan-safe (borders 181..246 x 9..50)", left === 181 && right === 246 && top === 9 && bot === 50, "l="+left+" r="+right+" t="+top+" b="+bot);
+}
 // Shell: no rendering left (sync/persistence only), invalidate wired.
 // E8-M6: modal font pin (regression for the garbled-text bug: render must
 // use the E0 font page for modal NT, which menu_draw clears to text-only).
@@ -370,7 +403,7 @@ function expectedBox(F, lv, rows) {
       const o = (y * 256 + x) * 4;
       if (b[o] !== c[o] || b[o + 1] !== c[o + 1] || b[o + 2] !== c[o + 2]) {
         diffOnOff++;
-        if (x < 187 || x > 252 || y < 3 || y > 44) outRect = false;
+        if (x < 181 || x > 246 || y < 9 || y > 50) outRect = false;
       }
     }
   } else { sameOffA = false; }

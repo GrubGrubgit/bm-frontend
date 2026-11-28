@@ -373,5 +373,40 @@ const OPEN = WALK.concat([{ at: 1200, pad: 8 }, { at: 1300, pad: 4 }, { at: 1350
   ok('MAP row Right toggles minimap flag', !R.trap && seen.m1 === (seen.m0 ? 0 : 1), R.trap || ('m0=' + seen.m0 + ' m1=' + seen.m1));
   ok('MAP row Left toggles back + B returns to pause main', !R.trap && seen.m2 === seen.m0 && findRow(Back.blob, 'PAUSED') === 4, R.trap || ('m2=' + seen.m2 + ' m0=' + seen.m0));
 }
+{
+  // Manual scroll: SELECT toggles pan mode; dpad pans viewport (level locked);
+  // offsets clamp (no wrap); SELECT back resets + restores level stepping.
+  const PAN = OPEN.concat([{ at: 1500, pad: 4 }, { at: 1540, pad: 128 }, { at: 1580, pad: 32 }, { at: 1620, pad: 4 }, { at: 1660, pad: 128 }]);
+  const samp = {};
+  const R = await drive({ span: 1720, rec: false, taps: PAN, frames: [1520, 1560, 1600, 1640, 1680], out: {}, onFrame: (ex, f) => {
+    markAll(ex, f);
+    if (f === 1520 || f === 1560 || f === 1600 || f === 1640 || f === 1680) {
+      samp[f] = { pan: ex.bm_map_pan(), mx: ex.bm_map_mx(), my: ex.bm_map_my(), lv: ex.bm_map_mylv() };
+    }
+  } });
+  const g = (f) => (R.out[f] ? R.out[f].mylv : -99);
+  ok("pan SELECT enters scroll mode (pan=1, offsets 0, level held)", !R.trap && samp[1520].pan === 1 && samp[1520].mx === 0 && samp[1520].my === 0 && samp[1520].lv === 1, R.trap || JSON.stringify(samp[1520]));
+  ok("pan Right pans viewport right (mx>0, level still 1)", !R.trap && samp[1560].pan === 1 && samp[1560].mx > 0 && g(1560) === 1, R.trap || ("samp=" + JSON.stringify(samp[1560]) + " mylv=" + g(1560)));
+  ok("pan Down pans viewport down (my>0, level still 1)", !R.trap && samp[1600].pan === 1 && samp[1600].my > 0 && g(1600) === 1, R.trap || ("samp=" + JSON.stringify(samp[1600]) + " mylv=" + g(1600)));
+  ok("pan SELECT exits (pan=0, offsets reset)", !R.trap && samp[1640].pan === 0 && samp[1640].mx === 0 && samp[1640].my === 0, R.trap || JSON.stringify(samp[1640]));
+  ok("level stepping restored after pan (Right 1->2)", !R.trap && g(1680) === 2 && samp[1680].pan === 0, R.trap || ("mylv=" + g(1680) + " samp=" + JSON.stringify(samp[1680])));
+}
+{
+  // Pan clamp: sustained Right+Down pins at max offsets (no wrap-around).
+  const CL = OPEN.concat([{ at: 1500, pad: 4 }, { at: 1540, pad: 128 }, { at: 1550, pad: 128 }, { at: 1560, pad: 128 }, { at: 1600, pad: 32 }, { at: 1610, pad: 32 }, { at: 1620, pad: 32 }]);
+  const samp = {};
+  const R = await drive({ span: 1700, rec: false, taps: CL, frames: [1680], out: {}, onFrame: (ex, f) => {
+    markAll(ex, f);
+    if (f === 1680) samp.mx = ex.bm_map_mx(), samp.my = ex.bm_map_my(), samp.pan = ex.bm_map_pan();
+  } });
+  const F = R.out[1680];
+  let clampOk = false, clampDetail = "none";
+  if (!R.trap && F) {
+    const bw = 8 * FM_CW, bh = 8 * FM_CH;
+    clampOk = samp.pan === 1 && samp.mx <= bw - FM_VW && samp.my <= bh - FM_VH && samp.mx >= 0 && samp.my >= 0;
+    clampDetail = "mx=" + samp.mx + " my=" + samp.my + " max=" + (bw - FM_VW) + "," + (bh - FM_VH);
+  } else { clampDetail = R.trap || "no frame"; }
+  ok("pan offsets clamp at edges (no wrap)", clampOk, clampDetail);
+}
 console.log('---- E8M4: ' + pass + ' pass / ' + fail + ' ----');
 process.exit(fail ? 1 : 0);

@@ -2186,8 +2186,15 @@ function syncGameUI() {
       if (isBM && prefs.engine === "mesen") es.value = "mesen";
     }
   } catch (e) {}
-  const hideIds = ["tweaksCtn", "enhanceCtn", "editorCtn", "editorHeader"];
+  const hideIds = ["tweaksCtn", "enhanceCtn"];
   for (const id of hideIds) { try { const el = document.getElementById(id); if (el) el.hidden = !isBM; } catch (e) {} }
+  try {
+    if (!isBM) {
+      const ec2 = document.getElementById("editorCtn"); if (ec2) ec2.hidden = true;
+      const eh2 = document.getElementById("editorHeader"); if (eh2) eh2.hidden = true;
+      window.__bmEditorView = false;
+    }
+  } catch (e2) {}
   try {
     const ps = document.getElementById("packSel");
     const packRow = ps ? ps.closest(".shellRow") : null;

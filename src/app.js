@@ -1882,13 +1882,24 @@ function getEditorMod() {
   if (!editorModPromise) editorModPromise = import("./ui/editor.js");
   return editorModPromise;
 }
+let fqEditorModPromise = null;
+function getFQMod() {
+  if (!fqEditorModPromise) fqEditorModPromise = import("./ui/fqeditor.js");
+  return fqEditorModPromise;
+}
+let jtsEditorModPromise = null;
+function getJTSMod() {
+  if (!jtsEditorModPromise) jtsEditorModPromise = import("./ui/jtseditor.js");
+  return jtsEditorModPromise;
+}
 function editorApiObj() {
   return {
     log: shellLog,
     refreshPacks: () => refreshPackSel(),
     setPack: (id) => window.BM.setPack(id),
     ensurePack: () => l2ensurePack(),
-    loadStock: async () => { const p = await loadPack(); return (p && validatePack(p).ok) ? p : null; },
+    game: activeGame(),
+    loadStock: async (g) => { const p = await loadPack(g || activeGame()); return (p && validatePack(p).ok) ? p : null; },
   };
 }
 function currentAreaLevel() {
@@ -1935,7 +1946,7 @@ function eachPlayEl(fn) {
     if (e && !e.closest("#editorCtn") && !e.closest("#editorHeader")) fn(e);
   }
   document.querySelectorAll(".shellRow").forEach((e) => {
-    if (!e.closest("#editorCtn")) fn(e);
+    if (!e.closest("#editorCtn") && !e.closest("#fqEditorCtn") && !e.closest("#jtsEditorCtn")) fn(e);
   });
   document.querySelectorAll("h3").forEach((e) => {
     if (e.closest("#editorCtn")) return;
@@ -1975,14 +1986,28 @@ function setEditorView(on) {
       const m = editorModPromise;
       if (m) getEditorMod().then((mod) => { try { mod.closeEditor(); } catch (e) {} }).catch(() => {});
     } catch (e) {}
-    const ctn = document.getElementById("editorCtn");
-    if (ctn) ctn.hidden = true;
+    try {
+      if (fqEditorModPromise) getFQMod().then((mod) => { try { mod.closeFQEditor(); } catch (e) {} }).catch(() => {});
+      if (jtsEditorModPromise) getJTSMod().then((mod) => { try { mod.closeJTSEditor(); } catch (e) {} }).catch(() => {});
+    } catch (e2) {}
+    for (const cid of ["editorCtn", "fqEditorCtn", "jtsEditorCtn"]) { try { const ctn = document.getElementById(cid); if (ctn) ctn.hidden = true; } catch (e3) {} }
   }
   try { window.scrollTo(0, 0); } catch (e) {}
 }
 async function openEditorView() {
-  if (activeGame() !== "bm") {
-    shellLog("editor is BM-only for now (active: " + gameDef(activeGame()).title + ")");
+  const g0 = activeGame();
+  if (g0 === "fq" || g0 === "jts") {
+    setEditorView(true);
+    try {
+      const mod = g0 === "fq" ? await getFQMod() : await getJTSMod();
+      const ok = g0 === "fq" ? await mod.openFQEditor(editorApiObj(), { game: g0 }) : await mod.openJTSEditor(editorApiObj(), { game: g0 });
+      try { const hs = document.getElementById("editorHeaderStatus"); if (hs) hs.textContent = g0 === "fq" ? "fq waves" : "jts screens"; } catch (e) {}
+      if (!ok) shellLog("editor: pick a ROM on the play page first (Back returns)");
+    } catch (e) { shellLog("editor err " + String((e && e.message) || e).slice(0, 120)); }
+    return;
+  }
+  if (g0 !== "bm") {
+    shellLog("no editor for game: " + g0);
     try { if (location.hash === "#/editor") location.hash = "#/"; } catch (e) {}
     setEditorView(false);
     return;
@@ -2191,6 +2216,8 @@ function syncGameUI() {
   try {
     if (!isBM) {
       const ec2 = document.getElementById("editorCtn"); if (ec2) ec2.hidden = true;
+      const fq2 = document.getElementById("fqEditorCtn"); if (fq2) fq2.hidden = true;
+      const jt2 = document.getElementById("jtsEditorCtn"); if (jt2) jt2.hidden = true;
       const eh2 = document.getElementById("editorHeader"); if (eh2) eh2.hidden = true;
       window.__bmEditorView = false;
     }
@@ -2199,11 +2226,11 @@ function syncGameUI() {
     const ps = document.getElementById("packSel");
     const packRow = ps ? ps.closest(".shellRow") : null;
     // C1: pack management (select/import/export/delete) is per-game for
-    // all three games (overlay + IPS are game-agnostic); only the editor
-    // itself stays BM-only until per-game editors land (C2+).
+    // all three games (overlay + IPS are game-agnostic); per-game editors
+    // (BM levels, FQ waves, JTS screens) all save through custom packs.
     if (packRow) packRow.hidden = false;
     const eb = document.getElementById("editorBtn");
-    if (eb) eb.hidden = !isBM;
+    if (eb) eb.hidden = false;
   } catch (e) {}
 }
 async function switchGame(g) {

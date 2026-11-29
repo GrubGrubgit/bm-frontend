@@ -12,8 +12,8 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('PASS ' + n); } else { fa
 const cnt = (s, t) => s.split(t).length - 1;
 ok('games order', JSON.stringify(GAME_ORDER) === JSON.stringify(['bm', 'fq', 'jts']));
 ok('bm def', GAMES.bm.prefix === 'bm' && GAMES.bm.wasm === 'build/game.wasm' && GAMES.bm.engines.length === 2 && GAMES.bm.editor === true);
-ok('fq def', GAMES.fq.prefix === 'fq' && GAMES.fq.wasm === 'build/fq.wasm' && GAMES.fq.engines.length === 1 && GAMES.fq.editor === false);
-ok('jts def', GAMES.jts.prefix === 'jts' && GAMES.jts.wasm === 'build/jts.wasm' && GAMES.jts.engines.length === 1 && GAMES.jts.editor === false);
+ok('fq def', GAMES.fq.prefix === 'fq' && GAMES.fq.wasm === 'build/fq.wasm' && GAMES.fq.engines.length === 1 && GAMES.fq.editor === true);
+ok('jts def', GAMES.jts.prefix === 'jts' && GAMES.jts.wasm === 'build/jts.wasm' && GAMES.jts.engines.length === 1 && GAMES.jts.editor === true);
 ok('layouts 8x16', GAME_ORDER.every(g => GAMES[g].prgBanks === 8 && GAMES[g].chrBanks === 16));
 ok('gameDef fallback', gameDef('zzz').id === 'bm' && gameDef('fq').title.indexOf('Quest') >= 0);
 ok('packKey', packKey() === 'v1' && packKey('bm') === 'v1' && packKey('x') === 'v1-x' && packKey('fq') === 'v1-fq' && packKey('jts') === 'v1-jts');
@@ -50,7 +50,7 @@ ok('wasm paths', cnt(app, '"build/game.wasm"') === 1 && cnt(app, '"build/fq.wasm
 ok('activeGame used', cnt(app, 'activeGame()') >= 15);
 ok('resolveHost', app.indexOf('function resolveHost()') >= 0 && app.indexOf('prefs.engine === "mesen"') >= 0);
 ok('picker block', app.indexOf('initGamePicker') >= 0 && app.indexOf('window.BM.switchGame') >= 0 && app.indexOf('syncGameUI') >= 0);
-ok('bm-only gates', app.indexOf('activeGame() !== "bm"') >= 0 && app.indexOf('editor is BM-only') >= 0);
+ok('per-game editors', app.indexOf('openFQEditor') >= 0 && app.indexOf('openJTSEditor') >= 0 && app.indexOf('fqEditorCtn') >= 0 && app.indexOf('jtsEditorCtn') >= 0)
 ok('movie game', cnt(app, 'game: activeGame()') >= 2 && app.indexOf('movie-game') >= 0);
 ok('rom status', app.indexOf('refreshRomStatus') >= 0 && app.indexOf('loadPack(g)') >= 0);
 ok('stats game', app.indexOf('slot: prefs.slot, game: activeGame()') >= 0);

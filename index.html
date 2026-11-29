@@ -175,6 +175,20 @@ a{color:#8cf}
 <div style="overflow:auto;max-height:30vh;border:1px solid #444"><table id="edStatTbl" style="font-size:12px;margin:0 auto"></table></div>
 <div class="shellRow"><label>pack name <input id="edPackName" type="text" size="24" placeholder="my level edit"></label><button id="edSaveBtn">Save as pack</button><button id="packExportBtn">Export</button><button id="packIpsBtn" title="IPS patch for real hardware/emulators (song-override sites are wasm-only and left out)">IPS↓</button><span id="edStatus"></span></div>
 </div>
+<div id="fqEditorCtn" hidden>
+<hr>
+<h3>FQ wave groups (C2: bank-6 spawn bytecode)</h3>
+<div class="shellRow"><span id="fqWaveInfo"></span></div>
+<div style="overflow:auto;max-height:50vh;border:1px solid #444"><table id="fqWaveTbl" style="font-size:12px;margin:0 auto"></table></div>
+<div class="shellRow"><label>pack name <input id="fqPackName" type="text" size="24" placeholder="my wave edit"></label><button id="fqSaveBtn">Save as pack</button><button id="fqResetBtn">Reset</button><span id="fqEdStatus"></span></div>
+</div>
+<div id="jtsEditorCtn" hidden>
+<hr>
+<h3>JTS screen setup (C2: bank-7/2/3 records)</h3>
+<div class="shellRow"><span id="jtsScreenInfo"></span></div>
+<div style="overflow:auto;max-height:50vh;border:1px solid #444"><table id="jtsScreenTbl" style="font-size:12px;margin:0 auto"></table></div>
+<div class="shellRow"><label>pack name <input id="jtsPackName" type="text" size="24" placeholder="my screen edit"></label><button id="jtsSaveBtn">Save as pack</button><button id="jtsResetBtn">Reset</button><span id="jtsEdStatus"></span></div>
+</div>
 <script>
 // In-app origins (WebView wrapper) must NEVER be SW-controlled: the wrapper
 // serves COOP/COEP/CORP itself, and a stale SW breaks cross-origin isolation.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# build_jts.sh: JTS Phase-A wasm build (frozen TU + setjmp-free rewrite + traps).
+# build_jts.sh: JTS Phase-A wasm build (frozen TU + APU ring + setjmp-free rewrite + traps).
 # CI fallback: sibling jts-recomp checkout preferred; tracked vendor copy
 # tools/vendor_tu/combined_jts.c otherwise (same sha gate either way).
 set -e
@@ -20,6 +20,7 @@ fi
 mkdir -p build/vendor_jts
 cp "$SRC" build/vendor_jts/combined_jts.c
 cp "$RT" build/vendor_jts/runtime.h
+python3 tools/apu_vendor.py build/vendor_jts
 python3 tools/jts_vendor.py
 clang --target=wasm32-unknown-unknown ${O_LEVEL:--O0} -mtail-call -ffreestanding -nostdlib -c -Itools/wasm-shim -Ibuild/vendor_jts src/core/jts_api.c -o build/jts.o
 wasm-ld --no-entry --export-all --no-gc-sections --allow-undefined build/jts.o -o build/jts.wasm

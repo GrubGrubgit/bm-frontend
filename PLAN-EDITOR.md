@@ -521,3 +521,28 @@ NEXT: E5 (entrance-save engine port).
  Frontend: build_jts.sh FROZEN_SHA + vendor TU + JTS_PIN 18eb2ce; new jts.wasm ship 465c5e2e (582793B, +472B).
  Proof: confirm-tape trap-free to 1800, suite tools/verify-vec-jts-808b.mjs 6/6 (vec repoint + body statics, trap-free, determinism x2, gameplay-exercised pin); battery on new bytes: jts-a 9/9 (native parity exact), apu-jts 8/8, shell-b 45/45.
  Survey payoff: late Start@900 unlocks gameplay (dpad ignored pre-title = attract/demo); Right moves player — 23 input-dependent RAM bytes incl. 1281/1284 + 489-493 + 1455-1458 candidate records. NEXT: pin JTS player X/Y + slot arch (C2 continues).
+- FQ-C2 CLOSED 2026-11-29 (wave spawn bytecode editor model + bank6 save path + proof suite):
+  Spawner = $CA0F subroutine (bank7, hand-decoded): bytecode interpreter, per slot stores
+  [b0,b1,b2,b3] = [type, 0x02, age-derived, tag]; ($18) points at the wave bytecode, selected
+  via pointer table. Pointer table @ bank6 file 0x1DB3 (CPU $9DB3): 4 LE entries
+  [$9DBB, $9DC4, $9DD5, $9DE6] = 4 wave-group entry points into ONE bytecode program.
+  Groups: records 4B [prefix, type, 0x02, age], group ends $FF. g0 (entry $9DBB, 2 recs):
+  types 79/89 = wave-0 odd/even lanes. g1-3 (entries $9DC4/$9DD5/$9DE6, 4 recs each):
+  types 7a,7b,8a,8b / 7c,7d,8c,8d / 7e,7f,8e,8f. Odd-lane age FF, even-lane age 07 stock.
+  Proven dynamics (stock tape, trap-free + determinism x2): odd type byte -> ALL odd-lane
+  T1 b0 (79->7D, evens kept); even type byte -> ALL even-lane b0 (89->8D, odds kept);
+  even age 07->FF shifts every even-lane b2 by EXACTLY -8 at f700 (signed age+8 init);
+  prefix 00->F8 on g0 rec0: T1 unchanged, T2 b3 78->70 (mechanism open).
+  Negative proofs along the way (all trap-free no-effect): R1 row swap, LDA/LDY #$89/#$79
+  immediates, chunk5 B-sextets, LDX #$0F, all-12 wave-list index zeroing, b7 LDA #$F4 x2,
+  $04F3 RAM-force (spawner does NOT read $04F3 live; LCD38 $04F3=$04FB-$DA recompute).
+  Staging: F1-F4 latched once at f434 [70,00,79,00]; $DA free-runs +1/f from f433.
+  New pure lib src/pack/fqwaves.js (parse/serialize/validate/setType/setAge, round-trip
+  byte-identical) + tools/verify-pack-fqc2.mjs 26/26 green (14 statics + 10 dynamics incl
+  pack e2e via buildPack->applyOverlay bank6 patch->boot->T1 follows). Save path = stock
+  overlay prg-bank patches (game-agnostic, no shell change). Regression: fq-a 9/9 (with
+  FQ_SCRATCH; bare run SKIPs native-parity = environmental), pack-c1 20/20, shell-b green.
+  OPEN (not v1): bank7 wave lists not read this segment (all eliminations negatory);
+  entries 1-3 dynamics (later waves unobserved to f2200); T1/T2 split + tag semantics;
+  FQ editor UI (no FQ editor exists; C2 = data layer per slice). NEXT: user order
+  (JTS slice: Y + dynamic slots + layout-table ROM source, or FQ editor UI).

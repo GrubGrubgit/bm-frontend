@@ -193,16 +193,18 @@ function activePackInfo() {
 async function l2ensurePack() {
   // Picker-only: the app NEVER ships a ROM. The user supplies their own
   // ROM file per game via the file picker; the validated pack is cached
-  // per-game in IDB. Custom pack (editor packs, BM-only): the stock pack
+  // per-game in IDB. Custom pack (editor packs; any game): the stock pack
   // is the base; the active custom pack's patches are applied here so BOTH
   // engines spawn identical bytes (wasm stages banks, mesen rebuilds the
-  // ROM from the same pack). FQ/JTS always run stock (no editor yet).
+  // ROM from the same pack). FQ/JTS packs are import-only until their
+  // editors land (C2+); S6 song sites in a pack apply at spawn for BM
+  // only (host.js game guard), other games ignore them.
   const g = activeGame();
   const cached = await loadPack(g);
   if (!cached || !validatePack(cached).ok) { l2pack = null; l2packKey = null; throw new Error("no-rom: pick your own " + gameDef(g).title + " ROM file first (game: " + g + ")"); }
   const key = packCacheKey(cached);
   if (l2pack && l2packKey === key) return l2pack;
-  const want = (g === "bm" && typeof prefs !== "undefined" && prefs.pack && prefs.pack !== "stock") ? String(prefs.pack) : "stock";
+  const want = (typeof prefs !== "undefined" && prefs.pack && prefs.pack !== "stock") ? String(prefs.pack) : "stock";
   let resolved = cached;
   if (want !== "stock") {
     const custom = await loadCustomPack(want);
@@ -1980,7 +1982,7 @@ function setEditorView(on) {
 }
 async function openEditorView() {
   if (activeGame() !== "bm") {
-    shellLog("editor is BM-only in Phase B (active: " + gameDef(activeGame()).title + ")");
+    shellLog("editor is BM-only for now (active: " + gameDef(activeGame()).title + ")");
     try { if (location.hash === "#/editor") location.hash = "#/"; } catch (e) {}
     setEditorView(false);
     return;
@@ -2024,10 +2026,19 @@ const packInput = document.getElementById("packInput");
 async function refreshPackSel() {
   if (!packSel) return;
   const ids = await listCustomPackIds().catch(() => []);
+  // C1: custom packs are ROM-bound (baseCrc), not game-bound. List only
+  // packs built on the ACTIVE game stock ROM; another game pack would
+  // fail base-match at spawn, so hiding it is honest, not silent.
+  let base = null;
+  try {
+    const stock = await loadPack(activeGame());
+    if (stock && validatePack(stock).ok) base = String(stock.meta.crc32).toLowerCase();
+  } catch (e) { base = null; }
   const opts = [{ id: "stock", name: "stock" }];
   for (const id of ids) {
     try {
       const c = await loadCustomPack(id);
+      if (base && c && String(c.baseCrc || '').toLowerCase() !== base) continue;
       opts.push({ id: id, name: (c && c.name) || id });
     } catch (e) { opts.push({ id: id, name: id }); }
   }
@@ -2038,8 +2049,10 @@ async function refreshPackSel() {
     el.textContent = o.id === "stock" ? "stock" : (o.name + " [" + o.id + "]");
     packSel.appendChild(el);
   }
-  packSel.value = prefs.pack || "stock";
-  if (packSel.value !== prefs.pack) packSel.value = "stock";
+  const wantPk = prefs.pack || 'stock';
+  const listed = opts.some(function (o) { return o.id === wantPk; });
+  packSel.value = listed ? wantPk : 'stock';
+  if (!listed && wantPk !== 'stock') { prefs.pack = 'stock'; savePrefs(prefs); }
 }
 if (packSel) {
   packSel.value = prefs.pack || "stock";
@@ -2067,7 +2080,7 @@ if (packSel) {
         const doc = JSON.parse(await f.text());
         const v = validateCustomPack(doc);
         if (!v.ok) { shellLog("pack import rejected: " + v.errors.join(" ")); return; }
-        const stock = await loadPack();
+        const stock = await loadPack(activeGame());
         if (!stock || !validatePack(stock).ok) { shellLog("pack import needs a stock ROM first (pick ROM)"); return; }
         if (String(doc.baseCrc).toLowerCase() !== String(stock.meta.crc32).toLowerCase()) { shellLog("pack import: base " + doc.baseCrc + " != loaded ROM " + stock.meta.crc32); return; }
         await saveCustomPack(doc);
@@ -2178,7 +2191,10 @@ function syncGameUI() {
   try {
     const ps = document.getElementById("packSel");
     const packRow = ps ? ps.closest(".shellRow") : null;
-    if (packRow) packRow.hidden = !isBM;
+    // C1: pack management (select/import/export/delete) is per-game for
+    // all three games (overlay + IPS are game-agnostic); only the editor
+    // itself stays BM-only until per-game editors land (C2+).
+    if (packRow) packRow.hidden = false;
     const eb = document.getElementById("editorBtn");
     if (eb) eb.hidden = !isBM;
   } catch (e) {}
@@ -2204,6 +2220,7 @@ async function switchGame(g) {
       metaEl.textContent = "no ROM yet";
     }
   } catch (e5) {}
+  try { await refreshPackSel(); } catch (e6) {}
   shellLog("game active: " + gameDef(g).title + " (Start runs it)");
   return g;
 }

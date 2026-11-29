@@ -36,10 +36,14 @@ e0 = idx.find('</script>', si) + len('</script>')
 assert s0 >= 0 and e0 > si, 'sw-block-bounds'
 app = rd('src/app.js').decode('utf-8')
 WASM_Q = Q + 'build/game.wasm' + Q
-STORE_LINE = 'import { savePack, loadPack, wipeAll, loadRomId } from ' + Q + './pack/store.js' + Q + ';'
+WASM_Q2 = Q + 'build/fq.wasm' + Q
+WASM_Q3 = Q + 'build/jts.wasm' + Q
+STORE_LINE = 'import { savePack, loadPack, wipeAll, wipeGame, loadRomId } from ' + Q + './pack/store.js' + Q + ';'
 assert WASM_Q in app, 'wasm-path-moved'
+assert WASM_Q2 in app, 'wasm-path-fq'
+assert WASM_Q3 in app, 'wasm-path-jts'
 assert STORE_LINE in app, 'store-import-moved'
-assert app.count(WASM_Q) == 15, 'wasm-count-changed'
+assert app.count(WASM_Q) == 1 and app.count(WASM_Q2) == 1 and app.count(WASM_Q3) == 1, 'wasm-count-changed'
 prf = rd('src/ui/prefs.js').decode('utf-8')
 ENG = 'const ENGINES = [' + Q + 'wasm' + Q + ', ' + Q + 'mesen' + Q + '];'
 assert ENG in prf, 'engines-moved'
@@ -57,9 +61,11 @@ assert 'value=' + Q + 'wasm' + Q + '>WASM port' in idx2, 'wasm-option-lost'
 BM_ADD = N + '// Generator-page base (set by the page wrapper via window.__BM_BASE).' + N + 'const BM_BASE = (typeof window !== ' + Q + 'undefined' + Q + ' && window.__BM_BASE) || ' + Q + Q + ';' + N
 app2 = app.replace(STORE_LINE, STORE_LINE + BM_ADD, 1)
 WASM_NEW = '(BM_BASE + ' + Q + 'build/game.wasm' + Q + ')'
-app3 = app2.replace(WASM_Q, WASM_NEW)
+WASM_NEW2 = '(BM_BASE + ' + Q + 'build/fq.wasm' + Q + ')'
+WASM_NEW3 = '(BM_BASE + ' + Q + 'build/jts.wasm' + Q + ')'
+app3 = app2.replace(WASM_Q, WASM_NEW).replace(WASM_Q2, WASM_NEW2).replace(WASM_Q3, WASM_NEW3)
 assert app3.count(WASM_Q) == app3.count(WASM_NEW), 'wasm-wrap'
-assert app3.count(WASM_NEW) == 15, 'wasm-new-count'
+assert app3.count(WASM_NEW) == 1 and app3.count(WASM_NEW2) == 1 and app3.count(WASM_NEW3) == 1, 'wasm-new-count'
 prf2 = prf  # 0.2.41 both engines on the page
 PKG_NEW = 'fetch((typeof window !== ' + Q + 'undefined' + Q + ' && window.__BM_BASE || ' + Q + Q + ') + ' + Q + 'PACKAGING.json' + Q + ')'
 rep2 = rep.replace(PKG, PKG_NEW)

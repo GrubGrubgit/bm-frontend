@@ -29,7 +29,7 @@ export function makeMovieV2(pads, romCrc, opts) {
   return {
     app: "bm-movie", v: 2, rom: String(romCrc), frame: b.length, start: start,
     anchorHash: o.anchorHash != null ? String(o.anchorHash) : null,
-    engine: o.engine || "unknown",
+    engine: o.engine || "unknown", game: o.game || "bm",
     pack: o.pack != null ? String(o.pack) : "unknown",
     packCrc: o.packCrc != null ? String(o.packCrc) : "unknown",
     pads: encodePads(b)
@@ -48,7 +48,7 @@ export function parseMovie(o) {
     packCrc: o.packCrc != null ? String(o.packCrc) : "unknown",
     version: o.v, start: start,
     anchorHash: o.v === 2 && o.anchorHash != null ? String(o.anchorHash) : null,
-    engine: o.v === 2 ? String(o.engine || "unknown") : "unknown"
+    engine: o.v === 2 ? String(o.engine || "unknown") : "unknown", game: o.game != null ? String(o.game) : "bm"
   };
 }
 // APK bridge: BMApk.saveMovie returns a status string ("saved ..." or

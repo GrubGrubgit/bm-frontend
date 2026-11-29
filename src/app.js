@@ -1,8 +1,9 @@
 // L1 shell: loader UI + pack cache wiring + window.BM. No game code runs.
 import { wireLoader } from "./rom/loader.js";
+import { GAMES, GAME_ORDER, gameDef } from "./games.js";
 import { buildPack } from "./pack/builder.js";
 import { validatePack } from "./pack/reader.js";
-import { savePack, loadPack, wipeAll, loadRomId } from "./pack/store.js";
+import { savePack, loadPack, wipeAll, wipeGame, loadRomId } from "./pack/store.js";
 import { applyOverlay, validateCustomPack, newCustomId, packIdOf, packCrcOf } from "./pack/overlay.js";
 import { buildIps } from "./pack/ips.js";
 import { saveCustomPack, loadCustomPack, deleteCustomPack, listCustomPackIds } from "./pack/store.js";
@@ -19,15 +20,16 @@ window.BM = {
   stats() { return { ok: errors.length === 0, frames, errors: errors.slice(), upMs: Date.now() - bootMs }; }
 };
 async function handleFile(buf, name) {
+  const g = activeGame();
   const bytes = new Uint8Array(buf);
   const r = buildPack(bytes, name);
   if (!r.ok) {
-    statusEl.textContent = "ROM rejected: " + r.errors.join(" ");
+    statusEl.textContent = "ROM rejected (" + gameDef(g).title + "): " + r.errors.join(" ");
     metaEl.textContent = "errors: " + r.errors.join("\n");
     return;
   }
-  await savePack(r.pack);
-  statusEl.textContent = "pack v1 cached: " + name;
+  await savePack(r.pack, g);
+  statusEl.textContent = "pack cached: " + gameDef(g).title + " " + name;
   metaEl.textContent = JSON.stringify(r.pack.meta, null, 1);
 }
 wireLoader({
@@ -37,14 +39,31 @@ wireLoader({
   onFile: (buf, name) => handleFile(buf, name).catch(e => { statusEl.textContent = "error: " + e; }),
   onError: m => { statusEl.textContent = m; }
 });
+async function refreshRomStatus() {
+  const el = document.getElementById("romStatus");
+  const parts = [];
+  for (const g of GAME_ORDER) {
+    try {
+      const pk = await loadPack(g);
+      parts.push(GAMES[g].short + ": " + ((pk && validatePack(pk).ok) ? "ROM ok" : "no ROM"));
+    } catch (e) { parts.push(GAMES[g].short + ": ?"); }
+  }
+  const line = parts.join(" | ");
+  if (el) el.textContent = line;
+  return line;
+}
 document.getElementById("wipeBtn").addEventListener("click", async () => {
-  await wipeAll();
-  statusEl.textContent = "cache wiped";
+  const g = activeGame();
+  await wipeGame(g);
+  l2pack = null; l2packKey = null;
+  statusEl.textContent = "cache wiped: " + gameDef(g).title + " (other games kept)";
   metaEl.textContent = "no ROM yet";
+  try { await refreshRomStatus(); } catch (e) {}
 });
-loadPack().then(p => {
+refreshRomStatus().catch(() => {});
+loadPack(activeGame()).then(p => {
   if (p && validatePack(p).ok) {
-    statusEl.textContent = "pack v1 restored (no ROM needed)";
+    statusEl.textContent = "pack restored (" + gameDef(activeGame()).title + ", no ROM needed)";
     metaEl.textContent = JSON.stringify(p.meta, null, 1);
   }
 });
@@ -137,9 +156,13 @@ if (qs.has("headless")) {
 
 // ---- L2: wasm core + C/JS contract (SPEC section 5). ----
 import { GameHost } from "./core/host.js";
-const wasmHost = new GameHost();
+const wasmHosts = { bm: new GameHost(GAMES.bm), fq: new GameHost(GAMES.fq), jts: new GameHost(GAMES.jts) };
+const wasmHost = wasmHosts.bm;
 const mesenHost = new MesenHost();
 let l2host = wasmHost;
+function activeGame() { try { if (prefs && prefs.game) return prefs.game; } catch (e) {} return "bm"; }
+function wasmHostFor(g) { return wasmHosts[g] || wasmHosts.bm; }
+function resolveHost() { return (activeGame() === "bm" && prefs.engine === "mesen") ? mesenHost : wasmHostFor(activeGame()); }
 // Asset-base fix (2026-11-25): bare relative fetch() resolves against
 // document.baseURI, which in the editor preview is the TOP-LEVEL page
 // (cross-origin from the game iframe, so the fetch throws and Start can
@@ -150,15 +173,18 @@ try {
   var __bmMod = String((import.meta && import.meta.url) || "");
   if (/src\/app\.js([?#].*)?$/.test(__bmMod)) window.__BM_BASE = __bmMod.replace(/src\/app\.js([?#].*)?$/, "");
 } catch (eB) {}
+const WASM_PATHS = { bm: "build/game.wasm", fq: "build/fq.wasm", jts: "build/jts.wasm" };
+function wasmPath() { return WASM_PATHS[activeGame()] || WASM_PATHS.bm; }
 function wasmURL() {
-  try { if (window.__BM_BASE) return new URL("build/game.wasm", window.__BM_BASE).href; } catch (eW) {}
-  return "build/game.wasm";
+  const rel = wasmPath();
+  try { if (window.__BM_BASE) return new URL(rel, window.__BM_BASE).href; } catch (eW) {}
+  return rel;
 }
 let l2pack = null;
 let l2packKey = null;
 function packCacheKey(stockPack) {
-  const want = (typeof prefs !== "undefined" && prefs.pack && prefs.pack !== "stock") ? String(prefs.pack) : "stock";
-  return String(stockPack.meta.crc32) + "|" + want;
+  const want = (activeGame() === "bm" && typeof prefs !== "undefined" && prefs.pack && prefs.pack !== "stock") ? String(prefs.pack) : "stock";
+  return activeGame() + "|" + String(stockPack.meta.crc32) + "|" + want;
 }
 function activePackInfo() {
   if (!l2pack) return { id: "stock", crc: "unknown" };
@@ -166,15 +192,17 @@ function activePackInfo() {
 }
 async function l2ensurePack() {
   // Picker-only: the app NEVER ships a ROM. The user supplies their own
-  // ROM file via the file picker; the validated pack is cached in IDB.
-  // Custom pack (editor packs): the stock pack is the base; the active
-  // custom pack's patches are applied here so BOTH engines spawn identical
-  // bytes (wasm stages banks, mesen rebuilds the ROM from the same pack).
-  const cached = await loadPack();
-  if (!cached || !validatePack(cached).ok) { l2pack = null; l2packKey = null; throw new Error("no-rom: use the picker to supply your own ROM file"); }
+  // ROM file per game via the file picker; the validated pack is cached
+  // per-game in IDB. Custom pack (editor packs, BM-only): the stock pack
+  // is the base; the active custom pack's patches are applied here so BOTH
+  // engines spawn identical bytes (wasm stages banks, mesen rebuilds the
+  // ROM from the same pack). FQ/JTS always run stock (no editor yet).
+  const g = activeGame();
+  const cached = await loadPack(g);
+  if (!cached || !validatePack(cached).ok) { l2pack = null; l2packKey = null; throw new Error("no-rom: pick your own " + gameDef(g).title + " ROM file first (game: " + g + ")"); }
   const key = packCacheKey(cached);
   if (l2pack && l2packKey === key) return l2pack;
-  const want = (typeof prefs !== "undefined" && prefs.pack && prefs.pack !== "stock") ? String(prefs.pack) : "stock";
+  const want = (g === "bm" && typeof prefs !== "undefined" && prefs.pack && prefs.pack !== "stock") ? String(prefs.pack) : "stock";
   let resolved = cached;
   if (want !== "stock") {
     const custom = await loadCustomPack(want);
@@ -1306,7 +1334,7 @@ async function shellExportMovie() {
   const pads = l2host.padLog.slice(0, l2host.frame());
   const crc = await currentRomCrc();
   const pi0 = activePackInfo();
-  const m = makeMovieV2(pads, crc, { start: 0, anchorHash: null, engine: prefs.engine, pack: pi0.id, packCrc: pi0.crc });
+  const m = makeMovieV2(pads, crc, { start: 0, anchorHash: null, engine: prefs.engine, game: activeGame(), pack: pi0.id, packCrc: pi0.crc });
   var mdl = await saveJsonWithDialog(m, "bmmovie-f" + m.frame + ".json");
   var shown = mdl.name || ("bmmovie-f" + m.frame + ".json");
   if (mdl.via === "cancelled") shellLog("movie export cancelled");
@@ -1358,7 +1386,7 @@ function hash16() { return (l2host.hash() >>> 0).toString(16); }
 async function currentRomCrc() {
   try {
     var idP = null;
-    try { idP = loadRomId(); } catch (eL) { return "unknown"; }
+    try { idP = loadRomId(activeGame()); } catch (eL) { return "unknown"; }
     var id = await Promise.race([idP, new Promise(function (res) { setTimeout(function () { res(null); }, 3000); })]);
     if (id && id.crc32) return String(id.crc32);
   } catch (e) {}
@@ -1441,6 +1469,8 @@ async function replayLoadParsed(m) {
   if (rv === "ok") shellLog("replay rom ok crc=" + haveRom);
   else shellLog("replay rom unverifiable (movie=" + m.rom + " loaded=" + haveRom + ") - continuing");
   const ap = activePackInfo();
+  const mg = (m && m.game) || "bm";
+  if (mg !== activeGame()) throw new Error("movie-game movie=" + mg + " active=" + activeGame() + " (switch games to replay this movie)");
   if (m.pack && m.pack !== "unknown") {
     if (m.pack !== ap.id || (m.packCrc && m.packCrc !== "unknown" && m.packCrc !== ap.crc))
       throw new Error("pack-mismatch movie=" + m.pack + " active=" + ap.id + " (switch to the matching custom pack?)");
@@ -1598,7 +1628,7 @@ async function replayToggleRecord() {
     catch (eP) { pads = []; shellLog("padLog unreadable (" + String((eP && eP.message) || eP).slice(0, 60) + ") - saving empty take"); }
     shellLog("finalizing take - opening save dialog (pads=" + pads.length + ")...");
     var m = null;
-    try { const piR = activePackInfo(); m = makeMovieV2(pads, await currentRomCrc(), { start: replay.recording.start, anchorHash: replay.recording.hash, engine: prefs.engine, pack: piR.id, packCrc: piR.crc }); }
+    try { const piR = activePackInfo(); m = makeMovieV2(pads, await currentRomCrc(), { start: replay.recording.start, anchorHash: replay.recording.hash, engine: prefs.engine, game: activeGame(), pack: piR.id, packCrc: piR.crc }); }
     catch (eM) { m = { app: "bm-movie", v: 2, rom: "unknown", frame: 0, start: 0, anchorHash: null, engine: "unknown", pads: "", buildErr: String((eM && eM.message) || eM).slice(0, 80) }; shellLog("movie build failed - saving raw take instead"); }
     shellLog("take built f=" + m.frame + " (" + pads.length + " pads) - opening name dialog...");
     var tdl = await saveJsonWithDialog(m, "bmmovie-f" + m.frame + "-take" + m.start + ".json");
@@ -1702,7 +1732,7 @@ window.BM.stats = ((prev) => () => Object.assign(prev(), {
   fps: video ? video.fps : shellFps,
   pcm: (typeof pcmPlayer !== "undefined" && pcmPlayer) ? pcmPlayer.stats() : null,
   scale: prefs.scale, filter: prefs.filter,
-  volume: prefs.volume, muted: prefs.muted, slot: prefs.slot,
+  volume: prefs.volume, muted: prefs.muted, slot: prefs.slot, game: activeGame(),
   engine: prefs.engine, pack: activePackInfo().id
 }))(window.BM.stats);
 startBtn.addEventListener("click", () => {
@@ -1821,13 +1851,13 @@ try {
   }
   if (touchUI) { try { document.body.style.paddingBottom = Math.round(230 * (Number(prefs.touchSize) || 1)) + "px"; } catch (eP) {} }
 } catch (eT) {}
-if (!qs.has("headless") && prefs.engine === "mesen") { l2host = mesenHost; agentPad.host = l2host; }
+if (!qs.has("headless")) { l2host = resolveHost(); agentPad.host = l2host; }
 engineSel.addEventListener("change", () => {
   const want = engineSel.value === "mesen" ? "mesen" : "wasm";
   if (want === prefs.engine) return;
   try { shellStop(); } catch (e) {}
   prefs.engine = want; savePrefs(prefs);
-  l2host = (want === "mesen") ? mesenHost : wasmHost;
+  l2host = resolveHost();
   agentPad.host = l2host;
   try { ensureVideo(); video.upload(l2host.videoBytes()); video.present(); } catch (e2) {}
   shellLog("engine " + want + " (takes effect on Start)");
@@ -1894,7 +1924,7 @@ function ensureEditorHeader() {
   return h;
 }
 function eachPlayEl(fn) {
-  const ids = ["shellGrid", "playCtn", "touchCtn", "gameCanvas", "pickBtn", "romInput", "dropEl", "wipeBtn", "metaEl", "logEl", "shellStatus", "probeEl", "tweaksCtn", "enhanceCtn"];
+  const ids = ["shellGrid", "playCtn", "touchCtn", "gameCanvas", "pickBtn", "romInput", "dropEl", "wipeBtn", "metaEl", "logEl", "shellStatus", "probeEl", "tweaksCtn", "enhanceCtn", "gameSel", "romStatus"];
   for (const id of ids) {
     const e = document.getElementById(id);
     if (e && !e.closest("#editorCtn") && !e.closest("#editorHeader")) fn(e);
@@ -1946,6 +1976,12 @@ function setEditorView(on) {
   try { window.scrollTo(0, 0); } catch (e) {}
 }
 async function openEditorView() {
+  if (activeGame() !== "bm") {
+    shellLog("editor is BM-only in Phase B (active: " + gameDef(activeGame()).title + ")");
+    try { if (location.hash === "#/editor") location.hash = "#/"; } catch (e) {}
+    setEditorView(false);
+    return;
+  }
   setEditorView(true);
   try {
     const mod = await getEditorMod();
@@ -2116,6 +2152,68 @@ swapXYInput.addEventListener("change", () => {
   prefs.swapXY = !!swapXYInput.checked; padFlags.swapXY = prefs.swapXY; savePrefs(prefs);
   shellLog("swap X/Y " + (prefs.swapXY ? "on" : "off"));
 });
+// ---- Phase B: multi-game picker ----
+// One shell, three games. The user supplies each ROM via the picker; packs,
+// saves and slots are namespaced per game in IDB (BM keeps legacy keys).
+// BM-only UI (editor packs, enhancements, tweaks, Mesen) hides for FQ/JTS,
+// whose engines lack those exports (Phase C may add per-game editors).
+function syncGameUI() {
+  const g = activeGame();
+  const isBM = (g === "bm");
+  try { const gs = document.getElementById("gameSel"); if (gs) gs.value = g; } catch (e) {}
+  try {
+    const es = document.getElementById("engineSel");
+    if (es) {
+      const mo = es.querySelector('option[value="mesen"]');
+      if (mo) { mo.disabled = !isBM; }
+      if (!isBM && es.value === "mesen") es.value = "wasm";
+      if (isBM && prefs.engine === "mesen") es.value = "mesen";
+    }
+  } catch (e) {}
+  const hideIds = ["tweaksCtn", "enhanceCtn", "editorCtn", "editorHeader"];
+  for (const id of hideIds) { try { const el = document.getElementById(id); if (el) el.hidden = !isBM; } catch (e) {} }
+  try {
+    const ps = document.getElementById("packSel");
+    const packRow = ps ? ps.closest(".shellRow") : null;
+    if (packRow) packRow.hidden = !isBM;
+    const eb = document.getElementById("editorBtn");
+    if (eb) eb.hidden = !isBM;
+  } catch (e) {}
+}
+async function switchGame(g) {
+  if (!GAMES[g]) g = "bm";
+  if (g === activeGame()) { syncGameUI(); return g; }
+  try { if (shellRunning) await shellStop(); } catch (e) {}
+  try { l2host.terminate(); } catch (e2) {}
+  l2pack = null; l2packKey = null;
+  prefs.game = g; savePrefs(prefs);
+  l2host = resolveHost(); agentPad.host = l2host;
+  try { ensureVideo(); video.upload(l2host.videoBytes()); video.present(); } catch (e3) {}
+  syncGameUI();
+  try { await refreshRomStatus(); } catch (e4) {}
+  try {
+    const pk = await loadPack(g);
+    if (pk && validatePack(pk).ok) {
+      statusEl.textContent = "pack restored (" + gameDef(g).title + ", no ROM needed)";
+      metaEl.textContent = JSON.stringify(pk.meta, null, 1);
+    } else {
+      statusEl.textContent = "no " + gameDef(g).title + " ROM yet - pick one";
+      metaEl.textContent = "no ROM yet";
+    }
+  } catch (e5) {}
+  shellLog("game active: " + gameDef(g).title + " (Start runs it)");
+  return g;
+}
+window.BM.switchGame = switchGame;
+(function initGamePicker() {
+  const gs = document.getElementById("gameSel");
+  if (!gs) return;
+  gs.value = activeGame();
+  gs.addEventListener("change", () => {
+    switchGame(gs.value).catch(e => shellLog("game switch err " + String((e && e.message) || e)));
+  });
+  syncGameUI();
+})();
 // ---- Settings: touch size/opacity + keyboard/gamepad remap UI ----
 const touchSizeInput = document.getElementById("touchSizeInput");
 const touchOpacityInput = document.getElementById("touchOpacityInput");
@@ -2269,6 +2367,8 @@ try {
 } catch (e) { shellLog("enhance err " + String((e && e.message) || e).slice(0, 80)); }
 
 } catch (e) { shellLog("tweaks err " + String((e && e.message) || e).slice(0, 80)); }
+// Phase B: panels build after the picker block; re-sync visibility for the persisted game.
+try { syncGameUI(); } catch (e) {}
 setInterval(() => {
   try {
     if (!shellStatusEl) return;
@@ -2636,17 +2736,17 @@ if (qs.has("headless")) {
   if (tp === "pwa") selfTestPwa();
 }
 async function shellAutoTrapReport() {
-  try { await autoTrapReport(l2host, prefs.engine, loadRomId, logTail, shellLog, activePackInfo()); } catch (e) {}
+  try { await autoTrapReport(l2host, prefs.engine, () => loadRomId(activeGame()), logTail, shellLog, activePackInfo()); } catch (e) {}
   var last = logTail[logTail.length - 1] || "";
   if (/NOT SAVED|FAILED/.test(last)) dlFailedToast("bugreport", last);
 }
 async function shellAutoFaultReport(errMsg) {
-  try { await autoFaultReport(l2host, prefs.engine, loadRomId, logTail, shellLog, errMsg, activePackInfo()); } catch (e) {}
+  try { await autoFaultReport(l2host, prefs.engine, () => loadRomId(activeGame()), logTail, shellLog, errMsg, activePackInfo()); } catch (e) {}
   var last2 = logTail[logTail.length - 1] || "";
   if (/NOT SAVED|FAILED/.test(last2)) dlFailedToast("bugreport", last2);
 }
 async function shellManualReport() {
-  var r = await buildBugReport(l2host, prefs.engine, loadRomId, logTail, "manual", activePackInfo());
+  var r = await buildBugReport(l2host, prefs.engine, () => loadRomId(activeGame()), logTail, "manual", activePackInfo());
   var mdl = await saveJsonWithDialog(r, "bmbug-f" + r.frame + "-manual.json");
   var mShown = mdl.name || ("bmbug-f" + r.frame + "-manual.json");
   if (mdl.via === "cancelled") shellLog("bugreport save cancelled");

@@ -15,10 +15,19 @@
 // edges only. Save/load is replay by determinism: save = pad log + frame
 // count into the IDB saves store; load = fresh instance + fast-forward.
 // No stack capture.
+// Phase B: one GameHost class serves all games. The constructor takes the
+// game def from src/games.js ({id, prefix, prgBanks, chrBanks}); engine
+// exports are dispatched by prefix (bm_/fq_/jts_). Exports that only some
+// engines have are optional with silent fallbacks: siteovr_* (BM-only),
+// audio_read (BM-only; FQ/JTS play silent until the game-independent APU
+// is wired to their TUs), pad_wall (BM-only warp driver), trap_code
+// (BM-only; others report 0).
 import { saveSlot, loadSlot } from "../pack/store.js";
 var VW = 256, VH = 240;
 var VBYTES = VW * VH * 4;
-export function GameHost() {
+export function GameHost(def) {
+  this.def = def || { id: 'bm', prefix: 'bm', prgBanks: 8, chrBanks: 16 };
+  this.game = this.def.id || 'bm';
   this.pack = null;
   this.wasmUrl = null;
   this.inst = null;
@@ -35,8 +44,9 @@ export function GameHost() {
   this._pending = [];
   this._fatal = null;
 }
+GameHost.prototype.fn = function (n) { return this.def.prefix + '_' + n; };
 GameHost.prototype.frame = function () { return this.consumed - this.f0; };
-GameHost.prototype.padWall = function () { try { if (this.inst && this.inst.exports.bm_pad_wall) return this.inst.exports.bm_pad_wall() >>> 0; } catch (e) {} return null; };
+GameHost.prototype.padWall = function () { try { var ex = this.inst && this.inst.exports; var f = ex && ex[this.fn('pad_wall')]; if (typeof f !== 'function') return null; return f() >>> 0; } catch (e) {} return null; };
 GameHost.prototype.videoBytes = function () { return this.curVideo; };
 GameHost.prototype.hash = function () { return this.curHash >>> 0; };
 GameHost.prototype.audioFrame = function () {
@@ -44,6 +54,9 @@ GameHost.prototype.audioFrame = function () {
 };
 // Cheat hook (set by app.js from ui/tweaks.js): runs while the engine is
 // suspended inside host_frame, so RAM writes land cleanly between edges.
+// Entrance hook (set by app.js from ui/enhance.js): same suspension point.
+// Both are assigned only for the BM host (Phase B); other games never set
+// them (their engines lack the BM exports the panels touch).
 GameHost.prototype.cheatsApply = null;
 GameHost.prototype.entranceApply = null;
 GameHost.prototype.onFrame = function (f) {
@@ -52,12 +65,19 @@ GameHost.prototype.onFrame = function (f) {
   try { if (this.cheatsApply) this.cheatsApply(ex); } catch (eCheat) {}
   try { if (this.entranceApply) this.entranceApply(ex); } catch (eEnt) {}
   var mem = new Uint8Array(ex.memory.buffer);
-  var vp = ex.bm_video_ptr();
+  var vp = ex[this.fn('video_ptr')]();
   var vd = mem.slice(vp, vp + VBYTES);
-  var n = ex.bm_audio_read(ex.bm_stage_ptr(), 256);
-  var sp = ex.bm_stage_ptr();
-  var ab = mem.slice(sp, sp + n * 8);
-  var h = ex.bm_hash() >>> 0;
+  var n = 0;
+  var ab = new Uint8Array(0);
+  try {
+    var ar = ex[this.fn('audio_read')];
+    if (typeof ar === 'function') {
+      n = ar(ex[this.fn('stage_ptr')](), 256);
+      var sp = ex[this.fn('stage_ptr')]();
+      ab = mem.slice(sp, sp + n * 8);
+    }
+  } catch (eAu) { n = 0; ab = new Uint8Array(0); }
+  var h = ex[this.fn('hash')]() >>> 0;
   this.hashLog.push(h);
   this.audioTotal += n;
   return new Promise(function (res) { self._pending.push({ f: f, res: res, vd: vd, ab: ab, n: n, h: h }); });
@@ -94,18 +114,19 @@ GameHost.prototype.spawn = async function (pack, wasmUrl) {
   var resp = await fetch(wasmUrl);
   if (!resp.ok) throw new Error("wasm-fetch:" + resp.status);
   var wasm = await resp.arrayBuffer();
-  var prg = new Uint8Array(8 * 16384), chr = new Uint8Array(16 * 8192);
-  for (var i = 0; i < 8; i++) prg.set(pack.prg[i], i * 16384);
-  for (var j = 0; j < 16; j++) chr.set(pack.chr[j], j * 8192);
+  var PB = this.def.prgBanks, PS = 16384, CB = this.def.chrBanks, CS = 8192;
+  var prg = new Uint8Array(PB * PS), chr = new Uint8Array(CB * CS);
+  for (var i = 0; i < PB; i++) prg.set(pack.prg[i], i * PS);
+  for (var j = 0; j < CB; j++) chr.set(pack.chr[j], j * CS);
   var suspFrame = new WebAssembly.Suspending(function (f) { return self.onFrame(f); });
   var r = await WebAssembly.instantiate(wasm, { env: { host_frame: suspFrame } });
   this.inst = r.instance;
   var ex = this.inst.exports;
   var mem = new Uint8Array(ex.memory.buffer);
-  mem.set(new Uint8Array(prg), ex.bm_stage_ptr());
-  ex.bm_load_prg();
+  mem.set(new Uint8Array(prg), ex[this.fn('stage_ptr')]());
+  ex[this.fn('load_prg')]();
   try {
-    if (ex.bm_siteovr_reset) {
+    if (this.game === 'bm' && typeof ex.bm_siteovr_reset === 'function') {
       ex.bm_siteovr_reset();
       var s6sm = (pack && pack.custom && pack.custom.sites) || null;
       if (s6sm) for (var s6sk in s6sm) {
@@ -114,9 +135,10 @@ GameHost.prototype.spawn = async function (pack, wasmUrl) {
       }
     }
   } catch (eSite) {}
-  mem.set(new Uint8Array(chr), ex.bm_stage_ptr());
-  ex.bm_load_chr();
-  var bootP = WebAssembly.promising(ex.bm_boot)();
+  mem.set(new Uint8Array(chr), ex[this.fn('stage_ptr')]());
+  ex[this.fn('load_chr')]();
+  var boot = ex[this.fn('boot')];
+  var bootP = WebAssembly.promising(boot)();
   bootP.then(function () { self._fatal = new Error("boot-returned"); },
     function (e) { self._fatal = e; });
   // Edge 0 latched during boot: boot edges are not counted and boot pads
@@ -140,7 +162,7 @@ GameHost.prototype.go = async function (n, pad) {
   var hashes = [];
   for (var i = 0; i < n; i++) {
     var e = await this.nextEdge();
-    this.inst.exports.bm_set_pad(this.pad & 0xFF);
+    this.inst.exports[this.fn('set_pad')](this.pad & 0xFF);
     this.padLog.push(this.pad & 0xFF);
     this.curVideo = e.vd;
     this.curAudio = e.ab;
@@ -164,13 +186,20 @@ GameHost.prototype.reset = async function () {
 // serialized, so restore = fresh spawn + fast-forward). v2 adds the engine
 // tag and the post-restore hash: load replays, then compares against the
 // saved hash and throws LOAD-MISMATCH instead of silently desyncing.
+// Phase B: saves carry the game id; loads refuse cross-game blobs loudly
+// (legacy BM saves have no game field and still load under bm only).
+GameHost.prototype.gameOf = function () { return this.game || "bm"; };
 GameHost.prototype.packTag = function () {
+  var g = this.gameOf();
   var c = this.pack && this.pack.custom;
-  if (c && c.id) return { pack: String(c.id), packCrc: String(c.crc || "unknown") };
+  if (c && c.id) return { game: g, pack: String(c.id), packCrc: String(c.crc || "unknown") };
   var crc = (this.pack && this.pack.meta && this.pack.meta.crc32) || "unknown";
-  return { pack: "stock", packCrc: String(crc) };
+  return { game: g, pack: "stock", packCrc: String(crc) };
 };
 GameHost.prototype.packGate = function (data) {
+  var g = this.gameOf();
+  if (data.game && data.game !== g) throw new Error("game-mismatch save=" + data.game + " active=" + g);
+  if (!data.game && g !== "bm") throw new Error("game-mismatch save=legacy active=" + g);
   if (!data || data.pack == null || data.pack === "unknown") return;
   var tag = this.packTag();
   if (String(data.pack) !== tag.pack || (data.packCrc && data.packCrc !== "unknown" && String(data.packCrc) !== tag.packCrc))
@@ -178,12 +207,12 @@ GameHost.prototype.packGate = function (data) {
 };
 GameHost.prototype.save = async function (slot) {
   var tag = this.packTag();
-  var data = { v: 2, engine: "wasm", frame: this.frame(), hash: (this.hash() >>> 0).toString(16), audioTotal: this.audioTotal, pads: this.padLog.slice(0, this.frame()), pack: tag.pack, packCrc: tag.packCrc };
+  var data = { v: 2, engine: "wasm", game: tag.game, frame: this.frame(), hash: (this.hash() >>> 0).toString(16), audioTotal: this.audioTotal, pads: this.padLog.slice(0, this.frame()), pack: tag.pack, packCrc: tag.packCrc };
   await saveSlot(slot, data);
   return data;
 };
 GameHost.prototype.load = async function (slot, onProgress) {
-  var data = await loadSlot(slot, this.packTag().pack);
+  var data = await loadSlot(slot, this.packTag().pack, this.game);
   if (!data || (data.v !== 1 && data.v !== 2)) throw new Error("no-save:" + slot);
   if (data.v === 2 && data.engine && data.engine !== "wasm") throw new Error("save-engine:" + data.engine + " (current wasm)");
   this.packGate(data);
@@ -212,11 +241,17 @@ GameHost.prototype.terminate = function () {
 GameHost.prototype.trapInfo = function () {
   try {
     var ex = this.inst && this.inst.exports;
-    if (!ex || !ex.bm_trap_flag || !ex.bm_trap_flag()) return null;
-    var mem = new Uint8Array(ex.memory.buffer);
-    var np = ex.bm_trap_namep();
+    if (!ex || typeof ex[this.fn('trap_flag')] !== 'function' || !ex[this.fn('trap_flag')]()) return null;
     var s = "";
-    for (var i = 0; i < 24 && mem[np + i]; i++) s += String.fromCharCode(mem[np + i]);
-    return { name: s, val: ex.bm_trap_code() };
+    var npf = ex[this.fn('trap_namep')];
+    if (typeof npf === 'function') {
+      var mem = new Uint8Array(ex.memory.buffer);
+      var np = npf();
+      for (var i = 0; i < 24 && mem[np + i]; i++) s += String.fromCharCode(mem[np + i]);
+    }
+    var v = 0;
+    var cf = ex[this.fn('trap_code')];
+    if (typeof cf === 'function') { try { v = cf(); } catch (eC) {} }
+    return { name: s, val: v };
   } catch (e) { return null; }
 };

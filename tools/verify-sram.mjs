@@ -49,7 +49,7 @@ const S1 = await drive({ span: 120, acts: [{ k: 'sv', at: 60, fn: (ex, mem) => {
   const sp = ex.bm_savestate_ptr();
   meta.blobArea = mem[sp + 380 + 0x14] & 15; meta.blobX = mem[sp + 380 + 0x49]; meta.blobY = mem[sp + 380 + 0x4B];
 } } ] });
-ok('save slot1 ok, occupied, last=1, len 7964, ptr nonzero', !S1.trap && saveRet === 0 && meta.occ === 1 && meta.last === 1 && meta.len === 7964 && meta.ptr !== 0, S1.trap || JSON.stringify(meta));
+ok('save slot1 ok, occupied, last=1, len 12108, ptr nonzero', !S1.trap && saveRet === 0 && meta.occ === 1 && meta.last === 1 && meta.len === 12108 && meta.ptr !== 0, S1.trap || JSON.stringify(meta));
 ok('metadata matches live blob (area/x/y) + frame sane + crc stored', meta.area === meta.blobArea && meta.x === meta.blobX && meta.y === meta.blobY && meta.frame > 0 && meta.frame <= 61 && (meta.crc | 0) === (CRC | 0), JSON.stringify(meta));
 // save slot 3 too -> last=3; bad-slot info guards
 let last3 = -99, badInfo = 0;

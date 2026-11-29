@@ -102,18 +102,53 @@ function fnv(bytes) { let h = 2166136261; for (let i = 0; i < bytes.length; i++)
 // Full-map geometry (must match bm_api.c FM_X0/FM_CW/FM_CH + Y0 rule).
 const FM_X0 = 56, FM_Y0 = 22, FM_VW = 144, FM_VH = 96, FM_CW = 24, FM_CH = 20;
 const fmY0 = (maxsy) => FM_Y0;
-function fmOxOy(lv, rows, cur, vb, clv) {
+function trailSlotsForM(F, lv) {
+  if (F.slots && F.slots[lv-1]) return F.slots[lv-1];
+  return new Array(256).fill(-1);
+}
+function trailPcurXYM(F, lv) {
+  if (F.pcur == null || F.pcur < 0) return { psx: -1, psy: -1 };
+  const base = (lv-1)*256;
+  if (F.pcur < base || F.pcur >= base+256) return { psx: -1, psy: -1 };
+  const off = F.pcur - base;
+  return { psx: off % 16, psy: (off >> 4) & 15 };
+}
+function fmOxOy(lv, rows, cur, vb, clv, F) {
+  const bw = 16 * FM_CW, bh = 16 * FM_CH;
   const maxsy = (rows + 3) >> 2;
-  const bw = 8 * FM_CW, bh = maxsy * FM_CH;
-  let sx = -1, sy = -1;
-  if (lv === clv && cur >= 0) { const d = { lv: ((cur / 64) | 0) + 1, sx: (cur % 64) % 8, sy: (((cur % 64) / 8) | 0) }; if (d.lv === lv) { sx = d.sx; sy = d.sy; if (sy >= maxsy) sy = maxsy - 1; } }
+  let psx = -1, psy = -1;
+  if (F && F.pcur != null && F.slots) {
+    if (lv === clv) {
+      const pp = trailPcurXYM(F, lv);
+      psx = pp.psx; psy = pp.psy;
+    } else {
+      let cnt2 = 0, sx2 = 0, sy2 = 0;
+      const arr2 = F.slots[lv-1];
+      for (let s2 = 0; s2 < 256; s2++) {
+        const cell2 = arr2[s2];
+        if (cell2 < 0) continue;
+        const q2 = F.vb[((lv - 1) * 8) + ((cell2 >> 3))];
+        if (((q2 >> (cell2 & 7)) & 1)) { cnt2++; sx2 += (s2 & 15); sy2 += (s2 >> 4); }
+      }
+      if (cnt2) { psx = Math.round(sx2 / cnt2); psy = Math.round(sy2 / cnt2); }
+    }
+  } else if (lv === clv && cur >= 0) {
+    const d = { lv: ((cur / 64) | 0) + 1, sx: (cur % 64) % 8, sy: (((cur % 64) / 8) | 0) };
+    if (d.lv === lv) { psx = 8; psy = 8; }
+  }
   let ox, oy;
-  if (sx >= 0 && sy >= 0) { ox = sx * FM_CW + FM_CW / 2 - FM_VW / 2 | 0; oy = sy * FM_CH + FM_CH / 2 - FM_VH / 2 | 0; }
+  if (psx >= 0 && psy >= 0) { ox = psx * FM_CW + FM_CW / 2 - FM_VW / 2 | 0; oy = psy * FM_CH + FM_CH / 2 - FM_VH / 2 | 0; }
   else {
     let cnt = 0, sumx = 0, sumy = 0;
-    for (let yy = 0; yy < maxsy; yy++) for (let xx = 0; xx < 8; xx++) {
-      const q = vb[((lv - 1) * 8) + (((yy * 8 + xx) >> 3))];
-      if (((q >> ((yy * 8 + xx) & 7)) & 1)) { cnt++; sumx += xx * FM_CW + FM_CW / 2; sumy += yy * FM_CH + FM_CH / 2; }
+    const arr = (F && F.slots) ? F.slots[lv-1] : null;
+    const vbb = (F && F.vb) ? F.vb : vb;
+    if (arr) {
+      for (let s = 0; s < 256; s++) {
+        const cell = arr[s];
+        if (cell < 0) continue;
+        const q = vbb[((lv - 1) * 8) + ((cell >> 3))];
+        if (((q >> (cell & 7)) & 1)) { cnt++; sumx += (s & 15) * FM_CW + FM_CW / 2; sumy += (s >> 4) * FM_CH + FM_CH / 2; }
+      }
     }
     if (cnt) { ox = (sumx / cnt | 0) - FM_VW / 2 | 0; oy = (sumy / cnt | 0) - FM_VH / 2 | 0; }
     else { ox = (bw - FM_VW) / 2 | 0; oy = (bh - FM_VH) / 2 | 0; }
@@ -159,9 +194,15 @@ async function drive(o) {
     if (o.frames && o.frames.indexOf(n) >= 0) {
       const mem = new Uint8Array(ex.memory.buffer);
       const vp = ex.bm_video_ptr();
+      var pcv4 = ex.bm_map_pcur();
+      var vbp4 = ex.bm_visit_ptr();
+      var mem4 = new Uint8Array(ex.memory.buffer);
+      var vb4 = Array.from(mem4.slice(vbp4, vbp4 + 128));
+      var slm4 = null;
+      if (ex.bm_map_slot) { slm4 = []; for (var lvq4=1; lvq4<=16; lvq4++) { var aq4=[]; for (var sq4=0; sq4<256; sq4++) aq4.push(ex.bm_map_slot(lvq4, sq4)); slm4.push(aq4); } }
       out[n] = { f: n, fno: ex.bm_frame_no(), be: ex.bm_ram_rd(0xBE), cur: ex.bm_visit_cur(), vis: ex.bm_map_visible(), dbg: ex.bm_pmenu_dbg(), mylv: ex.bm_map_mylv(),
         bytes: Array.from(mem.slice(vp, vp + 256 * 240 * 4)),
-        blob: Array.from(mem.slice(ex.bm_savestate_ptr(), ex.bm_savestate_ptr() + ex.bm_savestate_len())) };
+        blob: Array.from(mem.slice(ex.bm_savestate_ptr(), ex.bm_savestate_ptr() + ex.bm_savestate_len())), vb: vb4, pcur: pcv4, slots: slm4 };
     }
     if (n >= o.span) throw new Error('STOP');
   } } })).instance;
@@ -201,25 +242,32 @@ const OPEN = WALK.concat([{ at: 1200, pad: 8 }, { at: 1300, pad: 4 }, { at: 1350
   const dc = cur >= 0 ? { lv: ((cur / 64) | 0) + 1, sx: (cur % 64) % 8, sy: (((cur % 64) / 8) | 0) } : null;
   const brkSet = new Set();
   { const bits = JB[1].bits; for (let bi = 0; bi < 1024; bi++) if ((bits[bi >> 3] >> (bi & 7)) & 1) brkSet.add(bi); }
-    const oo = fmOxOy(1, 32, F.cur, F.vb, dc ? dc.lv : 1);
+    const oo = fmOxOy(1, 32, F.cur, F.vb, dc ? dc.lv : 1, F);
   const ox = oo.ox, oy = oo.oy, maxsy = oo.maxsy, Y0 = FM_Y0;
+  const arr1 = trailSlotsForM(F, 1);
   const notchXY = (s) => {
     const osx = s.bx >> 2, osy = s.by >> 2, oxx = s.bx & 3, oyy = s.by & 3;
+    const cell = osy * 8 + osx;
     const dn = oyy, ds = 3 - oyy, dw = oxx, de = 3 - oxx;
     let edge = 0, m = dn;
     if (ds < m) { m = ds; edge = 1; }
     if (dw < m) { m = dw; edge = 2; }
     if (de < m) { m = de; edge = 3; }
-    const nx = osx * FM_CW, ny = osy * FM_CH;
-    let ax, ay, bx2, by2;
-    if (edge === 0) { ax = nx + 6; ay = ny - 1; bx2 = nx + 17; by2 = ny - 1; }
-    else if (edge === 1) { ax = nx + 6; ay = ny + FM_CH - 1; bx2 = nx + 17; by2 = ny + FM_CH - 1; }
-    else if (edge === 2) { ax = nx - 1; ay = ny + 7; bx2 = nx - 1; by2 = ny + 12; }
-    else { ax = nx + FM_CW; ay = ny + 7; bx2 = nx + FM_CW; by2 = ny + 12; }
-    const vx1 = ax - ox, vy1 = ay - oy, vx2 = bx2 - ox, vy2 = by2 - oy;
-    if (vx1 < 0 || vx1 >= FM_VW || vy1 < 0 || vy1 >= FM_VH) return null;
-    if (vx2 < 0 || vx2 >= FM_VW || vy2 < 0 || vy2 >= FM_VH) return null;
-    return [FM_X0 + vx1, FM_Y0 + vy1, FM_X0 + vx2, FM_Y0 + vy2];
+    for (let sIdx = 0; sIdx < 256; sIdx++) {
+      if (arr1[sIdx] !== cell) continue;
+      const sx = sIdx & 15, sy = (sIdx >> 4) & 15;
+      const nx = sx * FM_CW, ny = sy * FM_CH;
+      let ax, ay, bx2, by2;
+      if (edge === 0) { ax = nx + 6; ay = ny - 1; bx2 = nx + 17; by2 = ny - 1; }
+      else if (edge === 1) { ax = nx + 6; ay = ny + FM_CH - 1; bx2 = nx + 17; by2 = ny + FM_CH - 1; }
+      else if (edge === 2) { ax = nx - 1; ay = ny + 7; bx2 = nx - 1; by2 = ny + 12; }
+      else { ax = nx + FM_CW; ay = ny + 7; bx2 = nx + FM_CW; by2 = ny + 12; }
+      const vx1 = ax - ox, vy1 = ay - oy, vx2 = bx2 - ox, vy2 = by2 - oy;
+      if (vx1 < 0 || vx1 >= FM_VW || vy1 < 0 || vy1 >= FM_VH) continue;
+      if (vx2 < 0 || vx2 >= FM_VW || vy2 < 0 || vy2 >= FM_VH) continue;
+      return [FM_X0 + vx1, FM_Y0 + vy1, FM_X0 + vx2, FM_Y0 + vy2];
+    }
+    return null;
   };
 
   let doorPick = null;
@@ -253,61 +301,79 @@ const OPEN = WALK.concat([{ at: 1200, pad: 8 }, { at: 1300, pad: 4 }, { at: 1350
     const F6 = RL6.out[1600];
     if (!RL6.trap && F6 && F6.mylv === 6) {
       const ex6 = RL6.ex;
+      const arr6 = trailSlotsForM(F6, 6);
       let cnt = 0, sumx = 0, sumy = 0;
-      for (let yy = 0; yy < 8; yy++) for (let xx = 0; xx < 8; xx++) {
-        if (ex6.bm_visit_get(6, xx, yy)) { cnt++; sumx += xx * FM_CW + FM_CW / 2; sumy += yy * FM_CH + FM_CH / 2; }
+      for (let s6 = 0; s6 < 256; s6++) {
+        const cell6 = arr6[s6];
+        if (cell6 < 0) continue;
+        if (ex6.bm_visit_get(6, cell6 & 7, cell6 >> 3)) { cnt++; sumx += (s6 & 15) * FM_CW + FM_CW / 2; sumy += (s6 >> 4) * FM_CH + FM_CH / 2; }
       }
       let ox6 = 0, oy6 = 0;
       if (cnt) { ox6 = (sumx / cnt | 0) - FM_VW / 2 | 0; oy6 = (sumy / cnt | 0) - FM_VH / 2 | 0; }
-      if (ox6 < 0) ox6 = 0; if (ox6 > 8 * FM_CW - FM_VW) ox6 = 8 * FM_CW - FM_VW;
-      if (oy6 < 0) oy6 = 0; if (oy6 > 8 * FM_CH - FM_VH) oy6 = 8 * FM_CH - FM_VH;
+      const maxBW = 16 * FM_CW - FM_VW, maxBH = 16 * FM_CH - FM_VH;
+      if (ox6 < 0) ox6 = 0; if (ox6 > maxBW) ox6 = maxBW;
+      if (oy6 < 0) oy6 = 0; if (oy6 > maxBH) oy6 = maxBH;
       const px6 = (x, y) => { const o = (y * 256 + x) * 4; return [F6.bytes[o], F6.bytes[o + 1], F6.bytes[o + 2]]; };
-      const a = px6(140, 22), b = px6(140, 41);
-      brkOk = cnt > 0 && ex6.bm_visit_get(6, 5, 0) === 1 && ox6 === 48 && oy6 === 0 && a[0] === 0 && a[1] === 232 && a[2] === 216 && b[0] === 0 && b[1] === 232 && b[2] === 216;
-      brkDetail = 'cnt' + cnt + ' ox' + ox6 + ' oy' + oy6 + ' mylv' + F6.mylv + ' a=' + a.join(',') + ' b=' + b.join(',');
+      let foundCyan = 0, totCyan = 0;
+      for (let y = FM_Y0; y < FM_Y0 + FM_VH; y++) for (let x = FM_X0; x < FM_X0 + FM_VW; x++) {
+        const o = (y * 256 + x) * 4;
+        if (F6.bytes[o] === 0 && F6.bytes[o+1] === 232 && F6.bytes[o+2] === 216) totCyan++;
+      }
+      const slotForCell50 = arr6.indexOf(0*8+5);
+      const sx50 = slotForCell50 & 15, sy50 = (slotForCell50 >> 4) & 15;
+      const cxA = FM_X0 + sx50 * FM_CW + 12 - ox6, cyA = FM_Y0 + sy50 * FM_CH + 0 - oy6;
+      const cA = (cxA >= FM_X0 && cxA < FM_X0+FM_VW && cyA >= FM_Y0 && cyA < FM_Y0+FM_VH) ? px6(cxA, cyA) : [-1,-1,-1];
+      brkOk = cnt > 0 && ex6.bm_visit_get(6, 5, 0) === 1 && totCyan > 20 && cA[0] === 0 && cA[1] === 232 && cA[2] === 216;
+      brkDetail = 'cnt' + cnt + ' ox' + ox6 + ' oy' + oy6 + ' mylv' + F6.mylv + ' slot50=' + slotForCell50 + ' totCyan=' + totCyan + ' cA=' + cA.join(',');
     } else {
       brkDetail = RL6.trap || ('mylv=' + (F6 && F6.mylv));
     }
   }
   ok('breakable cell border cyan (L6 5,0 viewport)', !R.trap && brkOk, R.trap || brkDetail);
-  // Unvisited cell stays dark: first L1 cell with no door, no brk, not current.
+  // Unvisited slot stays dark: first empty slot in viewport (never pre-revealed).
   let fogOk = false, fogDetail = 'none';
   {
-    const occ = new Set(doorSet);
-    for (const b of brkSet) occ.add((((b / 32) | 0) >> 2) * 8 + ((b % 32) >> 2));
-    let pick = null, pickVx = 0, pickVy = 0;
-    for (let cy = 0; cy < 8 && !pick; cy++) for (let cx = 0; cx < 8 && !pick; cx++) {
-      if (occ.has(cy * 8 + cx)) continue;
-      if (dc && cx === dc.sx && cy === dc.sy) continue;
-      const vx = cx * FM_CW + 12 - ox, vy = cy * FM_CH + 10 - oy;
+    let pickS = -1, pickVx = 0, pickVy = 0;
+    for (let sIdx = 0; sIdx < 256 && pickS < 0; sIdx++) {
+      if (arr1[sIdx] >= 0) continue;
+      const sx = sIdx & 15, sy = (sIdx >> 4) & 15;
+      const vx = sx * FM_CW + 12 - ox, vy = sy * FM_CH + 10 - oy;
       if (vx < 0 || vx >= FM_VW || vy < 0 || vy >= FM_VH) continue;
-      pick = [cx, cy]; pickVx = vx; pickVy = vy;
+      pickS = sIdx; pickVx = vx; pickVy = vy;
     }
-    if (pick) {
+    if (pickS >= 0) {
       const c = px(FM_X0 + pickVx, FM_Y0 + pickVy);
       fogOk = c[0] === 5 && c[1] === 5 && c[2] === 18;
-      fogDetail = 'cell' + pick.join(',') + ' c=' + c.join(',');
+      fogDetail = 'slot' + pickS + ' c=' + c.join(',');
     }
   }
   ok('unvisited cell stays dark (fog, never pre-revealed)', !R.trap && fogOk, R.trap || fogDetail);
-  // Visited fill: door cell center shows room fill.
+  // Visited fill: door cell slot center shows room fill.
   let fillOk = false, fillDetail = 'none';
   if (doorPick) {
-    const fx = ((doorPick.s.bx >> 2)) * FM_CW + 12 - ox, fy = ((doorPick.s.by >> 2)) * FM_CH + 10 - oy;
-    const c = (fx >= 0 && fx < FM_VW && fy >= 0 && fy < FM_VH) ? px(FM_X0 + fx, FM_Y0 + fy) : [0,0,0];
-    fillOk = c[0] === 64 && c[1] === 128 && c[2] === 232;
-    fillDetail = 'c=' + c.join(',');
+    const cellD = ((doorPick.s.by >> 2) * 8 + (doorPick.s.bx >> 2));
+    let sD = -1;
+    for (let sIdx = 0; sIdx < 256; sIdx++) if (arr1[sIdx] === cellD) { sD = sIdx; break; }
+    if (sD >= 0) {
+      const fx = (sD & 15) * FM_CW + 12 - ox, fy = ((sD >> 4) & 15) * FM_CH + 10 - oy;
+      const c = (fx >= 0 && fx < FM_VW && fy >= 0 && fy < FM_VH) ? px(FM_X0 + fx, FM_Y0 + fy) : [0,0,0];
+      fillOk = c[0] === 64 && c[1] === 128 && c[2] === 232;
+      fillDetail = 'slot' + sD + ' c=' + c.join(',');
+    } else fillDetail = 'no slot for door cell' + cellD;
   }
   ok('visited cell shows room fill', !R.trap && fillOk, R.trap || fillDetail);
   let dotOk = false, dotDetail = 'none';
-  if (dc && dc.lv === 1) {
-    const dx0 = dc.sx * FM_CW + 9 - ox, dy0 = dc.sy * FM_CH + 7 - oy;
-    const c = (dx0+2 >= 0 && dx0+2 < FM_VW && dy0+2 >= 0 && dy0+2 < FM_VH) ? px(FM_X0 + dx0 + 2, FM_Y0 + dy0 + 2) : [0,0,0];
-    const cx = FM_X0 + dx0, cy = FM_Y0 + dy0;
-    const blink = (F.be === 0) ? 0 : ((F.fno >> 4) & 1);
-    const exp = blink ? [252, 252, 252] : [248, 56, 56];
-    dotOk = c[0] === exp[0] && c[1] === exp[1] && c[2] === exp[2];
-    dotDetail = 'cx' + cx + ' cy' + cy + ' be=' + F.be + ' fno=' + F.fno + ' c=' + c.join(',');
+  {
+    const pp1 = trailPcurXYM(F, 1);
+    if (pp1.psx >= 0) {
+      const dx0 = pp1.psx * FM_CW + 9 - ox, dy0 = pp1.psy * FM_CH + 7 - oy;
+      const c = (dx0+2 >= 0 && dx0+2 < FM_VW && dy0+2 >= 0 && dy0+2 < FM_VH) ? px(FM_X0 + dx0 + 2, FM_Y0 + dy0 + 2) : [0,0,0];
+      const cx = FM_X0 + dx0, cy = FM_Y0 + dy0;
+      const blink = (F.be === 0) ? 0 : ((F.fno >> 4) & 1);
+      const exp = blink ? [252, 252, 252] : [248, 56, 56];
+      dotOk = c[0] === exp[0] && c[1] === exp[1] && c[2] === exp[2];
+      dotDetail = 'slot' + pp1.psx + ',' + pp1.psy + ' cx' + cx + ' cy' + cy + ' be=' + F.be + ' fno=' + F.fno + ' c=' + c.join(',');
+    } else dotDetail = 'no pcur';
   }
   ok('player dot 6x6 (BE-aware frozen/blink)', !R.trap && dotOk, R.trap || dotDetail);
   const G = R.out;
@@ -402,7 +468,7 @@ const OPEN = WALK.concat([{ at: 1200, pad: 8 }, { at: 1300, pad: 4 }, { at: 1350
   const F = R.out[1680];
   let clampOk = false, clampDetail = "none";
   if (!R.trap && F) {
-    const bw = 8 * FM_CW, bh = 8 * FM_CH;
+    const bw = 16 * FM_CW, bh = 16 * FM_CH;
     clampOk = samp.pan === 1 && samp.mx <= bw - FM_VW && samp.my <= bh - FM_VH && samp.mx >= 0 && samp.my >= 0;
     clampDetail = "mx=" + samp.mx + " my=" + samp.my + " max=" + (bw - FM_VW) + "," + (bh - FM_VH);
   } else { clampDetail = R.trap || "no frame"; }

@@ -109,7 +109,7 @@ async function walkRun(extraTaps) {
   ok('H hold engages mid-transit (held=1, cur=-1)', !R.trap && hHold === 1 && hCur === -1, R.trap || ('hold=' + hHold + ' cur=' + hCur));
   ok('H hold clears after teleport (held=0, cur>=0)', !R.trap && hHold2 === 0 && hCur2 >= 0, R.trap || ('hold2=' + hHold2 + ' cur2=' + hCur2));
 }
-// V: visits ride inside the freeze blob (SAVE_VERSION 2, 7964B) + thaw preserves
+// V: visits + trail ride inside the freeze blob (SAVE_VERSION 3, 12108B) + thaw preserves
 {
   const R = await walkRun();
   const ex = R.ex;
@@ -119,10 +119,53 @@ async function walkRun(extraTaps) {
   const p = ex.bm_savestate_ptr(), l = ex.bm_savestate_len();
   const blob = Array.from(mem.slice(p, p + l));
   const ver = (blob[4] | (blob[5] << 8) | (blob[6] << 16) | (blob[7] << 24)) >>> 0;
-  const tail = blob.slice(blob.length - 128);
+  const voff = l - 4144 - 128;
+  const tail = blob.slice(voff, voff + 128);
   let tailEq = true;
   for (let i = 0; i < 128; i++) if ((tail[i] & 255) !== (before[i] & 255)) tailEq = false;
-  ok('V blob carries visits (len 7964, ver 2, tail==bits)', !R.trap && l === 7964 && ver === 2 && tailEq, R.trap || ('len=' + l + ' ver=' + ver + ' tailEq=' + tailEq));
+  const pcur = ex.bm_map_pcur();
+  const ps = ex.bm_map_pslot(2, 36);
+  ok('V blob carries visits+trail (len 12108, ver 3, visits-slice==bits, pcur+pslot live)', !R.trap && l === 12108 && ver === 3 && tailEq && pcur >= 0 && ps >= 0, R.trap || ('len=' + l + ' ver=' + ver + ' tailEq=' + tailEq + ' pcur=' + pcur + ' ps=' + ps));
+}
+// T: perceived-placement trail (E8-M5): fresh root at center slot, wrap claims fresh slot in walked direction, deterministic x2
+{
+  const fresh = await drive({ span: 120, rec: false, taps: [{ at: 61, pad: 8 }],
+    onFrame: (ex, f) => {
+      if (f === 100) { ex.bm_enhanced_set(1); ex.bm_visit_reset(); ex.bm_visit_set(1, 2, 3, 1); }
+    } });
+  let t1ok = false, t1d = '';
+  if (!fresh.trap) {
+    const ex = fresh.ex;
+    const s26 = ex.bm_map_pslot(1, 26), c26 = ex.bm_map_pslot_count(1, 26);
+    const slotCell = (typeof ex.bm_map_slot === 'function') ? ex.bm_map_slot(1, 118) : -99;
+    t1ok = s26 === 118 && c26 === 1 && (slotCell === -99 || slotCell === 26);
+    t1d = 's26=' + s26 + ' c26=' + c26 + ' slot118=' + slotCell;
+  } else t1d = fresh.trap;
+  ok('T1 staged set claims offset slot (cell26->slot118, count1)', !fresh.trap && t1ok, t1d);
+  const wrapRun = () => drive({ span: 950, rec: false,
+    taps: [{ at: 61, pad: 8 }],
+    onFrame: (ex, f) => {
+      let pad = 0;
+      if (f >= 500) pad = 128;
+      ex.bm_set_pad(pad);
+      if (f === 200) ex.bm_enhanced_set(1);
+      if (f === 300) ex.bm_warp_raw(8);
+      if (f === 500) { ex.bm_ram_wr(0x402, 32448 & 255); ex.bm_ram_wr(0x403, (32448 >> 8) & 255); ex.bm_ram_wr(0x404, 14272 & 255); ex.bm_ram_wr(0x405, (14272 >> 8) & 255); }
+      try { ex.bm_ram_wr(0x40D, 255); } catch (e) {}
+    } });
+  const W1 = await wrapRun(), W2 = await wrapRun();
+  let wOk = false, wD = '';
+  if (!W1.trap && !W2.trap) {
+    const a = W1.ex, b = W2.ex;
+    const cur = a.bm_visit_cur(), pcur = a.bm_map_pcur();
+    const s24 = a.bm_map_pslot(1, 24), c24 = a.bm_map_pslot_count(1, 24);
+    const s31 = a.bm_map_pslot(1, 31), c31 = a.bm_map_pslot_count(1, 31);
+    const cur2 = b.bm_visit_cur(), pcur2 = b.bm_map_pcur();
+    const s24b = b.bm_map_pslot(1, 24), s31b = b.bm_map_pslot(1, 31);
+    wOk = cur === 24 && pcur === 136 && s24 === 136 && c24 === 1 && s31 === 135 && c31 === 1 && cur2 === cur && pcur2 === pcur && s24b === s24 && s31b === s31;
+    wD = 'cur=' + cur + ' pcur=' + pcur + ' s24=' + s24 + ' c24=' + c24 + ' s31=' + s31 + ' c31=' + c31;
+  } else wD = W1.trap || W2.trap;
+  ok('T2 east-wrap (7,3)->(0,3) claims fresh slot in walked dir (cur24 pcur136 s24=136 s31=135, x2)', wOk, wD);
 }
 // S: SRAM save/load preserves visits via the blob copy
 {

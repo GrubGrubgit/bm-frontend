@@ -364,8 +364,8 @@ int bm_mem_size(void) {
 // string pointers (uw_caller/max_gap_site). APU has no voice regs
 // (RD(0x4015) returns constant 0; ring+head+tail fully determine audio).
 #define SAVE_MAGIC 0x424D5356u
-#define SAVE_VERSION 2u
-#define SAVE_MAX 8192u
+#define SAVE_VERSION 3u
+#define SAVE_MAX 16384u
 #define WAIT_PC0 0xE93Au
 #define WAIT_PC1 0xE93Cu
 static uint8_t save_stage[SAVE_MAX];
@@ -375,6 +375,9 @@ static int thaw_result;
 static int last_int_pc;
 static uint32_t save_len;
 static void visit_snapshot(uint8_t *d, uint32_t *o);
+static void trail_snapshot(uint8_t *d, uint32_t *o);
+static void trail_seed_from_visits(void);
+static void trail_clear(void);
 static void visit_restore(const uint8_t *d, uint32_t *o, uint32_t ver);
 static void w32(uint8_t *d, uint32_t *o, uint32_t v) { d[(*o)++] = (uint8_t)v; d[(*o)++] = (uint8_t)(v >> 8); d[(*o)++] = (uint8_t)(v >> 16); d[(*o)++] = (uint8_t)(v >> 24); }
 static void w64(uint8_t *d, uint32_t *o, uint64_t v) { w32(d, o, (uint32_t)v); w32(d, o, (uint32_t)(v >> 32)); }
@@ -423,6 +426,7 @@ static uint32_t save_write(uint8_t *d, uint32_t int_pc) {
   for (i = 0; i < 256u; i++) d[o++] = oam[i];
   for (i = 0; i < 256u; i++) { w32(d, &o, apu_ring[i].a); w32(d, &o, apu_ring[i].v); w32(d, &o, apu_ring[i].c); }
   visit_snapshot(d, &o);
+  trail_snapshot(d, &o);
   d[8] = (uint8_t)o; d[9] = (uint8_t)(o >> 8); d[10] = (uint8_t)(o >> 16); d[11] = (uint8_t)(o >> 24);
   return o;
 }
@@ -484,7 +488,7 @@ void thaw_maybe(void) {
     len = thaw_stage[8] | ((uint32_t)thaw_stage[9] << 8) | ((uint32_t)thaw_stage[10] << 16) | ((uint32_t)thaw_stage[11] << 24);
     if (len < 64 || len > SAVE_MAX) { thaw_result = -1; goto tw_done; }
     if (r32(d, &o) != SAVE_MAGIC) { thaw_result = -2; goto tw_done; }
-    { uint32_t blobver = r32(d, &o); if (blobver != 1u && blobver != SAVE_VERSION) { thaw_result = -3; goto tw_done; } }
+    { uint32_t blobver = r32(d, &o); if (blobver != 1u && blobver != 2u && blobver != SAVE_VERSION) { thaw_result = -3; goto tw_done; } }
     if (r32(d, &o) != len) { thaw_result = -4; goto tw_done; }
     o += 4 * 5;
     { uint32_t frozen_pc = r32(d, &o);
@@ -524,7 +528,7 @@ static int sram_valid_blob(const uint8_t *d, uint32_t len) {
   uint32_t o = 0;
   if (len < 64 || len > SAVE_MAX) return -1;
   if (r32(d, &o) != SAVE_MAGIC) return -2;
-  { uint32_t blobver = r32(d, &o); if (blobver != 1u && blobver != SAVE_VERSION) return -3; }
+  { uint32_t blobver = r32(d, &o); if (blobver != 1u && blobver != 2u && blobver != SAVE_VERSION) return -3; }
   if (r32(d, &o) != len) return -4;
   return 0;
 }
@@ -681,6 +685,88 @@ static void pmenu_restore_render(void) {
 // Screens are 8x8 per level max (screensX=8 always); bit (sy*8+sx).
 static uint8_t visit_bits[16][8];
 static const uint8_t visit_rows[16] = { 32, 32, 32, 32, 32, 32, 32, 32, 25, 32, 32, 32, 29, 32, 32, 32 };
+// E8-M5 perceived-placement trail: the in-game maps draw rooms in walked
+// order (player-perceived), not raw tilemap order. Each level gets a 16x16
+// perceived backing; slots hold tilemap cells (int8, -1 empty). On every
+// marked cell change the cursor steps by movement direction (wraps and door
+// teleports claim fresh slots in walked direction instead of jumping), so
+// the dot and viewport glide and rooms appear where the player walked them.
+// visit_bits stays the fog truth (per tilemap cell); slots only remap display.
+#define MAP_PS 16
+static int8_t map_pslot[16][256];
+static uint8_t map_pcurx[16], map_pcury[16];
+static uint8_t map_pvalid[16];
+static int map_pprev_lv = -1, map_pprev_c = -1;
+static void trail_clear(void) {
+  int i, j;
+  for (i = 0; i < 16; i++) {
+    for (j = 0; j < 256; j++) map_pslot[i][j] = -1;
+    map_pcurx[i] = 8; map_pcury[i] = 8; map_pvalid[i] = 0;
+  }
+  map_pprev_lv = -1; map_pprev_c = -1;
+}
+static void trail_note(int lv, int cell) {
+  int li = lv - 1, cx = cell & 7, cy = cell >> 3;
+  int i, fx = -1, fy = -1;
+  if (li < 0 || li > 15 || cell < 0 || cell > 63) { map_pprev_lv = -1; map_pprev_c = -1; return; }
+  if (!map_pvalid[li]) {
+    for (i = 0; i < 256; i++) map_pslot[li][i] = -1;
+    map_pslot[li][8 * 16 + 8] = (int8_t)cell;
+    map_pcurx[li] = 8; map_pcury[li] = 8; map_pvalid[li] = 1;
+  } else if (map_pprev_lv == lv && map_pprev_c >= 0 && map_pprev_c != cell) {
+    int ox = map_pprev_c & 7, oy = map_pprev_c >> 3;
+    int dx = cx - ox, dy = cy - oy, stepx = 0, stepy = 0;
+    if (dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1) { stepx = dx; stepy = dy; }
+    else if (oy == cy) stepx = (dx < 0) ? 1 : -1;
+    else if (ox == cx) stepy = (dy < 0) ? 1 : -1;
+    else { stepx = (dx < 0) ? 1 : -1; stepy = (dy < 0) ? 1 : -1; }
+    int nx = (int)map_pcurx[li] + stepx, ny = (int)map_pcury[li] + stepy;
+    if (nx < 0) nx = 0; if (nx > 15) nx = 15;
+    if (ny < 0) ny = 0; if (ny > 15) ny = 15;
+    map_pslot[li][ny * 16 + nx] = (int8_t)cell;
+    map_pcurx[li] = (uint8_t)nx; map_pcury[li] = (uint8_t)ny;
+  } else if (map_pprev_lv != lv || map_pprev_c < 0) {
+    for (i = 0; i < 256; i++) if (map_pslot[li][i] == cell) { fx = i & 15; fy = i >> 4; break; }
+    if (fx >= 0) { map_pcurx[li] = (uint8_t)fx; map_pcury[li] = (uint8_t)fy; }
+    else {
+      int px = map_pcurx[li], py = map_pcury[li];
+      if (map_pslot[li][py * 16 + px] == -1) { map_pslot[li][py * 16 + px] = (int8_t)cell; }
+      else {
+        int r, x, y, done = 0;
+        for (r = 0; r < 16 && !done; r++) for (y = 0; y < 16 && !done; y++) for (x = 0; x < 16 && !done; x++) {
+          int ddx = x - 8; if (ddx < 0) ddx = -ddx;
+          int ddy = y - 8; if (ddy < 0) ddy = -ddy;
+          if (ddx + ddy != r) continue;
+          if (map_pslot[li][y * 16 + x] == -1) { map_pslot[li][y * 16 + x] = (int8_t)cell; px = x; py = y; done = 1; }
+        }
+        map_pcurx[li] = (uint8_t)px; map_pcury[li] = (uint8_t)py;
+      }
+    }
+  }
+  map_pprev_lv = lv; map_pprev_c = cell;
+}
+static void trail_snapshot(uint8_t *d, uint32_t *o) {
+  uint32_t i;
+  for (i = 0; i < 4096u; i++) d[(*o)++] = (uint8_t)map_pslot[0][i];
+  for (i = 0; i < 16u; i++) d[(*o)++] = map_pcurx[i];
+  for (i = 0; i < 16u; i++) d[(*o)++] = map_pcury[i];
+  for (i = 0; i < 16u; i++) d[(*o)++] = map_pvalid[i];
+}
+static void trail_seed_from_visits(void) {
+  int lv, c, cx, cy;
+  trail_clear();
+  for (lv = 1; lv <= 16; lv++) {
+    int any = 0;
+    for (c = 0; c < 64; c++) {
+      if (!((visit_bits[lv - 1][((c) >> 3)] >> ((c) & 7)) & 1)) continue;
+      cx = c & 7; cy = c >> 3;
+      map_pslot[lv - 1][(cy + 4) * 16 + (cx + 4)] = (int8_t)c;
+      any = 1;
+    }
+    if (any) map_pvalid[lv - 1] = 1;
+  }
+}
+
 // E8-MAPFIX 2026-11-28: player world position to map cell.
 // Level frame is the 32x32-block map (block 64px, cell 4x4 blocks).
 // X = (R403:R402)/16 px, Y = (R405:R404)/16 px, both proven absolute
@@ -727,6 +813,14 @@ static void visit_restore(const uint8_t *d, uint32_t *o, uint32_t ver) {
   uint32_t i;
   if (ver >= 2u) { for (i = 0; i < 128u; i++) ((uint8_t *)visit_bits)[i] = d[(*o)++]; }
   else memset(visit_bits, 0, sizeof visit_bits);
+  if (ver >= 3u) {
+    for (i = 0; i < 4096u; i++) map_pslot[0][i] = (int8_t)d[(*o)++];
+    for (i = 0; i < 16u; i++) map_pcurx[i] = d[(*o)++];
+    for (i = 0; i < 16u; i++) map_pcury[i] = d[(*o)++];
+    for (i = 0; i < 16u; i++) map_pvalid[i] = d[(*o)++];
+    map_pprev_lv = -1; map_pprev_c = -1;
+  } else if (ver >= 2u) trail_seed_from_visits();
+  else trail_clear();
   th_area = -1; th_hold = 0; th_timer = 0;
 }
 static void visit_mark(void) {
@@ -737,6 +831,7 @@ static void visit_mark(void) {
   int maxsy = (visit_rows[lv - 1] + 3) >> 2;
   if (sy >= maxsy) sy = maxsy - 1;
   visit_bits[lv - 1][((sy * 8 + sx) >> 3)] |= (uint8_t)(1 << ((sy * 8 + sx) & 7));
+  trail_note(lv, sy * 8 + sx);
 }
 int bm_visit_ptr(void) { return (int)(intptr_t)visit_bits; }
 int bm_visit_get(int lv, int sx, int sy) {
@@ -745,10 +840,21 @@ int bm_visit_get(int lv, int sx, int sy) {
 }
 void bm_visit_set(int lv, int sx, int sy, int v) {
   uint8_t m;
+  int li, cell, i, found;
   if (lv < 1 || lv > 16 || sx < 0 || sx > 7 || sy < 0 || sy > 7) return;
   m = (uint8_t)(1 << ((sy * 8 + sx) & 7));
   if (v) visit_bits[lv - 1][((sy * 8 + sx) >> 3)] |= m;
   else visit_bits[lv - 1][((sy * 8 + sx) >> 3)] &= (uint8_t)~m;
+  if (!v) return;
+  li = lv - 1; cell = sy * 8 + sx;
+  found = 0;
+  for (i = 0; i < 256; i++) if (map_pslot[li][i] == cell) { found = 1; break; }
+  if (found) return;
+  if (!map_pvalid[li]) { for (i = 0; i < 256; i++) map_pslot[li][i] = -1; map_pvalid[li] = 1; }
+  if (map_pslot[li][(sy + 4) * 16 + (sx + 4)] == -1) map_pslot[li][(sy + 4) * 16 + (sx + 4)] = (int8_t)cell;
+  else {
+    for (i = 0; i < 256; i++) if (map_pslot[li][i] == -1) { map_pslot[li][i] = (int8_t)cell; break; }
+  }
 }
 int bm_visit_cur(void) {
   int area, lv, sx, sy, maxsy;
@@ -761,7 +867,7 @@ int bm_visit_cur(void) {
   if (sy >= maxsy) sy = maxsy - 1;
   return (lv - 1) * 64 + sy * 8 + sx;
 }
-void bm_visit_reset(void) { memset(visit_bits, 0, sizeof visit_bits); th_area = -1; th_hold = 0; th_timer = 0; }
+void bm_visit_reset(void) { memset(visit_bits, 0, sizeof visit_bits); trail_clear(); th_area = -1; th_hold = 0; th_timer = 0; }
 static int ev5_phase = 0;
 static int ev5_run = 0;
 static int ev5_lastkey = -1;
@@ -944,13 +1050,14 @@ static void map_put(int x, int y, uint8_t r, uint8_t g, uint8_t b) {
   px[0] = r; px[1] = g; px[2] = b; px[3] = 255;
 }
 static void map_blit(void) {
-  int area, lv, sx, sy, maxsy, rows, x, y, i;
+  int area, lv, maxsy, rows, x, y, i, s;
   int blink;
   int bw, bh, ox, oy;
   int dx, dy, k, nx, ny, edge, m, dn, ds, dw, de;
   int bx, by, osx, osy, oxx, oyy;
-  int bit, cx0, cy0;
+  int bit, cx0, cy0, cell;
   int cnt, sumx, sumy;
+  int psx = -1, psy = -1;
   if (!map_gate()) return;
   if (!map_show) return;
   area = ram[0x14] & 15;
@@ -958,18 +1065,19 @@ static void map_blit(void) {
   if (lv < 1 || lv > 16) return;
   if (!map_valid[lv - 1] && !map_build(lv)) return;
   rows = map_rows[lv - 1];
-  { int cell_ok = abs_cell(&sx, &sy);
-    maxsy = (rows + 3) >> 2; if (sy >= maxsy) sy = maxsy - 1;
-    if (!cell_ok || th_hold) { sx = -1; sy = -1; } }
-  bw = 8 * MAP_CW; bh = maxsy * MAP_CH;
-  if (sx >= 0 && sy >= 0) {
-    ox = sx * MAP_CW + MAP_CW / 2 - MAP_VW / 2;
-    oy = sy * MAP_CH + MAP_CH / 2 - MAP_VH / 2;
+  maxsy = (rows + 3) >> 2;
+  if (!th_hold && map_pvalid[lv - 1]) { psx = map_pcurx[lv - 1]; psy = map_pcury[lv - 1]; }
+  bw = 16 * MAP_CW; bh = 16 * MAP_CH;
+  if (psx >= 0 && psy >= 0) {
+    ox = psx * MAP_CW + MAP_CW / 2 - MAP_VW / 2;
+    oy = psy * MAP_CH + MAP_CH / 2 - MAP_VH / 2;
   } else {
     cnt = 0; sumx = 0; sumy = 0;
-    for (y = 0; y < maxsy; y++) for (x = 0; x < 8; x++) {
-      bit = (visit_bits[lv - 1][((y * 8 + x) >> 3)] >> ((y * 8 + x) & 7)) & 1;
-      if (bit) { cnt++; sumx += x * MAP_CW + MAP_CW / 2; sumy += y * MAP_CH + MAP_CH / 2; }
+    for (s = 0; s < 256; s++) {
+      cell = map_pslot[lv - 1][s];
+      if (cell < 0) continue;
+      bit = (visit_bits[lv - 1][((cell) >> 3)] >> ((cell) & 7)) & 1;
+      if (bit) { cnt++; sumx += (s & 15) * MAP_CW + MAP_CW / 2; sumy += (s >> 4) * MAP_CH + MAP_CH / 2; }
     }
     if (cnt) { ox = sumx / cnt - MAP_VW / 2; oy = sumy / cnt - MAP_VH / 2; }
     else { ox = (bw - MAP_VW) / 2; oy = (bh - MAP_VH) / 2; }
@@ -987,10 +1095,12 @@ static void map_blit(void) {
   for (y = 0; y < MAP_VH; y++) for (x = 0; x < MAP_VW; x++)
     map_put(MAP_X0 + x, MAP_Y0 + y, MAP_BG_R, MAP_BG_G, MAP_BG_B);
   if (th_hold) return;
-  for (y = 0; y < maxsy; y++) for (x = 0; x < 8; x++) {
-    bit = (visit_bits[lv - 1][((y * 8 + x) >> 3)] >> ((y * 8 + x) & 7)) & 1;
+  for (s = 0; s < 256; s++) {
+    cell = map_pslot[lv - 1][s];
+    if (cell < 0) continue;
+    bit = (visit_bits[lv - 1][((cell) >> 3)] >> ((cell) & 7)) & 1;
     if (!bit) continue;
-    cx0 = x * MAP_CW; cy0 = y * MAP_CH;
+    cx0 = (s & 15) * MAP_CW; cy0 = (s >> 4) * MAP_CH;
     for (dy = 1; dy <= MAP_FH; dy++) for (dx = 1; dx <= MAP_FW; dx++) {
       nx = cx0 + dx - ox; ny = cy0 + dy - oy;
       if (nx < 0 || nx >= MAP_VW || ny < 0 || ny >= MAP_VH) continue;
@@ -998,23 +1108,28 @@ static void map_blit(void) {
     }
   }
   for (i = 0; i < map_door_n[lv - 1]; i++) {
+    int bsx, bsy;
     bx = map_door_bx[lv - 1][i]; by = map_door_by[lv - 1][i];
     osx = bx >> 2; osy = by >> 2; oxx = bx & 3; oyy = by & 3;
     if (osx < 0 || osx > 7 || osy < 0 || osy >= maxsy) continue;
-    if (!(((visit_bits[lv - 1][((osy * 8 + osx) >> 3)] >> ((osy * 8 + osx) & 7)) & 1))) continue;
+    cell = osy * 8 + osx;
+    if (!(((visit_bits[lv - 1][((cell) >> 3)] >> ((cell) & 7)) & 1))) continue;
     dn = oyy; ds = 3 - oyy; dw = oxx; de = 3 - oxx; m = dn; edge = 0;
     if (ds < m) { m = ds; edge = 1; }
     if (dw < m) { m = dw; edge = 2; }
     if (de < m) { m = de; edge = 3; }
-    nx = osx * MAP_CW; ny = osy * MAP_CH;
-    if (edge == 0) { for (k = 3; k <= 8; k++) { dx = nx + k - ox; dy = ny - 1 - oy; if (dx < 0 || dx >= MAP_VW || dy < 0 || dy >= MAP_VH) continue; map_put(MAP_X0 + dx, MAP_Y0 + dy, 248, 184, 0); } }
-    else if (edge == 1) { for (k = 3; k <= 8; k++) { dx = nx + k - ox; dy = ny + MAP_CH - 1 - oy; if (dx < 0 || dx >= MAP_VW || dy < 0 || dy >= MAP_VH) continue; map_put(MAP_X0 + dx, MAP_Y0 + dy, 248, 184, 0); } }
-    else if (edge == 2) { for (k = 2; k <= 5; k++) { dx = nx - 1 - ox; dy = ny + k - oy; if (dx < 0 || dx >= MAP_VW || dy < 0 || dy >= MAP_VH) continue; map_put(MAP_X0 + dx, MAP_Y0 + dy, 248, 184, 0); } }
-    else { for (k = 2; k <= 5; k++) { dx = nx + MAP_CW - ox; dy = ny + k - oy; if (dx < 0 || dx >= MAP_VW || dy < 0 || dy >= MAP_VH) continue; map_put(MAP_X0 + dx, MAP_Y0 + dy, 248, 184, 0); } }
+    for (s = 0; s < 256; s++) {
+      if (map_pslot[lv - 1][s] != cell) continue;
+      bsx = (s & 15) * MAP_CW; bsy = (s >> 4) * MAP_CH;
+      if (edge == 0) { for (k = 3; k <= 8; k++) { dx = bsx + k - ox; dy = bsy - 1 - oy; if (dx < 0 || dx >= MAP_VW || dy < 0 || dy >= MAP_VH) continue; map_put(MAP_X0 + dx, MAP_Y0 + dy, 248, 184, 0); } }
+      else if (edge == 1) { for (k = 3; k <= 8; k++) { dx = bsx + k - ox; dy = bsy + MAP_CH - 1 - oy; if (dx < 0 || dx >= MAP_VW || dy < 0 || dy >= MAP_VH) continue; map_put(MAP_X0 + dx, MAP_Y0 + dy, 248, 184, 0); } }
+      else if (edge == 2) { for (k = 2; k <= 5; k++) { dx = bsx - 1 - ox; dy = bsy + k - oy; if (dx < 0 || dx >= MAP_VW || dy < 0 || dy >= MAP_VH) continue; map_put(MAP_X0 + dx, MAP_Y0 + dy, 248, 184, 0); } }
+      else { for (k = 2; k <= 5; k++) { dx = bsx + MAP_CW - ox; dy = bsy + k - oy; if (dx < 0 || dx >= MAP_VW || dy < 0 || dy >= MAP_VH) continue; map_put(MAP_X0 + dx, MAP_Y0 + dy, 248, 184, 0); } }
+    }
   }
   blink = (ram[0xBE] == 0) ? 0 : ((frame_no >> 4) & 1);
-  if (sx >= 0 && sy >= 0) {
-    int px0 = sx * MAP_CW + 4 - ox, py0 = sy * MAP_CH + 2 - oy;
+  if (psx >= 0 && psy >= 0) {
+    int px0 = psx * MAP_CW + 4 - ox, py0 = psy * MAP_CH + 2 - oy;
     uint8_t dr = blink ? 252 : 248, dg = blink ? 252 : 56, db = blink ? 252 : 56;
     for (dy = 0; dy < 4; dy++) for (dx = 0; dx < 4; dx++) {
       nx = px0 + dx; ny = py0 + dy;
@@ -1023,14 +1138,7 @@ static void map_blit(void) {
     }
   }
 }
-
-// ---- E8-M4 pause full-map: abstract room grid, AREA-SIZED SCROLLABLE, NO WRAP ----
-// 144x96 viewport into 192x160 backing (24x20 cells), follows player/centroid,
-// clamped (no wraparound). Visited fills (64,128,232), dark unvisited (5,5,18),
-// gold intra-level door notches / white cross-area entrance notches, cyan
-// breakable-cell borders, player dot. Level cycling clamps at ends (no wrap),
-// skips unentered levels; current level always selectable. Viewport centered
-// above the vram legend (rows 18+, y>=144): FM_X0=56, FM_Y0=22.
+// E8-M4 pause full-map: abstract room grid on a 16x16 perceived backing (E8-M5).
 #define FM_X0 56
 #define FM_Y0 22
 #define FM_VW 144
@@ -1054,15 +1162,17 @@ static void pmenu_map_step(int d) {
   }
 }
 static void map_blit_full(void) {
-  int Y0v, maxsy, lv, rows, x, y, i;
-  int area, clv, sx, sy;
+  int Y0v, lv, rows, maxsy, x, y, i, s;
+  int area, clv;
   int bw, bh, ox, oy;
   int dx, dy, k, nx, ny, edge, m, dn, ds, dw, de;
   int bx, by, osx, osy, oxx, oyy;
-  int bit, cx0, cy0;
+  int bit, cx0, cy0, cell;
   int cnt, sumx, sumy;
   uint8_t cr, cg, cb;
   int any, bxx, byy, bi;
+  int psx = -1, psy = -1;
+  (void)Y0v; (void)rows;
   if (!enhanced_mode) return;
   if (pmenu_phase != 4) return;
   if (!pmenu_gameplay()) return;
@@ -1071,21 +1181,20 @@ static void map_blit_full(void) {
   if (!map_valid[lv - 1] && !map_build(lv)) return;
   rows = map_rows[lv - 1];
   maxsy = (rows + 3) >> 2;
-  bw = 8 * FM_CW; bh = maxsy * FM_CH;
+  bw = 16 * FM_CW; bh = 16 * FM_CH;
   area = ram[0x14] & 15;
   clv = area < 8 ? area + 9 : area - 7;
-  if (clv == lv) {
-    if (th_hold || !abs_cell(&sx, &sy)) { sx = -1; sy = -1; }
-    if (sy >= maxsy) sy = maxsy - 1;
-  } else { sx = -1; sy = -1; }
-  if (sx >= 0 && sy >= 0) {
-    ox = sx * FM_CW + FM_CW / 2 - FM_VW / 2;
-    oy = sy * FM_CH + FM_CH / 2 - FM_VH / 2;
+  if (clv == lv && !th_hold && map_pvalid[lv - 1]) { psx = map_pcurx[lv - 1]; psy = map_pcury[lv - 1]; }
+  if (psx >= 0 && psy >= 0) {
+    ox = psx * FM_CW + FM_CW / 2 - FM_VW / 2;
+    oy = psy * FM_CH + FM_CH / 2 - FM_VH / 2;
   } else {
     cnt = 0; sumx = 0; sumy = 0;
-    for (y = 0; y < maxsy; y++) for (x = 0; x < 8; x++) {
-      bit = (visit_bits[lv - 1][((y * 8 + x) >> 3)] >> ((y * 8 + x) & 7)) & 1;
-      if (bit) { cnt++; sumx += x * FM_CW + FM_CW / 2; sumy += y * FM_CH + FM_CH / 2; }
+    for (s = 0; s < 256; s++) {
+      cell = map_pslot[lv - 1][s];
+      if (cell < 0) continue;
+      bit = (visit_bits[lv - 1][((cell) >> 3)] >> ((cell) & 7)) & 1;
+      if (bit) { cnt++; sumx += (s & 15) * FM_CW + FM_CW / 2; sumy += (s >> 4) * FM_CH + FM_CH / 2; }
     }
     if (cnt) { ox = sumx / cnt - FM_VW / 2; oy = sumy / cnt - FM_VH / 2; }
     else { ox = (bw - FM_VW) / 2; oy = (bh - FM_VH) / 2; }
@@ -1107,10 +1216,12 @@ static void map_blit_full(void) {
   }
   for (y = 0; y < FM_VH; y++) for (x = 0; x < FM_VW; x++)
     map_put(FM_X0 + x, FM_Y0 + y, MAP_BG_R, MAP_BG_G, MAP_BG_B);
-  for (y = 0; y < maxsy; y++) for (x = 0; x < 8; x++) {
-    bit = (visit_bits[lv - 1][((y * 8 + x) >> 3)] >> ((y * 8 + x) & 7)) & 1;
+  for (s = 0; s < 256; s++) {
+    cell = map_pslot[lv - 1][s];
+    if (cell < 0) continue;
+    bit = (visit_bits[lv - 1][((cell) >> 3)] >> ((cell) & 7)) & 1;
     if (!bit) continue;
-    cx0 = x * FM_CW; cy0 = y * FM_CH;
+    cx0 = (s & 15) * FM_CW; cy0 = (s >> 4) * FM_CH;
     for (dy = 1; dy <= FM_CH - 2; dy++) for (dx = 1; dx <= FM_CW - 2; dx++) {
       nx = cx0 + dx - ox; ny = cy0 + dy - oy;
       if (nx < 0 || nx >= FM_VW || ny < 0 || ny >= FM_VH) continue;
@@ -1118,30 +1229,41 @@ static void map_blit_full(void) {
     }
   }
   for (i = 0; i < map_door_n[lv - 1]; i++) {
+    int bsx, bsy;
     bx = map_door_bx[lv - 1][i]; by = map_door_by[lv - 1][i];
     osx = bx >> 2; osy = by >> 2; oxx = bx & 3; oyy = by & 3;
     if (osx < 0 || osx > 7 || osy < 0 || osy >= maxsy) continue;
-    if (!(((visit_bits[lv - 1][((osy * 8 + osx) >> 3)] >> ((osy * 8 + osx) & 7)) & 1))) continue;
+    cell = osy * 8 + osx;
+    if (cell < 0 || cell > 63) continue;
+    if (!(((visit_bits[lv - 1][((cell) >> 3)] >> ((cell) & 7)) & 1))) continue;
     dn = oyy; ds = 3 - oyy; dw = oxx; de = 3 - oxx; m = dn; edge = 0;
     if (ds < m) { m = ds; edge = 1; }
     if (dw < m) { m = dw; edge = 2; }
     if (de < m) { m = de; edge = 3; }
     if (map_door_ent[lv - 1][i]) { cr = 252; cg = 252; cb = 252; }
     else { cr = 248; cg = 184; cb = 0; }
-    nx = osx * FM_CW; ny = osy * FM_CH;
-    if (edge == 0) { for (k = 6; k <= 17; k++) { dx = nx + k - ox; dy = ny - 1 - oy; if (dx < 0 || dx >= FM_VW || dy < 0 || dy >= FM_VH) continue; map_put(FM_X0 + dx, FM_Y0 + dy, cr, cg, cb); } }
-    else if (edge == 1) { for (k = 6; k <= 17; k++) { dx = nx + k - ox; dy = ny + FM_CH - 1 - oy; if (dx < 0 || dx >= FM_VW || dy < 0 || dy >= FM_VH) continue; map_put(FM_X0 + dx, FM_Y0 + dy, cr, cg, cb); } }
-    else if (edge == 2) { for (k = 7; k <= 12; k++) { dx = nx - 1 - ox; dy = ny + k - oy; if (dx < 0 || dx >= FM_VW || dy < 0 || dy >= FM_VH) continue; map_put(FM_X0 + dx, FM_Y0 + dy, cr, cg, cb); } }
-    else { for (k = 7; k <= 12; k++) { dx = nx + FM_CW - ox; dy = ny + k - oy; if (dx < 0 || dx >= FM_VW || dy < 0 || dy >= FM_VH) continue; map_put(FM_X0 + dx, FM_Y0 + dy, cr, cg, cb); } }
+    for (s = 0; s < 256; s++) {
+      if (map_pslot[lv - 1][s] != cell) continue;
+      bsx = (s & 15) * FM_CW; bsy = (s >> 4) * FM_CH;
+      if (edge == 0) { for (k = 6; k <= 17; k++) { dx = bsx + k - ox; dy = bsy - 1 - oy; if (dx < 0 || dx >= FM_VW || dy < 0 || dy >= FM_VH) continue; map_put(FM_X0 + dx, FM_Y0 + dy, cr, cg, cb); } }
+      else if (edge == 1) { for (k = 6; k <= 17; k++) { dx = bsx + k - ox; dy = bsy + FM_CH - 1 - oy; if (dx < 0 || dx >= FM_VW || dy < 0 || dy >= FM_VH) continue; map_put(FM_X0 + dx, FM_Y0 + dy, cr, cg, cb); } }
+      else if (edge == 2) { for (k = 7; k <= 12; k++) { dx = bsx - 1 - ox; dy = bsy + k - oy; if (dx < 0 || dx >= FM_VW || dy < 0 || dy >= FM_VH) continue; map_put(FM_X0 + dx, FM_Y0 + dy, cr, cg, cb); } }
+      else { for (k = 7; k <= 12; k++) { dx = bsx + FM_CW - ox; dy = bsy + k - oy; if (dx < 0 || dx >= FM_VW || dy < 0 || dy >= FM_VH) continue; map_put(FM_X0 + dx, FM_Y0 + dy, cr, cg, cb); } }
+    }
   }
-  for (y = 0; y < maxsy; y++) for (x = 0; x < 8; x++) {
+  for (s = 0; s < 256; s++) {
+    int ccx, ccy;
+    cell = map_pslot[lv - 1][s];
+    if (cell < 0) continue;
+    if (!(((visit_bits[lv - 1][((cell) >> 3)] >> ((cell) & 7)) & 1))) continue;
+    ccx = cell & 7; ccy = cell >> 3;
     any = 0;
     for (byy = 0; byy < 4 && !any; byy++) for (bxx = 0; bxx < 4; bxx++) {
-      bi = (y * 4 + byy) * 32 + x * 4 + bxx;
-      if (bi < rows * 32 && ((map_brk[lv - 1][bi >> 3] >> (bi & 7)) & 1)) { any = 1; break; }
+      bi = (ccy * 4 + byy) * 32 + ccx * 4 + bxx;
+      if (((map_brk[lv - 1][bi >> 3] >> (bi & 7)) & 1)) { any = 1; break; }
     }
     if (!any) continue;
-    cx0 = x * FM_CW; cy0 = y * FM_CH;
+    cx0 = (s & 15) * FM_CW; cy0 = (s >> 4) * FM_CH;
     for (k = 0; k < FM_CW; k++) {
       dx = cx0 + k - ox; dy = cy0 - oy;
       if (dx >= 0 && dx < FM_VW && dy >= 0 && dy < FM_VH) map_put(FM_X0 + dx, FM_Y0 + dy, 0, 232, 216);
@@ -1159,8 +1281,8 @@ static void map_blit_full(void) {
     int cx0d, cy0d;
     int blink = (ram[0xBE] == 0) ? 0 : ((frame_no >> 4) & 1);
     uint8_t dr = blink ? 252 : 248, dg = blink ? 252 : 56, db = blink ? 252 : 56;
-    if (sx < 0 || sy < 0) return;
-    cx0d = sx * FM_CW + 9 - ox; cy0d = sy * FM_CH + 7 - oy;
+    if (psx < 0 || psy < 0) return;
+    cx0d = psx * FM_CW + 9 - ox; cy0d = psy * FM_CH + 7 - oy;
     for (dy = 0; dy < 6; dy++) for (dx = 0; dx < 6; dx++) {
       nx = cx0d + dx; ny = cy0d + dy;
       if (nx < 0 || nx >= FM_VW || ny < 0 || ny >= FM_VH) continue;
@@ -1168,7 +1290,6 @@ static void map_blit_full(void) {
     }
   }
 }
-
 void bm_map_invalidate(void) { int i; for (i = 0; i < 16; i++) map_valid[i] = 0; }
 int bm_map_thumb_hash(int lv) {
   uint32_t h = 2166136261u;
@@ -1221,6 +1342,32 @@ int bm_map_pan(void) { return pmenu_map_pan; }
 int bm_map_mx(void) { return pmenu_map_mx; }
 int bm_map_my(void) { return pmenu_map_my; }
 int bm_map_visible(void) { return map_gate(); }
+int bm_map_pcur(void) {
+  int area, lv;
+  if (ram[0xDD] == 0 && ram[0x37E] == 0) return -1;
+  if (th_hold) return -1;
+  area = ram[0x14] & 15;
+  lv = area < 8 ? area + 9 : area - 7;
+  if (lv < 1 || lv > 16 || !map_pvalid[lv - 1]) return -1;
+  return (lv - 1) * 256 + map_pcury[lv - 1] * 16 + map_pcurx[lv - 1];
+}
+int bm_map_pslot(int lv, int cell) {
+  int i;
+  if (lv < 1 || lv > 16 || cell < 0 || cell > 63) return -1;
+  for (i = 0; i < 256; i++) if (map_pslot[lv - 1][i] == cell) return i;
+  return -1;
+}
+int bm_map_slot(int lv, int slot) {
+  if (lv < 1 || lv > 16 || slot < 0 || slot > 255) return -1;
+  return map_pslot[lv - 1][slot];
+}
+int bm_map_pslot_count(int lv, int cell) {
+  int i, n = 0;
+  if (lv < 1 || lv > 16 || cell < 0 || cell > 63) return -1;
+  for (i = 0; i < 256; i++) if (map_pslot[lv - 1][i] == cell) n++;
+  return n;
+}
+
 static int ev5_door_side(int area, int x, int y) {
   int i;
   for (i = 0; i < 108; i++) {
@@ -1346,6 +1493,7 @@ static void engine_reset_to_title(void) {
   bm_trap_seen = 0; bm_trap_val = 0; bm_trap_name[0] = 0; apu_head = 0; apu_tail = 0;
   memset(visit_bits, 0, sizeof visit_bits);
   th_area = -1; th_hold = 0; th_timer = 0;
+  trail_clear();
   memset(map_valid, 0, sizeof map_valid);
   pad_sample_fn = pad_fn;
   nmi_fire_fn = nmi_frame;

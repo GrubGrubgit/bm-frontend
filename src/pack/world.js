@@ -21,9 +21,12 @@ function comboAt(L, tx, ty) {
   const bx = tx >> 3, by = ty >> 3;
   if (bx < 0 || by < 0 || bx >= cols || by >= rows) return -1;
   const bi = L.map[by * cols + bx];
-  const tiles = blockTiles(L, bi); // 64 entries row-major 8x8
-  return tiles[(ty & 7) * 8 + (tx & 7)].tile;
+  const lx = tx & 7, ly = ty & 7;
+  const structIdx = L.blocks[bi * 4 + ((ly >> 2) * 2) + (lx >> 2)];
+  if (structIdx == null || structIdx * 4 + 3 >= L.structs.length) return -1;
+  return L.structs[structIdx * 4 + (((ly >> 1) & 1) * 2) + (((lx >> 1) & 1))];
 }
+
 function attrAt(L, tx, ty) {
   const ci = comboAt(L, tx, ty);
   if (ci < 0 || ci >= L.attrs.length) return 0x80; // out of map = solid

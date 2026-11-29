@@ -115,7 +115,10 @@ async function drive(o) {
       const vp = ex.bm_video_ptr();
       const vbp = ex.bm_visit_ptr();
       o.frames[n] = null;
-      o.out[n] = { f: n, fno: ex.bm_frame_no(), be: ex.bm_ram_rd(0xBE), cur: ex.bm_visit_cur(), vis: ex.bm_map_visible(), bytes: Array.from(mem.slice(vp, vp + 256 * 240 * 4)), vb: Array.from(mem.slice(vbp, vbp + 128)) };
+      var pcv = ex.bm_map_pcur();
+      var slm = null;
+      if (ex.bm_map_slot) { slm = []; for (var lvq=1; lvq<=16; lvq++) { var aq=[]; for (var sq=0; sq<256; sq++) aq.push(ex.bm_map_slot(lvq, sq)); slm.push(aq); } }
+      o.out[n] = { f: n, fno: ex.bm_frame_no(), be: ex.bm_ram_rd(0xBE), cur: ex.bm_visit_cur(), vis: ex.bm_map_visible(), bytes: Array.from(mem.slice(vp, vp + 256 * 240 * 4)), vb: Array.from(mem.slice(vbp, vbp + 128)), pcur: pcv, slots: slm };
     }
     if (n >= o.span) throw new Error('STOP');
   } } })).instance;
@@ -153,39 +156,58 @@ ok('walk runs clean (both hit gameplay)', !RB.trap && !RA.trap && outB[900].cur 
 }
 const HX0 = 182, HY0 = 10, HBW = 64, HBH = 40;
 const MCW = 12, MCH = 8, MFW = 10, MFH = 6;
-function mapOxOy(lv, rows, cur, vb) {
-  const maxsy = (rows + 3) >> 2;
-  const bw = 8 * MCW, bh = maxsy * MCH;
-  let sx = -1, sy = -1;
-  if (cur >= 0) { const d = decodeCur(cur); if (d && d.lv === lv) { sx = d.sx; sy = d.sy; if (sy >= maxsy) sy = maxsy - 1; } }
+function trailSlotsFor(F, lv) {
+  if (F.slots && F.slots[lv-1]) return F.slots[lv-1];
+  return new Array(256).fill(-1);
+}
+function trailPcurXY(F, lv) {
+  if (F.pcur == null || F.pcur < 0) return { psx: -1, psy: -1 };
+  const base = (lv-1)*256;
+  if (F.pcur < base || F.pcur >= base+256) return { psx: -1, psy: -1 };
+  const off = F.pcur - base;
+  return { psx: off % 16, psy: (off >> 4) & 15 };
+}
+function mapOxOy(lv, rows, cur, vb, F) {
+  const bw = 16 * MCW, bh = 16 * MCH;
+  let psx = -1, psy = -1;
+  if (F && F.pcur != null && F.slots) {
+    const pp = trailPcurXY(F, lv);
+    psx = pp.psx; psy = pp.psy;
+  } else if (cur >= 0) { const d = decodeCur(cur); if (d && d.lv === lv && d.sx != null) { psx = 8; psy = 8; } }
   let ox, oy;
-  if (sx >= 0 && sy >= 0) { ox = sx * MCW + MCW / 2 - HBW / 2 | 0; oy = sy * MCH + MCH / 2 - HBH / 2 | 0; }
+  if (psx >= 0 && psy >= 0) { ox = psx * MCW + MCW / 2 - HBW / 2 | 0; oy = psy * MCH + MCH / 2 - HBH / 2 | 0; }
   else {
     let cnt = 0, sumx = 0, sumy = 0;
-    for (let yy = 0; yy < maxsy; yy++) for (let xx = 0; xx < 8; xx++) {
-      const q = vb[((lv - 1) * 8) + (((yy * 8 + xx) >> 3))];
-      if (((q >> ((yy * 8 + xx) & 7)) & 1)) { cnt++; sumx += xx * MCW + MCW / 2; sumy += yy * MCH + MCH / 2; }
+    const arr = (F && F.slots) ? F.slots[lv-1] : null;
+    if (arr) {
+      for (let s = 0; s < 256; s++) {
+        const cell = arr[s];
+        if (cell < 0) continue;
+        const q = vb[((lv - 1) * 8) + ((cell >> 3))];
+        if (((q >> (cell & 7)) & 1)) { cnt++; sumx += (s & 15) * MCW + MCW / 2; sumy += (s >> 4) * MCH + MCH / 2; }
+      }
     }
     if (cnt) { ox = (sumx / cnt | 0) - HBW / 2 | 0; oy = (sumy / cnt | 0) - HBH / 2 | 0; }
     else { ox = (bw - HBW) / 2 | 0; oy = (bh - HBH) / 2 | 0; }
   }
   if (bw <= HBW) ox = 0; else { if (ox < 0) ox = 0; if (ox > bw - HBW) ox = bw - HBW; }
   if (bh <= HBH) oy = 0; else { if (oy < 0) oy = 0; if (oy > bh - HBH) oy = bh - HBH; }
+  const maxsy = (rows + 3) >> 2;
   return { ox, oy, maxsy };
 }
 const C_BG = [5, 5, 18], C_RM = [64, 128, 232], C_GOLD = [248, 184, 0], C_GR = [117, 117, 117];
 const C_W = [252, 252, 252], C_R = [248, 56, 56];
-// Room-grid semantics on the natural walk (f=900): fills track visits,
-// unvisited cells stay dark, dot shows the blink phase color.
+// Room-grid semantics on the natural walk (f=900): fills track visits (perceived slots),
+// unvisited slots stay dark, dot shows the blink phase color.
 {
   const F = outB[900];
   const d = decodeCur(F.cur);
   const rows = mm.levels[d.lv].rows;
-  const maxsy = (rows + 3) >> 2;
   const bit = (sx, sy) => { const q = F.vb[((d.lv - 1) * 8) + (((sy * 8 + sx) >> 3))]; return (q >> ((sy * 8 + sx) & 7)) & 1; };
-  const oo = mapOxOy(d.lv, rows, F.cur, F.vb);
+  const oo = mapOxOy(d.lv, rows, F.cur, F.vb, F);
   const ox = oo.ox, oy = oo.oy;
-  const dotX = HX0 + d.sx * MCW + 4 - ox, dotY = HY0 + d.sy * MCH + 2 - oy;
+  const pp = trailPcurXY(F, d.lv);
+  const dotX = HX0 + pp.psx * MCW + 4 - ox, dotY = HY0 + pp.psy * MCH + 2 - oy;
   const frozen = F.be === 0;
   const blink = (F.fno >> 4) & 1;
   const dotC = frozen ? C_R : (blink ? C_W : C_R);
@@ -198,8 +220,11 @@ const C_W = [252, 252, 252], C_R = [248, 56, 56];
   }
   const expW = dotC === C_W ? 16 : 0;
   if (nW !== expW || nR !== (16 - expW)) { bad++; detail = 'dot W=' + nW + ' R=' + nR + ' blink=' + blink + ' be=' + F.be; }
-  for (let sy = 0; sy < maxsy && bad < 5; sy++) for (let sx = 0; sx < 8 && bad < 5; sx++) {
-    const vis = bit(sx, sy);
+  const slotsW = trailSlotsFor(F, d.lv);
+  for (let sIdx = 0; sIdx < 256 && bad < 5; sIdx++) {
+    const cellW = slotsW[sIdx];
+    const vis = cellW >= 0 ? bit(cellW & 7, cellW >> 3) : false;
+    const sx = sIdx & 15, sy = (sIdx >> 4) & 15;
     for (let dy = 1; dy <= MFH && bad < 5; dy++) for (let dx = 1; dx <= MFW; dx++) {
       const bx = sx * MCW + dx - ox, by = sy * MCH + dy - oy;
       if (bx < 0 || bx >= HBW || by < 0 || by >= HBH) continue;
@@ -227,10 +252,14 @@ function expectedBox(F, lv, rows) {
   for (let y = HY0 - 1; y <= HY0 + HBH; y++) { setP(HX0 - 1, y, C_GR); setP(HX0 + HBW, y, C_GR); }
   for (let y = 0; y < HBH; y++) for (let x = 0; x < HBW; x++) setP(HX0 + x, HY0 + y, C_BG);
   const bit = (sx, sy) => { const q = F.vb[((lv - 1) * 8) + (((sy * 8 + sx) >> 3))]; return (q >> ((sy * 8 + sx) & 7)) & 1; };
-  const oob = mapOxOy(lv, rows, F.cur, F.vb);
+  const oob = mapOxOy(lv, rows, F.cur, F.vb, F);
   const ox = oob.ox, oy = oob.oy;
-  for (let sy = 0; sy < maxsy; sy++) for (let sx = 0; sx < 8; sx++) {
-    if (!bit(sx, sy)) continue;
+  const arr = trailSlotsFor(F, lv);
+  for (let sIdx = 0; sIdx < 256; sIdx++) {
+    const cell = arr[sIdx];
+    if (cell < 0) continue;
+    if (!bit(cell & 7, cell >> 3)) continue;
+    const sx = sIdx & 15, sy = (sIdx >> 4) & 15;
     for (let dy = 1; dy <= MFH; dy++) for (let dx = 1; dx <= MFW; dx++) {
       const px = sx * MCW + dx - ox, py = sy * MCH + dy - oy;
       if (px < 0 || px >= HBW || py < 0 || py >= HBH) continue;
@@ -242,23 +271,28 @@ function expectedBox(F, lv, rows) {
     const osx = s.bx >> 2, osy = s.by >> 2, oxx = s.bx & 3, oyy = s.by & 3;
     if (osx < 0 || osx > 7 || osy < 0 || osy >= maxsy) continue;
     if (!bit(osx, osy)) continue;
+    const cell = osy * 8 + osx;
     const dn = oyy, ds = 3 - oyy, dw = oxx, de = 3 - oxx;
     let edge = 0, m = dn;
     if (ds < m) { m = ds; edge = 1; }
     if (dw < m) { m = dw; edge = 2; }
     if (de < m) { m = de; edge = 3; }
-    const nx = osx * MCW, ny = osy * MCH;
-    const put = (px, py) => { const vx = px - ox, vy = py - oy; if (vx < 0 || vx >= HBW || vy < 0 || vy >= HBH) return; setP(HX0 + vx, HY0 + vy, C_GOLD); };
-    if (edge === 0) for (let k = 3; k <= 8; k++) put(nx + k, ny - 1);
-    else if (edge === 1) for (let k = 3; k <= 8; k++) put(nx + k, ny + MCH - 1);
-    else if (edge === 2) for (let k = 2; k <= 5; k++) put(nx - 1, ny + k);
-    else for (let k = 2; k <= 5; k++) put(nx + MCW, ny + k);
+    for (let sIdx = 0; sIdx < 256; sIdx++) {
+      if (arr[sIdx] !== cell) continue;
+      const sx = sIdx & 15, sy = (sIdx >> 4) & 15;
+      const nx = sx * MCW, ny = sy * MCH;
+      const put = (px, py) => { const vx = px - ox, vy = py - oy; if (vx < 0 || vx >= HBW || vy < 0 || vy >= HBH) return; setP(HX0 + vx, HY0 + vy, C_GOLD); };
+      if (edge === 0) for (let k = 3; k <= 8; k++) put(nx + k, ny - 1);
+      else if (edge === 1) for (let k = 3; k <= 8; k++) put(nx + k, ny + MCH - 1);
+      else if (edge === 2) for (let k = 2; k <= 5; k++) put(nx - 1, ny + k);
+      else for (let k = 2; k <= 5; k++) put(nx + MCW, ny + k);
+    }
   }
-  const d = decodeCur(F.cur);
+  const pp = trailPcurXY(F, lv);
   const blink = (F.fno >> 4) & 1;
   const dot = F.be === 0 ? C_R : (blink ? C_W : C_R);
   for (let ddy = 0; ddy < 4; ddy++) for (let ddx = 0; ddx < 4; ddx++) {
-    const vx = d.sx * MCW + 4 + ddx - ox, vy = d.sy * MCH + 2 + ddy - oy;
+    const vx = pp.psx * MCW + 4 + ddx - ox, vy = pp.psy * MCH + 2 + ddy - oy;
     if (vx < 0 || vx >= HBW || vy < 0 || vy >= HBH) continue;
     setP(HX0 + vx, HY0 + vy, dot);
   }

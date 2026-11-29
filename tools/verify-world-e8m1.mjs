@@ -34,16 +34,16 @@ const per = {};
 for (const s of w.sides) per[s.level] = (per[s.level] || 0) + 1;
 const exp = { 1: 7, 2: 7, 3: 7, 4: 6, 5: 7, 6: 5, 7: 26, 8: 6, 9: 5, 10: 4, 11: 5, 12: 4, 13: 5, 14: 4, 15: 5, 16: 5 };
 ok('C sides per level match (L7 hub=26)', JSON.stringify(per) === JSON.stringify(exp), JSON.stringify(per));
-// D: traversable world (main + sealed L1/L9 pair loop)
+// D: traversable world under the corrected struct-chain decode (E8-M5).
 const dc = w.doorComponents;
-ok('D door screens form closed pair-loop components (98+10)', dc.length === 2 && dc.map((c) => c.length).sort((a, b) => a - b).join(',') === '10,98', dc.map((c) => c.length).join(','));
+ok('D door screens form 28 walk-comps (24x2 + 8 + 8 + 12 + 32)', dc.length === 28 && dc.map((c) => c.length).sort((a, b) => a - b).join(',') === '2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,8,8,12,32', dc.map((c) => c.length).join(','));
 const main = w.components.slice().sort((a, b) => b.length - a.length)[0];
 const doorSet = new Set(w.sides.map((s) => s.level + ':' + s.sx + ',' + s.sy));
-ok('D main component 773 screens holds 98/108 door screens (10 in sealed pair-loop)', main.length === 773 && [...doorSet].filter((k) => main.includes(k)).length === 98, 'main=' + main.length);
-// E: pocket census (INFO + sealed-loop pin -- most isolated walkable pockets
-// are map margins or upgrade-sealed (M3 fog-of-war + M4 symbols handle them);
-// sides 14-23 form a closed L1<->L9 pair loop, walk-sealed under the corrected
-// row-major decode (bit7=solid, vram-proven); exact D/E counts pin the border rule)
+ok('D main component 135 screens holds 12/108 door screens', main.length === 135 && [...doorSet].filter((k) => main.includes(k)).length === 12, 'main=' + main.length);
+// E: pocket census (INFO + main-hold pin -- most isolated walkable pockets
+// are map margins or solid-enclosed (M3 fog-of-war + M4 symbols handle them);
+// the largest walk-component (135 screens) holds door sides 2,3,10,11,42-49;
+// struct-chain border rule (bit7=solid, vram-proven; old 773/98+10 = artifacts)
 const parsed = [0, 1, 2].map((b) => parseBank(stock.prg[b], b));
 const LL = {};
 for (const p of parsed) for (const l of p.levels) LL[l.level] = l;
@@ -62,7 +62,7 @@ for (let lv = 1; lv <= 16; lv++) {
 console.log('INFO isolated walkable pockets (>128 tiles): ' + pockets.length);
 console.log('INFO ' + pockets.join(' '));
 const pocketDoors = w.sides.filter((s) => !mainSet.has(s.level + ':' + s.sx + ',' + s.sy));
-ok('E sealed pair-loop sides pinned (sides 14-23, L1<->L9 closed loop)', pocketDoors.length === 10 && pocketDoors.map((s) => s.idx).join(',') === '14,15,16,17,18,19,20,21,22,23', pocketDoors.map((s) => s.idx).join(','));
+ok('E main-hold sides pinned (2,3,10,11,42-49; 96 outside)', pocketDoors.length === 96 && w.sides.filter((s) => mainSet.has(s.level + ':' + s.sx + ',' + s.sy)).map((s) => s.idx).join(',') === '2,3,10,11,42,43,44,45,46,47,48,49', pocketDoors.map((s) => s.idx).join(','));
 // F: level geometry
 const rowsOk = [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 14, 15, 16].every((lv) => w.levels[lv].rows === 32) && w.levels[9].rows === 25 && w.levels[13].rows === 29;
 ok('F map rows (32 tank, 25 L9, 29 L13)', rowsOk);

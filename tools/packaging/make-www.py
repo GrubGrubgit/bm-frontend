@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Assemble dist/www -- the offline Cordova WebView bundle for BM-Web.
 
-Reads the frontend root (index.html + src/ + build/game.wasm +
+Reads the frontend root (index.html + src/ + build/game.wasm + build/fq.wasm + build/jts.wasm +
 manifest.webmanifest + sw.js), writes dist/www/ with:
   - index.html patched so the Cordova WebView is treated as in-app
     (service worker disabled inside the APK, like ?inapp=1):
@@ -59,9 +59,11 @@ def main():
     for name in ("index.html", "src", "manifest.webmanifest", "sw.js"):
         if not (REPO / name).exists():
             sys.exit(f"missing frontend input: {name}")
-    wasm = REPO / "build" / "game.wasm"
-    if not wasm.is_file() or wasm.stat().st_size == 0:
-        sys.exit("missing frontend input: build/game.wasm")
+    wasms = ["game.wasm", "fq.wasm", "jts.wasm"]
+    for wname in wasms:
+        wasm = REPO / "build" / wname
+        if not wasm.is_file() or wasm.stat().st_size == 0:
+            sys.exit("missing frontend input: build/" + wname)
 
     html = (REPO / "index.html").read_text(encoding="utf-8")
     if INAPP_ANCHOR not in html:
@@ -91,7 +93,8 @@ def main():
             if src_dir.suffix in SKIP_SUFFIXES:
                 continue
             shutil.copy2(src_dir, WWW / src_dir.relative_to(REPO))
-    shutil.copy2(wasm, WWW / "build" / "game.wasm")
+    for wname in wasms:
+        shutil.copy2(REPO / "build" / wname, WWW / "build" / wname)
 
     (WWW / "PACKAGING.json").write_text(json.dumps({
         "version": ver, "git": git_sha(), "built": time.strftime("%Y-%m-%dT%H:%M:%S"),

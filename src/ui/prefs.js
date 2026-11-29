@@ -1,3 +1,4 @@
+import { GAME_ORDER } from '../games.js';
 // src/ui/prefs.js -- shell preferences, persisted in localStorage.
 // Scale/filter/volume/muted/slot/engine/pad-swaps survive reload; engine
 // saves live in IDB.
@@ -26,7 +27,7 @@ export const PREF_DEFAULTS = Object.freeze({
   engine: "wasm", swapAB: false, swapXY: false, touch: true,
   scaleFactor: "auto", touchSize: 1, touchOpacity: 1,
   keymap: null, padmap: null,
-  pack: "stock",
+  pack: "stock", game: "bm",
 });
 const SCALES = ["integer", "fit", "fill", "stretch"];
 const FILTERS = ["nearest", "bilinear"];
@@ -50,6 +51,7 @@ export function loadPrefs() {
   out.keymap = cleanKeymap(out.keymap) || Object.assign({}, DEFAULT_KEYMAP);
   out.padmap = cleanPadmap(out.padmap) || JSON.parse(JSON.stringify(DEFAULT_PADMAP));
   if (typeof out.pack !== "string" || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(out.pack)) out.pack = "stock";
+  if (GAME_ORDER.indexOf(out.game) < 0) out.game = 'bm';
   out.swapAB = !!out.swapAB;
   out.swapXY = !!out.swapXY;
   out.touch = out.touch !== false;
@@ -72,6 +74,7 @@ export function savePrefs(p) {
     keymap: cleanKeymap(p.keymap) || Object.assign({}, DEFAULT_KEYMAP),
     padmap: cleanPadmap(p.padmap) || JSON.parse(JSON.stringify(DEFAULT_PADMAP)),
     pack: (typeof p.pack === "string" && /^[a-z0-9][a-z0-9-]{0,63}$/.test(p.pack)) ? p.pack : "stock",
+    game: GAME_ORDER.indexOf(p.game) >= 0 ? p.game : 'bm',
   };
   try { localStorage.setItem(KEY, JSON.stringify(clean)); } catch (e) {}
   return clean;

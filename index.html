@@ -51,6 +51,8 @@ a{color:#8cf}
 <input id="packInput" type="file" accept=".json,application/json" hidden>
 </div>
 <h3>ROM loader (L1)</h3>
+<div class="shellRow"><label>game <select id="gameSel"><option value="bm">Blaster Master</option><option value="fq">Fester's Quest</option><option value="jts">Journey to Silius</option></select></label><span id="romStatus">ROM status: ?</span></div>
+<div class="shellRow" style="font-size:12px;opacity:0.8"><span>Each game needs its own ROM file (never shipped with the app). Editor, enhancements and Mesen are Blaster Master only for now.</span></div>
 <button type="button" id="pickBtn" style="display:block;width:100%;background:#243;padding:16px;text-align:center;border:2px dashed #6c6;color:#eee;cursor:pointer">tap to pick ROM</button><input id="romInput" type="file" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden" aria-hidden="true" tabindex="-1">
 <div id="dropEl" style="margin-top:8px;padding:24px;text-align:center;border:2px dashed #666">…or drop ROM here</div>
 <div style="margin-top:8px"><button id="wipeBtn" style="padding:12px;font-size:16px">wipe cache</button></div>

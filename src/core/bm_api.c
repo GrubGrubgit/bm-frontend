@@ -364,8 +364,8 @@ int bm_mem_size(void) {
 // string pointers (uw_caller/max_gap_site). APU has no voice regs
 // (RD(0x4015) returns constant 0; ring+head+tail fully determine audio).
 #define SAVE_MAGIC 0x424D5356u
-#define SAVE_VERSION 3u
-#define SAVE_MAX 16384u
+#define SAVE_VERSION 4u
+#define SAVE_MAX 24576u
 #define WAIT_PC0 0xE93Au
 #define WAIT_PC1 0xE93Cu
 static uint8_t save_stage[SAVE_MAX];
@@ -424,6 +424,7 @@ static uint32_t save_write(uint8_t *d, uint32_t int_pc) {
   for (i = 0; i < 2048u; i++) d[o++] = vram[i];
   for (i = 0; i < 32u; i++) d[o++] = pal[i];
   for (i = 0; i < 256u; i++) d[o++] = oam[i];
+  for (i = 0; i < 8192u; i++) d[o++] = wram[i];
   for (i = 0; i < 256u; i++) { w32(d, &o, apu_ring[i].a); w32(d, &o, apu_ring[i].v); w32(d, &o, apu_ring[i].c); }
   visit_snapshot(d, &o);
   trail_snapshot(d, &o);
@@ -465,6 +466,9 @@ static void save_read(const uint8_t *d) {
   for (i = 0; i < 2048u; i++) vram[i] = d[o++];
   for (i = 0; i < 32u; i++) pal[i] = d[o++];
   for (i = 0; i < 256u; i++) oam[i] = d[o++];
+  { uint32_t bwv = (uint32_t)d[4] | ((uint32_t)d[5] << 8) | ((uint32_t)d[6] << 16) | ((uint32_t)d[7] << 24);
+    if (bwv >= 4u) { for (i = 0; i < 8192u; i++) wram[i] = d[o++]; }
+    else { for (i = 0; i < 8192u; i++) wram[i] = 0; } }
   for (i = 0; i < 256u; i++) { apu_ring[i].a = (uint16_t)r32(d, &o); apu_ring[i].v = (uint8_t)r32(d, &o); apu_ring[i].c = r32(d, &o); }
   visit_restore(d, &o, d[4] | ((uint32_t)d[5] << 8) | ((uint32_t)d[6] << 16) | ((uint32_t)d[7] << 24));
   for (i = 0; i < 2048u; i++) presnap2_ram[i] = ram[i];
@@ -505,6 +509,8 @@ void thaw_maybe(void) {
 }
 int bm_savestate_ptr(void) { return (int)(intptr_t)save_stage; }
 int bm_savestate_len(void) { return (int)save_len; }
+int bm_wram_ptr(void) { return (int)(intptr_t)wram; }
+int bm_wram_size(void) { return 8192; }
 int bm_thaw_staging_ptr(void) { return (int)(intptr_t)thaw_stage; }
 int bm_last_int_pc(void) { return last_int_pc; }
 int bm_thaw_result(void) { return thaw_result; }

@@ -109,6 +109,8 @@ int jts_audio_read(int dst_ptr, int max) {
 }
 
 int jts_ram_rd(int a) { return ram[a & 0x7FF]; }
+int jts_wram_ptr(void) { return (int)(intptr_t)wram; }
+int jts_wram_size(void) { return 8192; }
 void jts_snap(void) {
   uint8_t *d = stage; int bi, bidx = 0, i;
   memcpy(d, ram, 2048); d += 2048;

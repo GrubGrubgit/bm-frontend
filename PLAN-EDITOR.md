@@ -516,3 +516,8 @@ NEXT: E5 (entrance-save engine port).
   IPS offsets/sort/trailer + zero-image round-trip, sites portability, 7 wiring statics).
   shell-b 45/45 re-greened (pinned editor-gate strings preserved). No engine/pack-lib change, ship bytes untouched.
   NEXT: C2 first editable content per game (needs game-specific RE: spawn/stat/map formats).
+- VEC-JTS-808B CLOSED 2026-11-29 (C2 survey unblocked JTS gameplay: post-title Start + Right trapped at f1175 site b7_L808B, same unmapped-vector family as BM B2EC):
+ ROM bank7+0x8B 14B STA/JSR-chain (callees pre-lifted; body mirrors C089 idiom); jts-recomp 18eb2ce (wp_808b.py re-runnable splice + decl/body/case, unreferenced trap stub dropped, TU 0 diagnostics, 291->290 traps, combined refrozen c0361a85 + TRACER entry).
+ Frontend: build_jts.sh FROZEN_SHA + vendor TU + JTS_PIN 18eb2ce; new jts.wasm ship 465c5e2e (582793B, +472B).
+ Proof: confirm-tape trap-free to 1800, suite tools/verify-vec-jts-808b.mjs 6/6 (vec repoint + body statics, trap-free, determinism x2, gameplay-exercised pin); battery on new bytes: jts-a 9/9 (native parity exact), apu-jts 8/8, shell-b 45/45.
+ Survey payoff: late Start@900 unlocks gameplay (dpad ignored pre-title = attract/demo); Right moves player — 23 input-dependent RAM bytes incl. 1281/1284 + 489-493 + 1455-1458 candidate records. NEXT: pin JTS player X/Y + slot arch (C2 continues).

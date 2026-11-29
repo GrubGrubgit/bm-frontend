@@ -1481,6 +1481,7 @@ static void b7_LEA42(void);
 static void b7_LEA43(void);
 static void b7_LEA61(void);
 static void b7_LEA63(void);
+static void b7_entry_808B(void);
 static void b7_entry_C000(void);
 static void b7_entry_C070(void);
 static void b7_entry_C089(void);
@@ -39036,11 +39037,11 @@ static void b7_LA66D(void);
 static void b7_LB300(void);
 static void b7_LC5DD(void);
 static void b7_entry_CD36(void);
+static void b7_entry_808B(void);
 static void b7_vec_0000(void);
 static void b7_L8070(void);
 static void b7_L807C(void);
 static void b7_L8086(void);
-static void b7_L808B(void);
 static void b7_L8090(void);
 static void b7_L8095(void);
 static void b7_L80A1(void);
@@ -59655,10 +59656,50 @@ case 0xC5DD: b7_LC5DD(); return;
 case 0x844E: b7_L844E(); return;
 default: nmi_pc = _t; __builtin_trap(); } }
 }
+static void __attribute__((used)) b7_entry_808B(void) {
+nmi_pc = 0x808B;
+nmi_poll("b7_entry_808B");
+WR(0xD0, A);
+cycles += 3;
+nmi_pc = 0x808D;
+nmi_poll("b7_entry_808B");
+nmi_poll("b7_entry_808B");
+cycles += 6;
+stk[S] = 0x80; S = (uint8_t)(S - 1);
+stk[S] = 0x8F; S = (uint8_t)(S - 1);
+b7_entry_C8ED();
+S = (uint8_t)(S + 2);
+nmi_pc = 0x8090;
+nmi_poll("b7_entry_808B");
+nmi_pc = 0x8090;
+nmi_poll("b7_entry_808B");
+nmi_poll("b7_entry_808B");
+cycles += 6;
+stk[S] = 0x80; S = (uint8_t)(S - 1);
+stk[S] = 0x92; S = (uint8_t)(S - 1);
+b7_entry_C8F8();
+S = (uint8_t)(S + 2);
+nmi_pc = 0x8093;
+nmi_poll("b7_entry_808B");
+nmi_pc = 0x8093;
+nmi_poll("b7_entry_808B");
+A = 0x0F; setZN(A);
+cycles += 2;
+nmi_pc = 0x8095;
+nmi_poll("b7_entry_808B");
+WR(0xB0, A);
+cycles += 3;
+nmi_pc = 0x8097;
+nmi_poll("b7_entry_808B");
+nmi_poll("b7_entry_808B");
+cycles += 3;
+b7_entry_C0B2(); return;
+nmi_pc = 0x809A;
+nmi_poll("b7_entry_808B");
+}
 static void b7_L8070(void) { __builtin_trap(); } /* no window provider */
 static void b7_L807C(void) { __builtin_trap(); } /* no window provider */
 static void b7_L8086(void) { __builtin_trap(); } /* no window provider */
-static void b7_L808B(void) { __builtin_trap(); } /* no window provider */
 static void b7_L8090(void) { __builtin_trap(); } /* no window provider */
 static void b7_L8095(void) { __builtin_trap(); } /* no window provider */
 static void b7_L80A1(void) { __builtin_trap(); } /* no window provider */
@@ -59843,7 +59884,7 @@ switch (_v) {
 case 0x8070: b7_L8070(); break;
 case 0x807C: b7_L807C(); break;
 case 0x8086: b7_L8086(); break;
-case 0x808B: b7_L808B(); break;
+case 0x808B: b7_entry_808B(); break;
 case 0x8090: b7_L8090(); break;
 case 0x8095: b7_L8095(); break;
 case 0x80A1: b7_L80A1(); break;

@@ -52,6 +52,7 @@ static uint8_t bg_opaque[256 * 240];
 static int menu_phase, pmenu_phase, ev5_phase, ev5_snap_taken;
 static void render(void);
 __attribute__((import_module("env"))) __attribute__((import_name("host_frame"))) void host_frame(int frame);
+static int apu_tail;
 static int jts_frame_no;
 static uint8_t jts_pad;
 static uint8_t jts_tape[8192];
@@ -74,6 +75,7 @@ void jts_boot(void) {
   wall_no = 0; ppu_frame = 1; synced_cyc = 0; mcpu_clk = 0; ppu_mclk = 0;
   in_nmi = 0; nmi_armed = 1; nmi_pc = 0; nmi_next_edge = 0;
   jts_frame_no = 0; jts_pad = 0;
+  apu_head = 0; apu_tail = 0;
   jts_trap_seen = 0; jts_trap_name[0] = 0;
   pad_sample_fn = jts_pad_fn;
   nmi_fire_fn = jts_nmi_frame;
@@ -87,6 +89,25 @@ int jts_video_ptr(void) { return (int)(intptr_t)framebuf; }
 int jts_oam_ptr(void) { return (int)(intptr_t)oam; }
 int jts_frame_no_get(void) { return jts_frame_no; }
 void jts_set_pad(int m) { jts_pad = (uint8_t)(m & 0xFF); }
+
+// ---- game-independent APU event drain (same 8-byte event layout as BM) ----
+// The vendored runtime.h (tools/apu_vendor.py) logs every $4000-$4017 WR into
+// apu_ring with a cycles timestamp; host.js audioFrame drains via this export
+// (optional per-game: present here so JTS is no longer silent).
+int jts_audio_read(int dst_ptr, int max) {
+  uint8_t *dst = (uint8_t *)(intptr_t)dst_ptr;
+  int n = 0;
+  while (apu_tail < apu_head && n < max) {
+    ApuEv *e = &apu_ring[(apu_tail++) & 255];
+    dst[0] = (uint8_t)(e->a & 0xFF); dst[1] = (uint8_t)(e->a >> 8);
+    dst[2] = e->v; dst[3] = 0;
+    dst[4] = (uint8_t)(e->c & 0xFF); dst[5] = (uint8_t)((e->c >> 8) & 0xFF);
+    dst[6] = (uint8_t)((e->c >> 16) & 0xFF); dst[7] = (uint8_t)(e->c >> 24);
+    dst += 8; n++;
+  }
+  return n;
+}
+
 int jts_ram_rd(int a) { return ram[a & 0x7FF]; }
 void jts_snap(void) {
   uint8_t *d = stage; int bi, bidx = 0, i;

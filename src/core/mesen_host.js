@@ -30,6 +30,7 @@ function fnvWords(sub32) {
 }
 export function MesenHost() {
   this.pack = null;
+  this.game = 'bm';
   this.mod = null;
   this.romPtr = 0;
   this.namePtr = 0;
@@ -157,6 +158,7 @@ function m64dec(b64) {
 // CPU/RAM/PPU/APU/input), verified exact by hash roundtrip test. Restore is
 // instant: loadstate into the live instance, no respawn, no replay.
 // v1 (pads-only replay) still loads via the legacy replay path.
+MesenHost.prototype.gameOf = function () { return this.game || "bm"; };
 MesenHost.prototype.save = async function (slot) {
   var mod = this.mod;
   if (!mod || typeof mod._mesen_statesize !== "function") throw new Error("mesen-not-spawned");
@@ -173,15 +175,18 @@ MesenHost.prototype.save = async function (slot) {
     var crc = (pack && pack.meta && pack.meta.crc32) || "unknown";
     return { pack: "stock", packCrc: String(crc) };
   })(this.pack);
-  var data = { v: 2, engine: "mesen", frame: this.frame(), hash: (this.hash() >>> 0).toString(16), audioTotal: this.audioTotal, pads: this.padLog.slice(0, this.frame()), snap: m64enc(blob), pack: tag.pack, packCrc: tag.packCrc };
+  var data = { v: 2, engine: "mesen", game: this.gameOf(), frame: this.frame(), hash: (this.hash() >>> 0).toString(16), audioTotal: this.audioTotal, pads: this.padLog.slice(0, this.frame()), snap: m64enc(blob), pack: tag.pack, packCrc: tag.packCrc };
   await saveSlot(slot, data);
   return data;
 };
 MesenHost.prototype.load = async function (slot, onProgress) {
   var c00 = this.pack && this.pack.custom;
   var curPack = (c00 && c00.id) ? String(c00.id) : "stock";
-  var data = await loadSlot(slot, curPack);
+  var data = await loadSlot(slot, curPack, this.gameOf());
   if (!data || (data.v !== 1 && data.v !== 2)) throw new Error("no-save:" + slot);
+  var lg = this.gameOf();
+  if (data.game && data.game !== lg) throw new Error("game-mismatch save=" + data.game + " active=" + lg);
+  if (!data.game && lg !== "bm") throw new Error("game-mismatch save=legacy active=" + lg);
   if (data.v === 2 && data.engine && data.engine !== "mesen") throw new Error("save-engine:" + data.engine + " (current mesen)");
   if (data.v === 2 && data.pack != null && data.pack !== "unknown") {
     var c0 = this.pack && this.pack.custom;

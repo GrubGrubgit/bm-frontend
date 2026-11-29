@@ -7,8 +7,8 @@
 // so the shell can gate panels that touch BM engine exports.
 export const GAMES = {
   bm: { id: 'bm', title: 'Blaster Master', short: 'BM', wasm: 'build/game.wasm', prefix: 'bm', prgBanks: 8, chrBanks: 16, engines: ['wasm', 'mesen'], editor: true },
-  fq: { id: 'fq', title: "Fester's Quest", short: 'FQ', wasm: 'build/fq.wasm', prefix: 'fq', prgBanks: 8, chrBanks: 16, engines: ['wasm'], editor: true },
-  jts: { id: 'jts', title: 'Journey to Silius', short: 'JTS', wasm: 'build/jts.wasm', prefix: 'jts', prgBanks: 8, chrBanks: 16, engines: ['wasm'], editor: true },
+  fq: { id: 'fq', title: "Fester's Quest", short: 'FQ', wasm: 'build/fq.wasm', prefix: 'fq', prgBanks: 8, chrBanks: 16, engines: ['wasm', 'mesen'], editor: true },
+  jts: { id: 'jts', title: 'Journey to Silius', short: 'JTS', wasm: 'build/jts.wasm', prefix: 'jts', prgBanks: 8, chrBanks: 16, engines: ['wasm', 'mesen'], editor: true },
 };
 export const GAME_ORDER = ['bm', 'fq', 'jts'];
 export function gameDef(id) { return GAMES[id] || GAMES.bm; }

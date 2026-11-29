@@ -77,7 +77,7 @@ ok('wasm save invisible to custom', (await loadSlot(7, 'c-x')) === null);
 const customDoc = { customVersion: 1, id: 'c-debt', name: 'debt', baseCrc: stock.meta.crc32, patches: [], editorVersion: 't', builtAt: 't' };
 const rr = OV.applyOverlay(stock, customDoc);
 ok('empty overlay applies', rr.ok);
-const fakeMes = { pack: rr.pack, mod: { _mesen_statesize: () => 4, _malloc: () => 0, _mesen_save: () => 1, HEAPU8: new Uint8Array(8), _free: () => {} }, frame: () => 9, hash: () => 0xCD, audioTotal: 0, padLog: [5, 6] };
+const fakeMes = { game: 'bm', gameOf: MesenHost.prototype.gameOf, pack: rr.pack, mod: { _mesen_statesize: () => 4, _malloc: () => 0, _mesen_save: () => 1, HEAPU8: new Uint8Array(8), _free: () => {} }, frame: () => 9, hash: () => 0xCD, audioTotal: 0, padLog: [5, 6] };
 const savedM = await MesenHost.prototype.save.call(fakeMes, 7);
 ok('mesen save tags custom', savedM.pack === 'c-debt');
 ok('mesen save reads back scoped', (await loadSlot(7, 'c-debt'))?.frame === 9);

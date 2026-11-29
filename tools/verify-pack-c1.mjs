@@ -99,10 +99,10 @@ ck('host sites BM-guarded', host.indexOf("this.game === 'bm'") >= 0 && host.inde
 // C1 wiring statics in app.js.
 const app = readFileSync('src/app.js', 'utf8');
 ck('pack row ungated', app.indexOf('packRow.hidden = !isBM') < 0 && app.indexOf('packRow.hidden = false') >= 0);
-ck('editor button still gated', app.indexOf('eb.hidden = !isBM') >= 0);
+ck('editor button ungated', app.indexOf('eb.hidden = false') >= 0)
 ck('custom packs all games', app.indexOf('(g === "bm" && typeof prefs') < 0);
 ck('import uses active game', app.indexOf('loadPack(activeGame())') >= 0);
 ck('picker filters baseCrc', app.indexOf('c.baseCrc') >= 0);
 ck('switch refreshes picker', app.indexOf('await refreshPackSel()') >= 0);
-ck('editor gate intact', app.indexOf('activeGame() !== "bm"') >= 0 && app.indexOf('editor is BM-only') >= 0);
+ck('per-game editors', app.indexOf('openFQEditor') >= 0 && app.indexOf('openJTSEditor') >= 0)
 console.log(fail ? 'RESULT FAIL' : 'RESULT ALL-GREEN');

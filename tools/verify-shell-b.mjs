@@ -12,8 +12,8 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('PASS ' + n); } else { fa
 const cnt = (s, t) => s.split(t).length - 1;
 ok('games order', JSON.stringify(GAME_ORDER) === JSON.stringify(['bm', 'fq', 'jts']));
 ok('bm def', GAMES.bm.prefix === 'bm' && GAMES.bm.wasm === 'build/game.wasm' && GAMES.bm.engines.length === 2 && GAMES.bm.editor === true);
-ok('fq def', GAMES.fq.prefix === 'fq' && GAMES.fq.wasm === 'build/fq.wasm' && GAMES.fq.engines.length === 1 && GAMES.fq.editor === true);
-ok('jts def', GAMES.jts.prefix === 'jts' && GAMES.jts.wasm === 'build/jts.wasm' && GAMES.jts.engines.length === 1 && GAMES.jts.editor === true);
+ok('fq def', GAMES.fq.prefix === 'fq' && GAMES.fq.wasm === 'build/fq.wasm' && GAMES.fq.engines.length === 2 && GAMES.fq.engines.indexOf('mesen') >= 0 && GAMES.fq.editor === true);
+ok('jts def', GAMES.jts.prefix === 'jts' && GAMES.jts.wasm === 'build/jts.wasm' && GAMES.jts.engines.length === 2 && GAMES.jts.engines.indexOf('mesen') >= 0 && GAMES.jts.editor === true);
 ok('layouts 8x16', GAME_ORDER.every(g => GAMES[g].prgBanks === 8 && GAMES[g].chrBanks === 16));
 ok('gameDef fallback', gameDef('zzz').id === 'bm' && gameDef('fq').title.indexOf('Quest') >= 0);
 ok('packKey', packKey() === 'v1' && packKey('bm') === 'v1' && packKey('x') === 'v1-x' && packKey('fq') === 'v1-fq' && packKey('jts') === 'v1-jts');

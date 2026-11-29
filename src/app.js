@@ -162,7 +162,7 @@ const mesenHost = new MesenHost();
 let l2host = wasmHost;
 function activeGame() { try { if (prefs && prefs.game) return prefs.game; } catch (e) {} return "bm"; }
 function wasmHostFor(g) { return wasmHosts[g] || wasmHosts.bm; }
-function resolveHost() { return (activeGame() === "bm" && prefs.engine === "mesen") ? mesenHost : wasmHostFor(activeGame()); }
+function resolveHost() { if (prefs.engine === "mesen") { try { mesenHost.game = activeGame(); } catch (eG) {} return mesenHost; } return wasmHostFor(activeGame()); }
 // Asset-base fix (2026-11-25): bare relative fetch() resolves against
 // document.baseURI, which in the editor preview is the TOP-LEVEL page
 // (cross-origin from the game iframe, so the fetch throws and Start can
@@ -2224,9 +2224,8 @@ function syncGameUI() {
     const es = document.getElementById("engineSel");
     if (es) {
       const mo = es.querySelector('option[value="mesen"]');
-      if (mo) { mo.disabled = !isBM; }
-      if (!isBM && es.value === "mesen") es.value = "wasm";
-      if (isBM && prefs.engine === "mesen") es.value = "mesen";
+      if (mo) { mo.disabled = false; }
+      if (es.value !== prefs.engine) es.value = prefs.engine;
     }
   } catch (e) {}
   const hideIds = ["tweaksCtn", "enhanceCtn"];

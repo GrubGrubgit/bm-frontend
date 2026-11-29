@@ -107,6 +107,8 @@ int fq_audio_read(int dst_ptr, int max) {
 }
 
 int fq_ram_rd(int a) { return ram[a & 0x7FF]; }
+int fq_wram_ptr(void) { return (int)(intptr_t)wram; }
+int fq_wram_size(void) { return 8192; }
 void fq_snap(void) {
   uint8_t *d = stage; int bi, bidx = 0, i;
   memcpy(d, presnap2_ram, 2048); d += 2048;

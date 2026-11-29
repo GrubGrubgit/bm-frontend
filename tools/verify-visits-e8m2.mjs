@@ -109,7 +109,7 @@ async function walkRun(extraTaps) {
   ok('H hold engages mid-transit (held=1, cur=-1)', !R.trap && hHold === 1 && hCur === -1, R.trap || ('hold=' + hHold + ' cur=' + hCur));
   ok('H hold clears after teleport (held=0, cur>=0)', !R.trap && hHold2 === 0 && hCur2 >= 0, R.trap || ('hold2=' + hHold2 + ' cur2=' + hCur2));
 }
-// V: visits + trail ride inside the freeze blob (SAVE_VERSION 3, 12108B) + thaw preserves
+// V: visits + trail ride inside the freeze blob (SAVE_VERSION 4, 20300B) + thaw preserves
 {
   const R = await walkRun();
   const ex = R.ex;
@@ -125,7 +125,7 @@ async function walkRun(extraTaps) {
   for (let i = 0; i < 128; i++) if ((tail[i] & 255) !== (before[i] & 255)) tailEq = false;
   const pcur = ex.bm_map_pcur();
   const ps = ex.bm_map_pslot(2, 36);
-  ok('V blob carries visits+trail (len 12108, ver 3, visits-slice==bits, pcur+pslot live)', !R.trap && l === 12108 && ver === 3 && tailEq && pcur >= 0 && ps >= 0, R.trap || ('len=' + l + ' ver=' + ver + ' tailEq=' + tailEq + ' pcur=' + pcur + ' ps=' + ps));
+  ok('V blob carries visits+trail (len 20300, ver 4, visits-slice==bits, pcur+pslot live)', !R.trap && l === 20300 && ver === 4 && tailEq && pcur >= 0 && ps >= 0, R.trap || ('len=' + l + ' ver=' + ver + ' tailEq=' + tailEq + ' pcur=' + pcur + ' ps=' + ps));
 }
 // T: perceived-placement trail (E8-M5): fresh root at center slot, wrap claims fresh slot in walked direction, deterministic x2
 {

@@ -4,7 +4,7 @@
 # tools/vendor_tu/combined_jts.c otherwise (same sha gate either way).
 set -e
 cd "$(dirname "$0")/.."
-FROZEN_SHA=21a7fce0285e2f8e5e9c63dfbe9bd1134c88fbc338747fe55555651cf3b77b3c
+FROZEN_SHA=20d504cb82a5eb41de1d98c2cbbd1ad06f4f72f5d0b861856384b805f1222928
 if [ -f ../jts-recomp/build/engine/combined.c ]; then
   SRC=../jts-recomp/build/engine/combined.c
 else

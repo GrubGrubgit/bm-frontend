@@ -745,6 +745,9 @@ const scaleSel = document.getElementById("scaleSel");
 const filterSel = document.getElementById("filterSel");
 const factorSel = document.getElementById("scaleFactorSel");
 const fsBtn = document.getElementById("fsBtn");
+// APK/Cordova WebView is already fullscreen (immersive) and exposes no
+// Fullscreen API, so the button would be a dead click: hide it in-app.
+if (typeof window !== 'undefined' && window.__INAPP && fsBtn) fsBtn.hidden = true;
 const volumeInput = document.getElementById("volumeInput");
 const muteBtn = document.getElementById("muteBtn");
 const playCtn = document.getElementById("playCtn");

@@ -1035,6 +1035,12 @@ async function shellStop() {
   anchorSave = null;
   shellRunning = false; shellPaused = false;
   if (shellRaf) { cancelAnimationFrame(shellRaf); shellRaf = 0; }
+  try {
+    var _hosts = [wasmHosts.bm, wasmHosts.fq, wasmHosts.jts];
+    for (var _hi = 0; _hi < _hosts.length; _hi++) {
+      try { if (_hosts[_hi] && _hosts[_hi].inst && typeof _hosts[_hi].batteryFlush === 'function') await _hosts[_hi].batteryFlush(true); } catch (_eF) {}
+    }
+  } catch (_eFall) {}
   try { l2host.terminate(); } catch (e) {}
   try { if (audioPlayer) audioPlayer.reset(); } catch (e) {}
   try { if (pcmPlayer) pcmPlayer.reset(); } catch (e2) {}
@@ -1042,6 +1048,18 @@ async function shellStop() {
   shellLog("stop");
   return -1;
 }
+// S2 SRAM-cart: best-effort battery flush on page hide (mobile tab switch,
+// back button). Async IDB may not finish; periodic + shellStop are reliable.
+try {
+  window.addEventListener('pagehide', function () {
+    try {
+      var _hs = [wasmHosts.bm, wasmHosts.fq, wasmHosts.jts];
+      for (var _i = 0; _i < _hs.length; _i++) {
+        try { if (_hs[_i] && _hs[_i].inst && typeof _hs[_i].batteryFlush === 'function') _hs[_i].batteryFlush(true); } catch (_e) {}
+      }
+    } catch (_e2) {}
+  });
+} catch (_eL) {}
 async function shellReset() {
   if (replay.recording) {
     try { toast(padToastEl, "finalizing take - opening save dialog...", 2500); } catch (e7b) {}

@@ -193,3 +193,47 @@ export async function loadVisits(packId, game) {
   db.close();
   return d || null;
 }
+
+
+// Battery-backed WRAM (S2 SRAM-cart): raw 8KB cart image per game+ROM,
+// keyed apart from replay/entrance/visits slots. Shape: {v:1, kind:'wram',
+// game, crc, savedAt, bytes:[8192]}. No schema change (lives in STORES.saves).
+export function wramKey(game, crc) {
+  var g = 'bm';
+  if (typeof game === 'string' && game) {
+    if (game === 'bm') g = 'bm';
+    else if (/^[A-Za-z0-9-]+$/.test(game)) g = game;
+  }
+  var c = String(crc == null ? '' : crc);
+  if (!/^[A-Za-z0-9-]+$/.test(c)) c = 'unknown';
+  return 'wram::' + g + '::' + c;
+}
+export function wramDirty(a, b) {
+  if (a == null || b == null) return a !== b;
+  var x = (a instanceof Uint8Array) ? a : Uint8Array.from(a);
+  var y = (b instanceof Uint8Array) ? b : Uint8Array.from(b);
+  if (x.length !== y.length) return true;
+  for (var i = 0; i < x.length; i++) if (x[i] !== y[i]) return true;
+  return false;
+}
+function wramBytesArray(bytes) {
+  var u = (bytes instanceof Uint8Array) ? bytes : Uint8Array.from(bytes || []);
+  if (u.length !== 8192) throw new Error('wram-bytes:' + u.length);
+  return Array.from(u);
+}
+export async function saveWram(game, crc, bytes) {
+  var key = wramKey(game, crc);
+  if (/::unknown$/.test(key)) throw new Error('wram-crc:unknown');
+  var arr = wramBytesArray(bytes);
+  var g = (typeof game === 'string' && game) ? game : 'bm';
+  var data = { v: 1, kind: 'wram', game: g, crc: String(crc), savedAt: new Date().toISOString(), bytes: arr };
+  const db = await openDb();
+  await tx(db, STORES.saves, 'readwrite', s => s.put(data, key));
+  db.close();
+}
+export async function loadWram(game, crc) {
+  const db = await openDb();
+  const d = await tx(db, STORES.saves, 'readonly', s => s.get(wramKey(game, crc)));
+  db.close();
+  return d || null;
+}

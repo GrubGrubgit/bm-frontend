@@ -123,6 +123,21 @@ export function buildEnhancePanel(env) {
   st.listEl = document.createElement('div');
   st.listEl.id = 'enhanceSlots';
   det.appendChild(st.listEl);
+  const batHead = document.createElement('div');
+  batHead.style.cssText = 'font-size:12px;color:#9c9';
+  batHead.textContent = 'battery (WRAM 8KB raw cart image, per ROM, Mesen .sav compatible):';
+  det.appendChild(batHead);
+  const batRow = row(det);
+  const batStat = document.createElement('span');
+  batStat.style.cssText = 'font-size:12px';
+  batStat.textContent = 'auto-saves when changed (every ~600f, Stop, game switch, page hide). ';
+  batRow.appendChild(batStat);
+  btn(batRow, 'Export .sav', function () { doWramExport().catch(function (e) { log('enhance wram export err ' + String((e && e.message) || e).slice(0, 80)); }); });
+  btn(batRow, 'Import .sav', function () { try { batFile.click(); } catch (eI) {} });
+  const batFile = document.createElement('input');
+  batFile.type = 'file'; batFile.accept = '.sav,.bin'; batFile.style.display = 'none';
+  batFile.addEventListener('change', function () { doWramImport(batFile).catch(function (e) { log('enhance wram import err ' + String((e && e.message) || e).slice(0, 80)); }); });
+  det.appendChild(batFile);
   anchor.before(det);
   function exOf() {
     try {
@@ -188,6 +203,36 @@ export function buildEnhancePanel(env) {
     if (rc !== 0) { log('enhance: slot import rejected (' + rc + ')'); return; }
     log('enhance: imported browser slot ' + n + ' to memory (Area ' + d.area + ' ' + d.x + ',' + d.y + ')');
     refreshList().catch(() => {});
+  }
+  async function doWramExport() {
+    const ex = exOf();
+    if (!ex) { log('enhance: start the game first (wasm)'); return; }
+    if (typeof ex.bm_wram_ptr !== 'function' || typeof ex.bm_wram_size !== 'function') { log('enhance: engine too old for battery export'); return; }
+    if ((ex.bm_wram_size() | 0) !== 8192) { log('enhance: bad WRAM size'); return; }
+    const mem = new Uint8Array(ex.memory.buffer);
+    const img = mem.slice(ex.bm_wram_ptr(), ex.bm_wram_ptr() + 8192);
+    let crc = 'unknown';
+    try { crc = String(tagOf().packCrc || 'unknown'); } catch (eC) {}
+    const blob = new Blob([img], { type: 'application/octet-stream' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'bm-' + crc + '.sav';
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { try { URL.revokeObjectURL(a.href); a.remove(); } catch (eR) {} }, 4000);
+    log('enhance: exported 8KB battery image (bm-' + crc + '.sav)');
+  }
+  async function doWramImport(fileEl) {
+    const ex = exOf();
+    if (!ex) { log('enhance: start the game first (wasm)'); return; }
+    if (typeof ex.bm_wram_ptr !== 'function') { log('enhance: engine too old for battery import'); return; }
+    const f = fileEl && fileEl.files && fileEl.files[0];
+    if (!f) return;
+    const buf = new Uint8Array(await f.arrayBuffer());
+    if (buf.length !== 8192) { log('enhance: battery image must be exactly 8192 bytes (got ' + buf.length + ')'); return; }
+    new Uint8Array(ex.memory.buffer).set(buf, ex.bm_wram_ptr());
+    try { const h = env.host(); if (h && typeof h.batteryFlush === 'function') await h.batteryFlush(true); } catch (eF) {}
+    try { fileEl.value = ''; } catch (eV) {}
+    log('enhance: imported 8KB battery image (' + f.name + ')');
   }
   function readVisitBytes(ex) {
     try {

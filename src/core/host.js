@@ -22,7 +22,7 @@
 // audio_read (BM-only; FQ/JTS play silent until the game-independent APU
 // is wired to their TUs), pad_wall (BM-only warp driver), trap_code
 // (BM-only; others report 0).
-import { saveSlot, loadSlot } from "../pack/store.js";
+import { saveSlot, loadSlot, saveWram, loadWram, wramDirty } from "../pack/store.js";
 var VW = 256, VH = 240;
 var VBYTES = VW * VH * 4;
 export function GameHost(def) {
@@ -43,6 +43,7 @@ export function GameHost(def) {
   this.curHash = 0;
   this._pending = [];
   this._fatal = null;
+  this._wramCache = null;
 }
 GameHost.prototype.fn = function (n) { return this.def.prefix + '_' + n; };
 GameHost.prototype.frame = function () { return this.consumed - this.f0; };
@@ -110,6 +111,7 @@ GameHost.prototype.spawn = async function (pack, wasmUrl) {
   this.curHash = 0;
   this._pending = [];
   this._fatal = null;
+  this._wramCache = null;
   var self = this;
   var resp = await fetch(wasmUrl);
   if (!resp.ok) throw new Error("wasm-fetch:" + resp.status);
@@ -137,6 +139,7 @@ GameHost.prototype.spawn = async function (pack, wasmUrl) {
   } catch (eSite) {}
   mem.set(new Uint8Array(chr), ex[this.fn('stage_ptr')]());
   ex[this.fn('load_chr')]();
+  try { await self.batteryRestore(); } catch (eBat) {}
   var boot = ex[this.fn('boot')];
   var bootP = WebAssembly.promising(boot)();
   bootP.then(function () { self._fatal = new Error("boot-returned"); },
@@ -170,6 +173,7 @@ GameHost.prototype.go = async function (n, pad) {
     this.curHash = e.h;
     hashes.push(e.h >>> 0);
     this.consumed++;
+    if (this.consumed % 600 === 0) { try { var bp = this.batteryFlush(false); if (bp && bp.catch) bp.catch(function () {}); } catch (eBp) {} }
     e.res(0);
   }
   return hashes;
@@ -233,6 +237,54 @@ GameHost.prototype.load = async function (slot, onProgress) {
     if (got !== String(data.hash)) throw new Error("load-mismatch expect=" + data.hash + " got=" + got);
   }
   return this.frame();
+};
+// S2 SRAM-cart battery: per game+ROM 8KB WRAM image in the IDB saves store.
+// Restore runs at spawn (after load_chr, before boot) so in-game saves just
+// work; flush runs every ~600 consumed frames when dirty plus explicit
+// flush points (shellStop, game switch, pagehide, battery export/import).
+// All entry points are total (never throw): a missing/older engine without
+// wram_ptr, an unknown ROM crc, or an IDB failure is a silent no-op false.
+GameHost.prototype.batteryCrc = function () {
+  var c = (this.pack && this.pack.meta && this.pack.meta.crc32) || null;
+  if (!c && this.packTag) { try { c = this.packTag().packCrc; } catch (e) {} }
+  c = String(c == null ? '' : c);
+  if (!/^[A-Za-z0-9-]+$/.test(c)) return null;
+  return c;
+};
+GameHost.prototype.batteryRestore = async function () {
+  try {
+    var ex = this.inst && this.inst.exports;
+    if (!ex) return false;
+    if (typeof ex[this.fn('wram_ptr')] !== 'function') return false;
+    var crc = this.batteryCrc();
+    if (!crc) return false;
+    var d = null;
+    try { d = await loadWram(this.gameOf(), crc); } catch (eL) { return false; }
+    if (!d || !d.bytes) { this._wramCache = new Uint8Array(8192); return false; }
+    var arr = (d.bytes instanceof Uint8Array) ? d.bytes : Uint8Array.from(d.bytes);
+    if (arr.length !== 8192) return false;
+    var mem = new Uint8Array(ex.memory.buffer);
+    try { mem.set(arr, ex[this.fn('wram_ptr')]()); } catch (eS) { return false; }
+    this._wramCache = arr.slice();
+    return true;
+  } catch (e) { return false; }
+};
+GameHost.prototype.batteryFlush = async function (force) {
+  try {
+    var ex = this.inst && this.inst.exports;
+    if (!ex) return false;
+    if (typeof ex[this.fn('wram_ptr')] !== 'function') return false;
+    var crc = this.batteryCrc();
+    if (!crc) return false;
+    var mem = new Uint8Array(ex.memory.buffer);
+    var ptr = ex[this.fn('wram_ptr')]();
+    var cur = mem.slice(ptr, ptr + 8192);
+    if (cur.length !== 8192) return false;
+    if (!force && this._wramCache && !wramDirty(this._wramCache, cur)) return false;
+    await saveWram(this.gameOf(), crc, cur);
+    this._wramCache = cur.slice();
+    return true;
+  } catch (e) { return false; }
 };
 GameHost.prototype.terminate = function () {
   this.inst = null;

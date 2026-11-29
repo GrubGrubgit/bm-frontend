@@ -548,3 +548,31 @@ NEXT: E5 (entrance-save engine port).
   (JTS slice: Y + dynamic slots + layout-table ROM source, or FQ editor UI).
 - VEC-JTS-8865 CLOSED 2026-11-29 (second manual vector fix, 808B family): left-room B-fire dispatches $0000-vector $8865 via bank7 C4F5, bare trap stub pre-fix. ROM bank7+0x865 (31B) hand-lifted (LDX/JSR/ORA/BNE chain, all callees pre-lifted). jts-recomp 15f3b3c (wp_8865.py splice + decls/bodies/case + stub dropped, regen 0 diagnostics, 290->289 traps, TU refrozen 21a7fce0 + TRACER entry).
 - Frontend: build_jts.sh FROZEN_SHA + vendor TU + JTS_PIN 15f3b3c; new jts.wasm ship 801ec866 (584978B, +2185B); suite tools/verify-vec-jts-8865.mjs 7/7 (vec repoint, body, trap-free x2 determinism, input-shaped RAM, projectile slot 1008-1014, control sane). Battery on ship bytes: jts-a ALL-GREEN (native parity exact), apu-jts ALL-GREEN, shell-b ALL-GREEN. Y-model side finding (no code): player screen-Y = even-frame ram[3] (160 stand, 176 crouch, jump arc via tiles 76/92); Down = crouch pose, A = jump, Up dead this segment; ZP struct alternates player/other contexts each frame; A-only crash report closed as missing-stack-size artifact (clean with 65536).
+- JTS-C2 CLOSED 2026-11-29 (stage screen setup records + bank7/2/3 save path + proof suite):
+  Screen setup = b7 LD20E (CPU D20E), X-indexed (X = 2 * ZP 0x170, +10 when ZP 0x153
+  nonzero). Five bank7 tables feed ZP: D2BD+X -> 0x40/0x41 (level-stream base),
+  D291+X -> 0x3A/0x3B, D2A7+X -> 0x3E/0x3F, D27B+X -> 0xD9/0xDA, D2D3+X -> 0x42/0x43
+  (11 entries each, X stride 2). Entry 0 observed live at f393 (base 0x8570, d9da
+  0x8010, a3a3b 0x8000, a3e3f 0x8390, c42 0x87C8) matching ROM bytes exactly.
+  Stream path: D38F builds ZP 0x02/0x03 from decoded bits + 0x40/0x41; D3AD bulk
+  loop copies to the 0x0101 staging window (bank0 stream, swbank 0 measured by
+  per-frame bank census; descending cursor 0x866x->0x85CC). Transitions f1545/f1951
+  structurally identical (same 0x02 sequences = same room data or repeated rooms).
+  Switched-window tables: bank2 [0x8000+X] -> 0x54/0x55 (5 entries), bank3
+  [0x8000+X] -> 0x44/0x45 (11 entries), bank2 [0x90FE+X] -> 0x46/0x47 (5 entries);
+  entry 0 = 0x800A/0x8016/0x9108 (LC6ED bank switches around the reads).
+  Proven dynamics (Start 240/900, Right 940+, f1561 post-STOP, trap-free + x2):
+  base lo 0x70->0x78: staging 21/52B, full-snap 864B from off 64; p4647 lo
+  0x08->0x0C: snap 1513B + staging 45B; c42 lo 0xC8->0xD0: snap 128B + staging
+  8B; b2[0]/b3[0] lo +2: 1B self-byte only (loaded live, inert this segment).
+  Watch-build method (gitignored build/watch): vendor TU + apu + jts_vendor
+  rewrite, then hook patch (ROM RD 0x8000-0xBFFF + staging/ZP WR, frame gates).
+  New pure lib src/pack/jtsscreens.js (parse/serialize/validate/setField,
+  round-trip identical) + tools/verify-pack-jtsc2.mjs 27/27 green (13 statics +
+  10 dynamics incl pack e2e via buildPack->applyOverlay bank7 patch->same diffs).
+  Save path = stock overlay prg-bank patches (no shell change). Battery: jts-a
+  ALL-GREEN (native parity 50/50 exact), apu-jts ALL-GREEN, shell-b ALL-GREEN,
+  jtsc2 27/27. No engine change (ship jts.wasm untouched).
+  OPEN (not v1): entries 1-10 dynamics (stage 1 runs entry 0); 0x54/0x55 +
+  0x44/0x45 semantics; X/+10/0x170 advance; bank2 offset 10+ region; JTS + FQ
+  editor UIs together as one batch (user order).

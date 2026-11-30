@@ -53,9 +53,9 @@
 //   mode (X=2*$170+10) statically decoded, never observed live.
 // - Entry table: 11 entries; 0-4 fully valid; 5+ p54 = filler
 //   $1111/$1011/$4011, p46 past-table $9128-$9171.
-// - UPDATE 2026-11-30: p46 EDITS ENABLED (VEC-80D1 lifted; transplant trap-free to 1000);
+// - UPDATE 2026-11-30: p46 EDITS ENABLED (VEC-80D1/91CE/9600 lifted; transplant trap-free to 4000);
 //   bank2 off-10+ raw [11x7,10,11x3,40,00,11,11,10,00,00,00,40,10,01...] (untouched);
-// - OPEN: 91CE vector (p46 path reaches it at wall 1190); $153=$10 mode dynamics; B1A7
+// - OPEN: no unlifted vector on the probed p46 path (wasm 4000f / native 8000nmis clean); $153=$10 mode dynamics; B1A7
 //   trigger ($DB always 0 here); entries 5-10 selection (unreachable
 //   X 10-18 with $153=0); bank2 off-10+ region content.
 export const JTSS_B7 = 7;

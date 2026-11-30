@@ -19,7 +19,7 @@ mkdir -p build/vendor_fq
 cp "$SRC" build/vendor_fq/combined_fq.c
 cp "$RT" build/vendor_fq/runtime.h
 python3 tools/apu_vendor.py build/vendor_fq
-python3 -c "c=open('build/vendor_fq/combined_fq.c').read();assert c.count('__builtin_trap();')==17;c=c.replace('__builtin_trap();','fq_trap(__func__);');open('build/vendor_fq/combined_fq.c','w').write(c);print('traps rewritten: 17')"
+python3 -c "c=open('build/vendor_fq/combined_fq.c').read();assert c.count('__builtin_trap();')==21;c=c.replace('__builtin_trap();','fq_trap(__func__);');open('build/vendor_fq/combined_fq.c','w').write(c);print('traps rewritten: 21')"
 clang --target=wasm32-unknown-unknown ${O_LEVEL:--O0} -mtail-call -ffreestanding -nostdlib -c -Itools/wasm-shim -Ibuild/vendor_fq src/core/fq_api.c -o build/fq.o
 wasm-ld --no-entry --export-all --no-gc-sections --allow-undefined build/fq.o -o build/fq.wasm
 ls -la build/fq.wasm

@@ -157,3 +157,143 @@ export function buildTweaksPanel(env) {
   anchor.before(det);
   return det;
 }
+// ---- FQ/JTS RAM cheats (PAR/GameShark-verified, wasm engine only) ----
+// Same UX pattern as the BM panel above: one-shot Set writes go straight
+// through, per-frame pins run via the host cheatsApply hook while the
+// engine is suspended in host_frame. FQ/JTS engines export no ram_wr, so
+// writes go straight to wasm linear memory at the exported `ram` base
+// (identical mapping to fq_ram_rd/jts_ram_rd: ram[addr & 0x7FF]).
+// PAR addresses verified live on device (native eng_run vs TAS movies):
+// FQ health/gun/items move during gameplay (health 02, gun 01->02, money
+// 01->06 over 3000f); JTS lives/energy/weapon read exactly 03/0F/3F at
+// game start, matching the PAR pin values (jts-recomp RE.md RAM map
+// independently lists 0x53 lives, 0xB0 health). Published code reference:
+// libretro-database cht (PAR `ADDR:VALUE` = CPU RAM poke).
+function ramWr(ex, addr, val) {
+  try {
+    if (!ex) return;
+    if (typeof ex.bm_ram_wr === "function") { ex.bm_ram_wr(addr, val); return; }
+    if (typeof ex.fq_ram_wr === "function") { ex.fq_ram_wr(addr, val); return; }
+    if (typeof ex.jts_ram_wr === "function") { ex.jts_ram_wr(addr, val); return; }
+    const mem = new Uint8Array(ex.memory.buffer);
+    mem[ex.ram.value + (addr & 0x7FF)] = val & 0xFF;
+  } catch (e) {}
+}
+export const fqCheatState = {
+  pinHealth: false,
+  gun: 8, pinGun: false,
+  whip: 4, pinWhip: false,
+  invincible: false,
+  items: [99, 99, 99, 99, 99, 99, 99, 99, 99], pinItems: false,
+};
+// FQ pickup/flag slots (PAR base 015C..0164; TRACER notes slot handlers
+// over $015C+; gun/whip/health cluster 04E5..04F8 verified live).
+const FQ_ITEMS = [
+  ["bulbs", 0x15C], ["keys", 0x15D], ["nooses", 0x15E], ["grips", 0x15F],
+  ["potions", 0x160], ["invis", 0x161], ["money", 0x162], ["missiles", 0x163], ["tnt", 0x164],
+];
+export function applyFQTweaks(ex) {
+  if (!ex) return;
+  const s = fqCheatState;
+  if (s.pinHealth) { ramWr(ex, 0x4E5, 3); ramWr(ex, 0x4E9, 3); }
+  if (s.pinGun) ramWr(ex, 0x4E7, 8);
+  if (s.pinWhip) ramWr(ex, 0x4E8, 4);
+  if (s.invincible) ramWr(ex, 0x4F8, 0xC0);
+  if (s.pinItems) for (let i = 0; i < FQ_ITEMS.length; i++) ramWr(ex, FQ_ITEMS[i][1], 99);
+}
+export function buildFQTweaksPanel(env) {
+  const log = env.log || (() => {});
+  const ram = () => { try { return env.ram() || null; } catch (e) { return null; } };
+  const anchor = document.getElementById("logEl");
+  if (!anchor) { log("fq tweaks: logEl missing"); return; }
+  const det = document.createElement("details");
+  det.id = "fqTweaksCtn";
+  const sum = document.createElement("summary");
+  sum.textContent = "FQ cheats (PAR-verified, wasm engine only)";
+  sum.style.cssText = "cursor:pointer;padding:8px;background:#223;font-size:16px";
+  det.appendChild(sum);
+  const s = fqCheatState;
+  let r = row(det);
+  checkBox(r, "infinite health", s.pinHealth, (v) => { s.pinHealth = v; log("fq: infinite health " + (v ? "on" : "off")); });
+  btn(r, "Max energy bars", () => { const ex = ram(); if (!ex) return log("fq tweaks: start the game first (wasm)"); ramWr(ex, 0x4EA, 4); log("fq: energy bars=4"); });
+  r = row(det);
+  const gInp = numInput(r, "gun", s.gun, 0, 8, (v) => { s.gun = v; });
+  btn(r, "Set", () => { const ex = ram(); if (!ex) return log("fq tweaks: start the game first (wasm)"); const v = Math.round(Number(gInp.value)) || 0; s.gun = v; ramWr(ex, 0x4E7, v); log("fq: gun=" + v); });
+  checkBox(r, "always max", s.pinGun, (v) => { s.pinGun = v; s.gun = Math.round(Number(gInp.value)) || 0; log("fq: gun max pin " + (v ? "on" : "off")); });
+  r = row(det);
+  const wInp = numInput(r, "whip", s.whip, 0, 4, (v) => { s.whip = v; });
+  btn(r, "Set", () => { const ex = ram(); if (!ex) return log("fq tweaks: start the game first (wasm)"); const v = Math.round(Number(wInp.value)) || 0; s.whip = v; ramWr(ex, 0x4E8, v); log("fq: whip=" + v); });
+  checkBox(r, "always max", s.pinWhip, (v) => { s.pinWhip = v; s.whip = Math.round(Number(wInp.value)) || 0; log("fq: whip max pin " + (v ? "on" : "off")); });
+  r = row(det);
+  checkBox(r, "invincibility", s.invincible, (v) => { s.invincible = v; log("fq: invincibility " + (v ? "on" : "off")); });
+  r = row(det);
+  const iInps = [];
+  for (let i = 0; i < FQ_ITEMS.length; i++) {
+    const inp = numInput(r, FQ_ITEMS[i][0], s.items[i], 0, 99, ((idx) => (v) => { s.items[idx] = v; })(i));
+    inp.style.width = "42px";
+    iInps.push(inp);
+  }
+  btn(r, "Set", () => {
+    const ex = ram(); if (!ex) return log("fq tweaks: start the game first (wasm)");
+    for (let i = 0; i < FQ_ITEMS.length; i++) { s.items[i] = Math.max(0, Math.min(99, Math.round(Number(iInps[i].value)) || 0)); ramWr(ex, FQ_ITEMS[i][1], s.items[i]); }
+    log("fq: items set");
+  });
+  checkBox(r, "unlimited (99)", s.pinItems, (v) => { s.pinItems = v; log("fq: unlimited items " + (v ? "on" : "off")); });
+  anchor.before(det);
+  return det;
+}
+export const jtsCheatState = {
+  pinLives: false, lives: 9,
+  pinEnergy: false,
+  pinWeapon: false,
+  pinUntouch: false,
+  pinAir: false,
+  pinBoss: false,
+  pinStage: false, stage: 0,
+};
+export function applyJTSTweaks(ex) {
+  if (!ex) return;
+  const s = jtsCheatState;
+  if (s.pinLives) ramWr(ex, 0x53, s.lives & 0xFF);
+  if (s.pinEnergy) ramWr(ex, 0xB0, 0x0F);
+  if (s.pinWeapon) ramWr(ex, 0xB1, 0x3F);
+  if (s.pinUntouch) ramWr(ex, 0x50C, 2);
+  if (s.pinAir) ramWr(ex, 0x509, 0);
+  if (s.pinBoss) { ramWr(ex, 0x40F, 0); ramWr(ex, 0x4FF, 0); }
+  if (s.pinStage) ramWr(ex, 0x170, s.stage & 0xFF);
+}
+export function buildJTSTweaksPanel(env) {
+  const log = env.log || (() => {});
+  const ram = () => { try { return env.ram() || null; } catch (e) { return null; } };
+  const anchor = document.getElementById("logEl");
+  if (!anchor) { log("jts tweaks: logEl missing"); return; }
+  const det = document.createElement("details");
+  det.id = "jtsTweaksCtn";
+  const sum = document.createElement("summary");
+  sum.textContent = "JTS cheats (PAR-verified, wasm engine only)";
+  sum.style.cssText = "cursor:pointer;padding:8px;background:#223;font-size:16px";
+  det.appendChild(sum);
+  const s = jtsCheatState;
+  let r = row(det);
+  const livesInp = numInput(r, "lives", s.lives, 0, 99, (v) => { s.lives = v; });
+  btn(r, "Set", () => { const ex = ram(); if (!ex) return log("jts tweaks: start the game first (wasm)"); const v = Math.max(0, Math.min(99, Math.round(Number(livesInp.value)) || 0)); s.lives = v; ramWr(ex, 0x53, v); log("jts: lives=" + v); });
+  checkBox(r, "unlimited", s.pinLives, (v) => { s.pinLives = v; s.lives = Math.max(0, Math.min(99, Math.round(Number(livesInp.value)) || 0)); log("jts: unlimited lives " + (v ? "on" : "off")); });
+  r = row(det);
+  checkBox(r, "infinite energy", s.pinEnergy, (v) => { s.pinEnergy = v; log("jts: infinite energy " + (v ? "on" : "off")); });
+  r = row(det);
+  checkBox(r, "infinite weapon energy", s.pinWeapon, (v) => { s.pinWeapon = v; log("jts: infinite weapon " + (v ? "on" : "off")); });
+  r = row(det);
+  checkBox(r, "untouchable", s.pinUntouch, (v) => { s.pinUntouch = v; log("jts: untouchable " + (v ? "on" : "off")); });
+  r = row(det);
+  checkBox(r, "jump in midair", s.pinAir, (v) => { s.pinAir = v; log("jts: midair jump " + (v ? "on" : "off")); });
+  r = row(det);
+  checkBox(r, "1-hit boss kills", s.pinBoss, (v) => { s.pinBoss = v; log("jts: 1-hit bosses " + (v ? "on" : "off")); });
+  r = row(det);
+  btn(r, "All regular guns", () => { const ex = ram(); if (!ex) return log("jts tweaks: start the game first (wasm)"); ramWr(ex, 0xB7, 0x1F); log("jts: all regular guns"); });
+  btn(r, "Machine gun", () => { const ex = ram(); if (!ex) return log("jts tweaks: start the game first (wasm)"); ramWr(ex, 0xAF, 2); log("jts: machine gun"); });
+  r = row(det);
+  const stInp = numInput(r, "stage", s.stage, 0, 4, (v) => { s.stage = v; });
+  checkBox(r, "lock (new game/continue starts here)", s.pinStage, (v) => { s.pinStage = v; s.stage = Math.max(0, Math.min(4, Math.round(Number(stInp.value)) || 0)); log("jts: stage lock " + (v ? "on (" + s.stage + ")" : "off")); });
+  anchor.before(det);
+  return det;
+}

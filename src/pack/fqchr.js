@@ -29,3 +29,20 @@ export function fqChr0For(site) {
   if (Object.prototype.hasOwnProperty.call(FQ_CHR0_SITES, site)) return FQ_CHR0_SITES[site];
   return null;
 }
+export function fqChrRole(b) {
+  b |= 0;
+  if (b < 0 || b > 31) return null;
+  const ys = [];
+  for (let y = 1; y <= FQ_CHR1.length; y++) if (FQ_CHR1[y - 1] === b) ys.push(y);
+  const sites = [];
+  for (const k of Object.keys(FQ_CHR0_SITES)) if (FQ_CHR0_SITES[k] === b) sites.push(k);
+  if (!ys.length && !sites.length) return "unused";
+  let s = "";
+  if (ys.length) s += "CHR1 Y=" + ys.join(",");
+  if (sites.length) s += (s ? "; " : "") + "CHR0 " + sites.join(",");
+  return s;
+}
+export function fqChrBankLabel(b) {
+  const r = fqChrRole(b);
+  return "bank " + (b | 0) + " (" + r + ")";
+}

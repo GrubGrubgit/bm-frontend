@@ -6,6 +6,8 @@ import { parseBank, serializeBank, LEVEL_MODE, bankFreeBytes } from "../pack/lev
 import { BG_CHR_BANK, chrBankBytes, paintMap, bitGrid, renderBlockImage, NES_PALETTE, MAP_COLS } from "../pack/tiles.js";
 import { decodeTile, encodeTile, chrPatchDescs, TILES_PER_BANK4K } from "../pack/chr.js";
 import { SPR_PAL, SPR_CYCLE, spriteBanksFor, isPureSpriteBank } from "../pack/sprites.js";
+import { fqChrRole, fqChrBankLabel } from "../pack/fqchr.js";
+import { jtsChrRole, jtsChrBankLabel } from "../pack/jtschr.js";
 import { makePatch, newCustomId, diffRuns } from "../pack/overlay.js";
 import { parseSpawns, serializeSpawns, rebuildSpawns, spawnBudget, actorSpriteFor, liveSpriteSummary, SPAWN_BANK, serializeStats, getStatEntry, STAT_BANK, statIdxFor, INVALID_TYPES, TYPE_ACTOR, BOSS_TYPE, BOSS_REC, keyForLevel, serializeTankStats, getTankStatEntry, TANK_STAT_BANK, tankStatIdxFor, TANK_TRAP_TYPES, TANK_TYPE_ACTOR, spawnTypeAllowed } from "../pack/enemies.js";
 import { behaviorFor, behaviorText, doorsForLevel, physicsText, slotText, areaSongText, soundText, soundSitesLine, aiLabelFor, enemyTypeOptions } from "../pack/gaps.js";
@@ -88,7 +90,7 @@ function loadPersistedTool() {
 const ED_TABS = [
   { id: "map", label: "Map", anchors: ["edLevelSel", "edModeBadge", "edMap", "edBrush", "edCellInfo", "edInspector", "edScrollV", "edScrollH", "edScrollHint"] },
   { id: "pal", label: "Palette", anchors: ["edPal", "edPalSlots", "edPalInfo", "edPalPick"] },
-  { id: "chr", label: "CHR", anchors: ["edChrBank", "edChrInfo", "edChrGrid", "edChrTile", "edChrPrev", "edChrInk", "edChrSub"] },
+  { id: "chr", label: "CHR", anchors: ["edChrBank", "edChrInfo", "edChrGrid", "edChrTile", "edChrPrev", "edChrInk", "edChrSub", "edChrImpGame", "edChrImpBank", "edChrImpBtn", "edChrImpInfo", "edChrImpPrev"] },
   { id: "enemies", label: "Enemies", anchors: ["edEnemyInfo", "edEnemyWarn", "edEnemyTbl", "edEnemyType", "edEnemyX", "edEnemyY", "edEnemyAddBtn", "edEnemyBudget"] },
   { id: "stats", label: "Stats", anchors: ["edStatInfo", "edStatTbl"] },
   { id: "sound", label: "Sound", anchors: ["edSoundNotes", "edAreaSongInfo", "edAreaSongTbl", "edSoundId", "edSoundOut", "edSongSel", "edSongOut", "edPtrId", "edPtrTarget", "edPtrOut", "edSiteInfo", "edSiteFilter", "edSiteTbl", "edTankInfo", "edTankTbl"] },
@@ -805,6 +807,109 @@ function setChrPx(b4, tile, px) {
   if (!S.chr[b4]) S.chr[b4] = {};
   S.chr[b4][tile] = px;
 }
+export function chrImportEdits(srcBankBytes) {
+  if (!(srcBankBytes instanceof Uint8Array) || srcBankBytes.length !== 4096) throw new RangeError("chrImportEdits: need-4KB");
+  const out = {};
+  for (let t = 0; t < TILES_PER_BANK4K; t++) out[t] = decodeTile(srcBankBytes, t * 16);
+  return out;
+}
+export function chrImportBankLabel(game, bank) {
+  bank |= 0;
+  if (game === "fq") return "FQ " + fqChrBankLabel(bank);
+  if (game === "jts") return "JTS " + jtsChrBankLabel(bank);
+  const users = BANK_USERS[bank];
+  return "BM bank " + bank + (users ? " (L" + users.join(",L") + ")" : " (unused)");
+}
+function chrImpGrayCss(v) { const g = [0, 85, 170, 255][v & 3]; return "rgb(" + g + "," + g + "," + g + ")"; }
+function fillChrImpBankSel() {
+  const gs = el("edChrImpGame"), bs = el("edChrImpBank");
+  if (!gs || !bs) return;
+  const g = gs.value || "bm";
+  if (bs.dataset.game !== g || bs.options.length !== 32) {
+    bs.innerHTML = "";
+    for (let b = 0; b < 32; b++) {
+      const o = document.createElement("option");
+      o.value = String(b);
+      try { o.textContent = chrImportBankLabel(g, b); } catch (e) { o.textContent = g + " bank " + b; }
+      bs.appendChild(o);
+    }
+    bs.dataset.game = g;
+  }
+}
+async function chrImpSourceChr(game) {
+  if (game === "bm") return S.resolved ? S.resolved.chr : null;
+  try {
+    if (!api || !api.loadStock) return null;
+    const p = await api.loadStock(game);
+    return (p && p.chr) ? p.chr : null;
+  } catch (e) { return null; }
+}
+async function renderChrImpPrev() {
+  const pv = el("edChrImpPrev"), info = el("edChrImpInfo");
+  const gs = el("edChrImpGame"), bs = el("edChrImpBank");
+  if (!pv) return;
+  fillChrImpBankSel();
+  const g = gs ? (gs.value || "bm") : "bm";
+  const b = bs ? (bs.value | 0) : 0;
+  let src = null;
+  try { src = await chrImpSourceChr(g); } catch (e) { src = null; }
+  if (!src) {
+    if (info) info.textContent = g === "bm" ? "no active pack" : ("no " + g.toUpperCase() + " ROM: pick it on the play page first");
+    const ctx = pv.getContext("2d");
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 128, 128);
+    return;
+  }
+  const bytes = chrBankBytes(src, b);
+  if (!bytes) {
+    if (info) info.textContent = "no bank bytes";
+    return;
+  }
+  pv.width = 128; pv.height = 128;
+  const ctx = pv.getContext("2d");
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 128, 128);
+  for (let ti = 0; ti < TILES_PER_BANK4K; ti++) {
+    const px = decodeTile(bytes, ti * 16);
+    const tx = (ti % 16) * 8, ty = Math.floor(ti / 16) * 8;
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+      ctx.fillStyle = chrImpGrayCss(px[y * 8 + x]);
+      ctx.fillRect(tx + x, ty + y, 1, 1);
+    }
+  }
+  if (info) {
+    let role = "";
+    try {
+      if (g === "fq") role = fqChrRole(b);
+      else if (g === "jts") role = jtsChrRole(b);
+      else role = (BANK_USERS[b] ? "bg L" + BANK_USERS[b].join(",L") : "unused");
+    } catch (e) {}
+    info.textContent = g.toUpperCase() + " bank " + b + " (" + role + ") preview";
+  }
+}
+async function doChrImport() {
+  const gs = el("edChrImpGame"), bs = el("edChrImpBank");
+  const g = gs ? (gs.value || "bm") : "bm";
+  const sb = bs ? (bs.value | 0) : 0;
+  const dest = S.chrBank | 0;
+  let src = null;
+  try { src = await chrImpSourceChr(g); } catch (e) { src = null; }
+  const info = el("edChrImpInfo");
+  if (!src) {
+    if (info) info.textContent = "import failed: no source (" + g + ")";
+    try { api.log("editor: chr import no source " + g); } catch (e) {}
+    return;
+  }
+  const bytes = chrBankBytes(src, sb);
+  if (!bytes) {
+    if (info) info.textContent = "import failed: no bank bytes";
+    return;
+  }
+  pushHistory("chr import " + g + " " + sb + "->" + dest);
+  S.chr[dest] = chrImportEdits(bytes);
+  try { api.log("editor: chr import " + g + " bank " + sb + " -> BM bank " + dest + " (256 tiles)"); } catch (e) {}
+  repaint();
+  renderChrImpPrev();
+  if (info) info.textContent = "imported " + g.toUpperCase() + " bank " + sb + " -> bank " + dest;
+}
 function repaint() {
   const L = cur();
   if (!L) return;
@@ -854,6 +959,7 @@ function repaint() {
   renderPalStrip(E);
   fillChrBankSel();
   renderChrTab(E);
+  try { renderChrImpPrev(); } catch (e) {}
 }
 function renderPalStrip(E) {
   const cv = el("edPal");
@@ -2231,6 +2337,12 @@ export async function openEditor(a, opts) {
   if (cbs) cbs.onchange = () => { S.chrBank = cbs.value | 0; S.chrTile = 0; repaint(); };
   const sbs = el("edChrSub");
   if (sbs) sbs.onchange = () => { S.chrSub = sbs.value | 0; repaint(); };
+  const igs = el("edChrImpGame");
+  if (igs) igs.onchange = () => { renderChrImpPrev(); };
+  const ibs = el("edChrImpBank");
+  if (ibs) ibs.onchange = () => { renderChrImpPrev(); };
+  const ibtn = el("edChrImpBtn");
+  if (ibtn) ibtn.onclick = () => { doChrImport(); };
   await selectLevel(S.level);
   buildEditorChrome();
   log("editor: open (level " + S.level + ", " + Object.keys(S.parsed).filter(k => k[0] === "b").length + " banks)");

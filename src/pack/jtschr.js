@@ -36,3 +36,21 @@ export function jtsChr0For(site) {
   if (Object.prototype.hasOwnProperty.call(JTS_CHR0_SITES, site)) return JTS_CHR0_SITES[site];
   return null;
 }
+
+export function jtsChrRole(b) {
+  b |= 0;
+  if (b < 0 || b > 31) return null;
+  const ys = [];
+  for (let y = 0; y < JTS_CHR1.length; y++) if (JTS_CHR1[y] === b) ys.push(y);
+  const sites = [];
+  for (const k of Object.keys(JTS_CHR0_SITES)) if (JTS_CHR0_SITES[k] === b) sites.push(k);
+  if (!ys.length && !sites.length) return "unused";
+  let s = "";
+  if (ys.length) s += "CHR1 Y=" + ys.join(",");
+  if (sites.length) s += (s ? "; " : "") + "CHR0 " + sites.join(",");
+  return s;
+}
+export function jtsChrBankLabel(b) {
+  const r = jtsChrRole(b);
+  return "bank " + (b | 0) + " (" + r + ")";
+}

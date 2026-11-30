@@ -1,6 +1,9 @@
-// FQ wave-group editor (table UI over src/pack/fqwaves.js).
+// FQ wave-group + CHR editor (table UI over src/pack/fqwaves.js + CHR banks).
 // DOM only inside open/close; pure helpers exported for headless tests.
 import { parseWaves, serializeWaves, setGroupType, setGroupAge, FQW_BANK, FQW_GROUP_BOUNDS } from "../pack/fqwaves.js";
+import { fqChrRole, fqChrBankLabel } from "../pack/fqchr.js";
+import { decodeTile, encodeTile, chrPatchDescs, TILES_PER_BANK4K } from "../pack/chr.js";
+import { chrBankBytes } from "../pack/tiles.js";
 import { makePatch, newCustomId, diffRuns } from "../pack/overlay.js";
 import { saveCustomPack } from "../pack/store.js";
 let api = null;
@@ -24,40 +27,160 @@ export function wavesPatches(stockBank, baseOff, editedRegion) {
   for (const run of diffRuns(ref, editedRegion)) out.push({ bank: FQW_BANK, off: baseOff + run.off, bytes: run.bytes });
   return out;
 }
+export function fqChrPatches(stockChr, baseChr, chrEdits) {
+  const out = [];
+  for (const d of chrPatchDescs(stockChr, baseChr, chrEdits)) out.push({ bank: d.bank, off: d.offset, bytes: d.bytes });
+  return out;
+}
+export function fqChrEditsFromBank(srcBankBytes) {
+  const out = {};
+  for (let t = 0; t < TILES_PER_BANK4K; t++) out[t] = decodeTile(srcBankBytes, t * 16);
+  return out;
+}
 function hex2(v) { v = v & 255; return (v < 16 ? "0" : "") + v.toString(16); }
+function grayCss(v) { const g = [0, 85, 170, 255][v & 3]; return "rgb(" + g + "," + g + "," + g + ")"; }
+function fqChrBankView(b4) {
+  let bytes = chrBankBytes(S.baseChr, b4);
+  const ov = S.chr[b4];
+  if (ov) {
+    bytes = bytes.slice();
+    for (const t of Object.keys(ov)) bytes.set(encodeTile(ov[t]), (t | 0) * 16);
+  }
+  return bytes;
+}
+function fqChrTilePx(b4, tile) {
+  const ov = S.chr[b4];
+  if (ov && ov[tile]) return ov[tile];
+  return decodeTile(chrBankBytes(S.baseChr, b4), tile * 16);
+}
+function setFqChrPx(b4, tile, px) {
+  if (!S.chr[b4]) S.chr[b4] = {};
+  S.chr[b4][tile] = px;
+}
 function render() {
   const tbl = el("fqWaveTbl");
-  if (!tbl) return;
-  while (tbl.firstChild) tbl.removeChild(tbl.firstChild);
-  const head = document.createElement("tr");
-  for (const h of ["group", "rec", "prefix", "type", "age"]) { const th = document.createElement("th"); th.textContent = h; head.appendChild(th); }
-  tbl.appendChild(head);
-  const rows = waveRowDescs(S.groups);
-  for (const r of rows) {
-    const tr = document.createElement("tr");
-    const c0 = document.createElement("td"); c0.textContent = "g" + r.gi; tr.appendChild(c0);
-    const c1 = document.createElement("td"); c1.textContent = "r" + r.ri; tr.appendChild(c1);
-    const c2 = document.createElement("td");
-    const ps = document.createElement("select");
-    for (const pv of [0, 248]) { const o = document.createElement("option"); o.value = String(pv); o.textContent = "0x" + hex2(pv); ps.appendChild(o); }
-    ps.value = String(r.prefix);
-    ps.onchange = () => { S.groups[r.gi].records[r.ri].prefix = ps.value | 0; };
-    c2.appendChild(ps); tr.appendChild(c2);
-    for (const k of ["type", "age"]) {
-      const td = document.createElement("td");
-      const inp = document.createElement("input");
-      inp.type = "text"; inp.size = 4; inp.value = hex2(r[k]); inp.style.width = "56px";
-      inp.onchange = () => {
-        const v = parseInt(inp.value, 16);
-        if (!(v >= 0 && v <= 255)) { inp.value = hex2(r[k]); say("range 00-ff"); return; }
-        if (k === "type") setGroupType(S.groups, r.gi, r.ri, v); else setGroupAge(S.groups, r.gi, r.ri, v);
-      };
-      td.appendChild(inp); tr.appendChild(td);
+  if (tbl) {
+    while (tbl.firstChild) tbl.removeChild(tbl.firstChild);
+    const head = document.createElement("tr");
+    for (const h of ["group", "rec", "prefix", "type", "age"]) { const th = document.createElement("th"); th.textContent = h; head.appendChild(th); }
+    tbl.appendChild(head);
+    const rows = waveRowDescs(S.groups);
+    for (const r of rows) {
+      const tr = document.createElement("tr");
+      const c0 = document.createElement("td"); c0.textContent = "g" + r.gi; tr.appendChild(c0);
+      const c1 = document.createElement("td"); c1.textContent = "r" + r.ri; tr.appendChild(c1);
+      const c2 = document.createElement("td");
+      const ps = document.createElement("select");
+      for (const pv of [0, 248]) { const o = document.createElement("option"); o.value = String(pv); o.textContent = "0x" + hex2(pv); ps.appendChild(o); }
+      ps.value = String(r.prefix);
+      ps.onchange = () => { S.groups[r.gi].records[r.ri].prefix = ps.value | 0; };
+      c2.appendChild(ps); tr.appendChild(c2);
+      for (const k of ["type", "age"]) {
+        const td = document.createElement("td");
+        const inp = document.createElement("input");
+        inp.type = "text"; inp.size = 4; inp.value = hex2(r[k]); inp.style.width = "56px";
+        inp.onchange = () => {
+          const v = parseInt(inp.value, 16);
+          if (!(v >= 0 && v <= 255)) { inp.value = hex2(r[k]); say("range 00-ff"); return; }
+          if (k === "type") setGroupType(S.groups, r.gi, r.ri, v); else setGroupAge(S.groups, r.gi, r.ri, v);
+        };
+        td.appendChild(inp); tr.appendChild(td);
+      }
+      tbl.appendChild(tr);
     }
-    tbl.appendChild(tr);
+    const info = el("fqWaveInfo");
+    if (info) info.textContent = rows.length + " records (prefix/type/age per wave lane; save writes bank-6 patches)";
   }
-  const info = el("fqWaveInfo");
-  if (info) info.textContent = rows.length + " records (prefix/type/age per wave lane; save writes bank-6 patches)";
+  renderFqChr();
+}
+function renderFqChr() {
+  if (!S) return;
+  const sel = el("fqChrBank");
+  if (sel) {
+    if (sel.options.length !== 32) {
+      sel.innerHTML = "";
+      for (let b = 0; b < 32; b++) {
+        const o = document.createElement("option");
+        o.value = String(b);
+        o.textContent = fqChrBankLabel(b);
+        sel.appendChild(o);
+      }
+    }
+    sel.value = String(S.chrBank);
+  }
+  const info = el("fqChrInfo");
+  if (info) {
+    const n = S.chr[S.chrBank] ? Object.keys(S.chr[S.chrBank]).length : 0;
+    info.textContent = fqChrRole(S.chrBank) + " | editing tile " + S.chrTile + (n ? " (" + n + " tile(s) edited)" : "");
+  }
+  const grid = el("fqChrGrid");
+  if (grid) {
+    grid.width = 128; grid.height = 128;
+    grid.style.width = "512px"; grid.style.height = "512px";
+    const ctx = grid.getContext("2d");
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 128, 128);
+    for (let t = 0; t < TILES_PER_BANK4K; t++) {
+      const px = fqChrTilePx(S.chrBank, t);
+      const tx = (t % 16) * 8, ty = Math.floor(t / 16) * 8;
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+        ctx.fillStyle = grayCss(px[y * 8 + x]);
+        ctx.fillRect(tx + x, ty + y, 1, 1);
+      }
+    }
+    ctx.strokeStyle = "#ff0"; ctx.lineWidth = 2;
+    ctx.strokeRect((S.chrTile % 16) * 8 + 1, Math.floor(S.chrTile / 16) * 8 + 1, 6, 6);
+  }
+  const big = el("fqChrTile");
+  if (big) {
+    const ctx = big.getContext("2d");
+    const px = fqChrTilePx(S.chrBank, S.chrTile);
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+      ctx.fillStyle = grayCss(px[y * 8 + x]);
+      ctx.fillRect(x * 16, y * 16, 16, 16);
+    }
+    ctx.strokeStyle = "#444"; ctx.lineWidth = 1;
+    for (let i = 0; i <= 8; i++) {
+      ctx.beginPath(); ctx.moveTo(i * 16 + 0.5, 0); ctx.lineTo(i * 16 + 0.5, 128); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, i * 16 + 0.5); ctx.lineTo(128, i * 16 + 0.5); ctx.stroke();
+    }
+  }
+  const inks = el("fqChrInk");
+  if (inks) {
+    inks.innerHTML = "";
+    for (let v = 0; v < 4; v++) {
+      const b = document.createElement("button");
+      b.textContent = String(v);
+      b.title = "ink " + v;
+      b.style.cssText = "width:36px;height:28px;margin:1px;background:" + grayCss(v) + ";color:#fff;border:" + (S.chrInk === v ? "3px solid #ff0" : "1px solid #666");
+      b.addEventListener("click", () => { S.chrInk = v; renderFqChr(); });
+      inks.appendChild(b);
+    }
+  }
+}
+function fqChrGridPick(ev) {
+  const grid = el("fqChrGrid");
+  if (!grid || !S) return;
+  const r = grid.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const tx = Math.floor((ev.clientX - r.left) / r.width * 16);
+  const ty = Math.floor((ev.clientY - r.top) / r.height * 16);
+  if (tx < 0 || ty < 0 || tx > 15 || ty > 15) return;
+  S.chrTile = ty * 16 + tx;
+  say("chr bank " + S.chrBank + " tile " + S.chrTile);
+  renderFqChr();
+}
+function fqChrTilePaint(ev) {
+  const big = el("fqChrTile");
+  if (!big || !S) return;
+  const r = big.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const px = Math.floor((ev.clientX - r.left) / r.width * 8);
+  const py = Math.floor((ev.clientY - r.top) / r.height * 8);
+  if (px < 0 || py < 0 || px > 7 || py > 7) return;
+  const cur = fqChrTilePx(S.chrBank, S.chrTile).slice();
+  cur[py * 8 + px] = S.chrInk;
+  setFqChrPx(S.chrBank, S.chrTile, cur);
+  renderFqChr();
 }
 async function saveAsPack() {
   const nameEl = el("fqPackName");
@@ -65,9 +188,10 @@ async function saveAsPack() {
   try {
     if (!S.stock) throw new Error("no stock pack (pick a ROM first)");
     const ser = serializeWaves({ groups: S.groups });
-const runs = wavesPatches(S.stock.prg[FQW_BANK], FQW_GROUP_BOUNDS[0].start, ser);
-    if (!runs.length) { say("no changes to save"); return; }
+    const runs = wavesPatches(S.stock.prg[FQW_BANK], FQW_GROUP_BOUNDS[0].start, ser);
     const patches = runs.map((r) => makePatch("prg", r.bank, r.off, r.bytes));
+    for (const d of chrPatchDescs(S.stock.chr, S.baseChr, S.chr)) patches.push(makePatch("chr", d.bank, d.offset, d.bytes));
+    if (!patches.length) { say("no changes to save"); return; }
     const id = newCustomId();
     const doc = { customVersion: 1, id, name, baseCrc: S.stock.meta.crc32, patches, editorVersion: "fqc2", builtAt: new Date().toISOString() };
     await saveCustomPack(doc);
@@ -84,13 +208,32 @@ export async function openFQEditor(a, opts) {
   const b6 = stock.prg[FQW_BANK];
   const parsed = parseWaves(b6);
   if (!parsed.ok) { say("parse failed: " + parsed.errors.join(" ")); return false; }
+  let baseChr = stock.chr;
+  try {
+    if (api.ensurePack) {
+      const act = await api.ensurePack();
+      if (act && act.meta && act.meta.crc32 === stock.meta.crc32 && act.chr) baseChr = act.chr;
+    }
+  } catch (e) {}
   try { const cc = document.getElementById("fqEditorCtn"); if (cc) cc.hidden = false; } catch (e) {}
-  S = { stock, groups: parsed.groups };
+  S = { stock, baseChr, groups: parsed.groups, chr: {}, chrBank: 0, chrTile: 0, chrInk: 3 };
   render();
   const sv = el("fqSaveBtn");
   if (sv) sv.onclick = saveAsPack;
   const rs = el("fqResetBtn");
-  if (rs) rs.onclick = () => { const q = parseWaves(stock.prg[FQW_BANK]); if (q.ok) { S.groups = q.groups; render(); say("reset to stock"); } };
+  if (rs) rs.onclick = () => {
+    const q = parseWaves(stock.prg[FQW_BANK]);
+    if (q.ok) { S.groups = q.groups; S.chr = {}; render(); say("reset to stock"); }
+  };
+  const cbs = el("fqChrBank");
+  if (cbs) cbs.onchange = () => { S.chrBank = cbs.value | 0; S.chrTile = 0; renderFqChr(); };
+  const grid = el("fqChrGrid");
+  if (grid) { grid.onpointerdown = fqChrGridPick; grid.style.touchAction = "none"; }
+  const big = el("fqChrTile");
+  if (big) {
+    big.onpointerdown = (ev) => { if (ev.cancelable) ev.preventDefault(); fqChrTilePaint(ev); };
+    big.style.touchAction = "none";
+  }
   say("loaded " + parsed.groups.length + " wave groups");
   return true;
 }

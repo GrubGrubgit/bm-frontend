@@ -68,6 +68,47 @@
 //   D423+80 bytes 40 00 09 2c... pinned (overwrite path mystery stands);
 //   row tables eliminated (R1 no-effect).
 //
+// SAFE-VALUE RULES (device probes, all trap-free + determinism-gated unless noted):
+// - type (group record byte1): ANY u8 safe (15 values probed 00/02/78/79/7A/7D/7F/
+//   80/88/89/8D/8F/90/F4/FF). Lane is RECORD position, not value parity: g0r0
+//   (odd-lane driver) fills ALL odd-lane T1 b0 with the patched value (even 0x80
+//   lands in odd lanes); evens untouched. Slot b0 = type, rendered as OAM tile.
+// - age (byte3): ANY u8 safe (00/01/07/08/F7/FE/FF probed). Spawn-X shift via
+//   age+8 claim init (07+8=0F claim, FF+8=07 claim); per-lane flight holds apply.
+// - prefix (byte0): parse+editor accept {00,F8} only. Boot-tolerated others with
+//   squelch semantics (all trap-free): 00 normal (10/10 OAM); nonzero sampled
+//   (01/08/80/F0/F8) squelches odd-lane emission on both parities (5 even-lane
+//   sprites), T1 unchanged, even-lane T2 tags stamped (0x70 under F8, 0x80
+//   under 08); FF kills ALL emission (0/0 OAM). So bit3 set squelches; FF is a
+//   total kill. Non-{00,F8} values are NOT editor-supported (parse refuses).
+// - wave-list entries: value-driven selection, SAFE SET PINNED. Selector model
+//   (LCEAF live path): ($16)=$D613 pointer table, Y=2*v (8-bit), next bytecode
+//   ($18)=LE16[$D613+2v] (bank7 file 0x1613+2v). 24 routines (stride 0x25):
+//   v=00-17 -> D643..D97A. Routines 0-11 ALL safe (every value probed).
+//   Routines 12-23: EVEN (12/14/16/18/20/22) HANG the game hard (no NMI edges,
+//   no trap -- the worst failure mode); ODD (13/15/17/19/21/23) safe.
+//   v>=0x18: wild pointers into bytecode/data. Probed: 1A->$2C08 HANG;
+//   20/40/57($0000!)/80(=D643, Y-wraps to 0)/FF safe. Untested wild values are
+//   REFUSED (fail-closed) except the 5 proven. Entry 8 never read live, so any
+//   value there is vacuously safe, but the same rule applies (uniformity).
+//   Hang is index-independent (0x10 hangs on entry 1 and entry 5).
+// WAVE SELECTION (static lift decode + live census f700):
+// - Advance: LCCE7 divider ($04FE counts to 6, $04F7++ 1..7, wraps 8->0;
+//   $04F7==0 skips); $04F5 = list[$04F7] + 3*$04F6 (LCEAF recompute, $1B=$04F6*3).
+// - Gate: ROM[$CEEB+($04F0-$D0)] != 0 -> JSR CA0F (index 0x30 live here).
+// - Spawner CA0F/CA2A: ($10)-table byte5 -> Y=2*byte -> ($18)=[($16)+Y] ->
+//   per-record 4B bytecode [b0=byte+$12, b1=byte, b2=byte^$1B, b3=byte+$14]
+//   into $0200+X slots; $FF byte ends the group (matches group $FF ends).
+// - ($16) tables: $D613 (LCEAF live path, 24 routines above); $D43F (LCCCA path,
+//   12 entries D457..D5F2, [$015B]==0 selects); $D99F (CE34/LCE4E path).
+//   ($10)=$04F0 (pointer at the $04F0 RAM table) in every setup.
+// - Later waves: $04F0>=0x80 path (LCD0B) re-derives $04F5=D423[($04F0-$80)]+
+//   $0C+$1B and auto-increments $04F0 per tick; $04F6 inits {0,1,2,3} select
+//   the wave set ($1B=3*$04F6). Live here: $04F6=$04F0=0 (early waves).
+// - OPEN: even-routine-12+ hang cause (state they need); ($16)=$9DB3 group-
+//   table + ($10)=$0340 seen in one live census (post-spawn scratch vs D1C3
+//   derivation -- unresolved); $D300 12-list reader; claim-writer (indirect);
+//   which ($16)-path serves bank6 groups 1-3 (never selected live here).
 // Editable units (editor fqc2): wave groups [prefix,type,age] + wave-list
 // entries (bank7 table below). Tag bytes are NOT editable (spawner-driven).
 export const FQW_BANK = 6;
@@ -85,6 +126,27 @@ export const FQW_GROUP_BOUNDS = [
 export const FQW_LIST_BANK = 7;
 export const FQW_LIST_OFF = 0x141B;
 export const FQW_LIST_COUNT = 9;
+// Wave-select routine table (bank7 file offsets, CPU $D613+Y): 24 routines.
+export const FQW_ROUTINE_TABLE_OFF = 0x1613;
+export const FQW_ROUTINE_COUNT = 24;
+// Proven-hang list values (hard freeze, no trap). Value-driven, index-free.
+export const FQW_UNSAFE_LIST = [0x0C, 0x0E, 0x10, 0x12, 0x14, 0x16];
+// Probed-safe wild values (v>=0x18, outside the 24-routine table).
+export const FQW_PROVEN_WILD = [0x20, 0x40, 0x57, 0x80, 0xFF];
+// Routine pointer for a list value from bank7 bytes (Y=2v 8-bit wrap).
+export function fqwRoutinePtr(bank7, v) {
+  if (!(bank7 instanceof Uint8Array) || bank7.length !== 16384) return null;
+  if (!Number.isInteger(v) || v < 0 || v > 255) return null;
+  const o = FQW_ROUTINE_TABLE_OFF + ((2 * v) & 0xFF);
+  return (bank7[o + 1] << 8) | bank7[o];
+}
+// Safe-value rule for wave-list entries: proven-safe only (fail-closed).
+export function isSafeListValue(v) {
+  if (!Number.isInteger(v) || v < 0 || v > 255) return false;
+  if (FQW_UNSAFE_LIST.includes(v)) return false;
+  if (v < FQW_ROUTINE_COUNT) return (v & 1) === 1 || v < 12;
+  return FQW_PROVEN_WILD.includes(v);
+}
 function u8(n) { return Number.isInteger(n) && n >= 0 && n <= 255; }
 export function parseWaves(bank) {
   const errors = [];
@@ -155,6 +217,7 @@ export function serializeWaveList(entries) {
 export function setListEntry(entries, i, val) {
   if (!u8(val)) return false;
   if (i < 0 || i >= FQW_LIST_COUNT) return false;
+  if (!isSafeListValue(val)) return false;
   entries[i] = val;
   return true;
 }

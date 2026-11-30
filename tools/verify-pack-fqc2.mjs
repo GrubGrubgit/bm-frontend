@@ -11,8 +11,8 @@
 // (5) custom-pack save path (overlay bank6 patch -> boot -> T1 follows).
 import { readFileSync } from 'fs';
 import { parseWaves, serializeWaves, wavesRegionBytes, setGroupType, setGroupAge,
-  parseWaveList, serializeWaveList, setListEntry,
-  FQW_BANK, FQW_TABLE_OFF, FQW_GROUP_BOUNDS,
+  parseWaveList, serializeWaveList, setListEntry, isSafeListValue, fqwRoutinePtr,
+  FQW_BANK, FQW_TABLE_OFF, FQW_GROUP_BOUNDS, FQW_ROUTINE_TABLE_OFF, FQW_ROUTINE_COUNT,
   FQW_LIST_BANK, FQW_LIST_OFF, FQW_LIST_COUNT } from '../src/pack/fqwaves.js';
 import { validateCustomPack, applyOverlay, makePatch } from '../src/pack/overlay.js';
 const FE = process.cwd();
@@ -177,6 +177,72 @@ ck('F8 T1 even-frame stock-identical', F.S.t1[700].every((v, i) => v === FF.S.t1
 ck('F8 T1 odd-frame: even-lane 70 rec8-exempt', [0, 2, 4, 6].every(k => FF.S.t1[701][k * 4 + 3] === 0x70) && FF.S.t1[701][8 * 4 + 3] === 0xF4);
 ck('F8 T1 odd-frame: odd-lane stock-identical', [1, 3, 5, 7].every(k => FF.S.t1[701][k * 4 + 3] === F.S.t1[701][k * 4 + 3]));
 ck('F8 determinism', FF.S.oam[700].every((v, i) => v === FF2.S.oam[700][i]) && FF.S.t2[700].every((v, i) => v === FF2.S.t2[700][i]));
+// ---- safe-value rules (type/age/prefix/list sweeps + routine selection) ----
+async function runSel(patch) {
+  let t1 = null;
+  const inst = (await WebAssembly.instantiate(bytes, { env: { host_frame: (f) => {
+    if (f === 700) { t1 = []; for (let a = 569; a < 569 + 44; a++) t1.push(inst.exports.fq_ram_rd(a)); }
+    if (f + 1 >= 800) throw new Error('STOP');
+  } } })).instance;
+  const p = prg0.slice();
+  p[patch[0] * 16384 + patch[1]] = patch[2];
+  const mem2 = () => new Uint8Array(inst.exports.memory.buffer);
+  mem2().set(tape(), inst.exports.fq_tape_ptr());
+  mem2().set(p, inst.exports.fq_stage_ptr()); inst.exports.fq_load_prg();
+  mem2().set(chr, inst.exports.fq_stage_ptr()); inst.exports.fq_load_chr();
+  try { inst.exports.fq_boot(); } catch (e) { if (e.message !== 'STOP') throw e; }
+  return { t1, trap: inst.exports.fq_trap_flag() };
+}
+async function runOam(patch) {
+  let oam = null, t2 = null;
+  const inst = (await WebAssembly.instantiate(bytes, { env: { host_frame: (f) => {
+    if (f === 700 || f === 701) {
+      const base = inst.exports.fq_oam_ptr();
+      const mb = new Uint8Array(inst.exports.memory.buffer);
+      oam = oam || {}; oam[f] = Array.from(mb.slice(base, base + 256));
+    }
+    if (f === 700) { t2 = []; for (let a = 669; a < 669 + 44; a++) t2.push(inst.exports.fq_ram_rd(a)); }
+    if (f + 1 >= 702) throw new Error('STOP');
+  } } })).instance;
+  const p = prg0.slice();
+  p[patch[0] * 16384 + patch[1]] = patch[2];
+  const mem2 = () => new Uint8Array(inst.exports.memory.buffer);
+  mem2().set(tape(), inst.exports.fq_tape_ptr());
+  mem2().set(p, inst.exports.fq_stage_ptr()); inst.exports.fq_load_prg();
+  mem2().set(chr, inst.exports.fq_stage_ptr()); inst.exports.fq_load_chr();
+  try { inst.exports.fq_boot(); } catch (e) { if (e.message !== 'STOP') throw e; }
+  return { oam, t2, trap: inst.exports.fq_trap_flag() };
+}
+const sprCount = (o) => o.filter((_, i) => i % 4 === 0 && o[i] === 0x78).length;
+// type: any u8 safe, lane = record position
+const sT00 = await runSel([6, 0x1DBC, 0x00]);
+ck('safe type 00 trap-free + odd lanes', sT00.trap === 0 && [1,3,5,7].every(i => sT00.t1[i*4] === 0x00) && [0,2,4,6,8].every(i => sT00.t1[i*4] === 0x89));
+const sT00b = await runSel([6, 0x1DBC, 0x00]);
+ck('safe type determinism', sT00.t1.every((v, i) => v === sT00b.t1[i]));
+const sT80 = await runSel([6, 0x1DBC, 0x80]);
+const sTFF = await runSel([6, 0x1DBC, 0xFF]);
+ck('safe type 80/FF trap-free', sT80.trap === 0 && sTFF.trap === 0 && [1,3,5,7].every(i => sT80.t1[i*4] === 0x80) && [1,3,5,7].every(i => sTFF.t1[i*4] === 0xFF));
+// age: any u8 safe
+const sA00 = await runSel([6, 0x1DC2, 0x00]);
+const sAF7 = await runSel([6, 0x1DC2, 0xF7]);
+ck('safe age 00/F7 trap-free', sA00.trap === 0 && sAF7.trap === 0);
+const sA00b = await runSel([6, 0x1DC2, 0x00]);
+ck('safe age determinism', sA00.t1.every((v, i) => v === sA00b.t1[i]));
+// prefix: FF total-kill, 08 squelch + 0x80 stamp
+const sFF = await runOam([6, 0x1DBB, 0xFF]);
+ck('prefix FF total kill + trap-free', sFF.trap === 0 && sprCount(sFF.oam[700]) === 0 && sprCount(sFF.oam[701]) === 0);
+const sP08 = await runOam([6, 0x1DBB, 0x08]);
+ck('prefix 08 squelch + 80 stamp', sP08.trap === 0 && sprCount(sP08.oam[700]) === 5 && sprCount(sP08.oam[701]) === 5 && [2,4,6,8,10].every(k => sP08.t2[k*4+3] === 0x80));
+// list: rule statics
+ck('list rule refuses hangs + untested', ![0x0C,0x0E,0x10,0x12,0x14,0x16,0x18,0x30].some(v => isSafeListValue(v)) && !setListEntry([0], 0, 0x10));
+ck('list rule allows proven', [0x00,0x01,0x02,0x0B,0x0D,0x0F,0x11,0x13,0x15,0x17,0x20,0x40,0x57,0x80,0xFF].every(v => isSafeListValue(v)));
+ck('routine table pins', FQW_ROUTINE_TABLE_OFF === 0x1613 && FQW_ROUTINE_COUNT === 24 && fqwRoutinePtr(b7, 0x00) === 0xD643 && fqwRoutinePtr(b7, 0x01) === 0xD668 && fqwRoutinePtr(b7, 0x17) === 0xD97A);
+// list: routine selection dynamics (different value -> different T1 -> different routine ran)
+const sS00 = await runSel([7, 0x141C, 0x00]);
+const sS0D = await runSel([7, 0x141C, 0x0D]);
+const sS0Db = await runSel([7, 0x141C, 0x0D]);
+ck('select trap-free + 0D differs from stock', sS00.trap === 0 && sS0D.trap === 0 && sS0D.t1.some((v, i) => v !== stock.t1[i]));
+ck('select determinism', sS0D.t1.every((v, i) => v === sS0Db.t1[i]));
 // ---- pack save path (true spawn path: buildPack -> overlay -> stage) ----
 const { buildPack } = await import('../src/pack/builder.js');
 const romFile = new Uint8Array(readFileSync(FE + '/build/fq-rom.nes'));

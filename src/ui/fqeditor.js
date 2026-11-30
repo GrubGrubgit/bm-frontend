@@ -1,6 +1,6 @@
 // FQ wave-group + CHR editor (table UI over src/pack/fqwaves.js + CHR banks).
 // DOM only inside open/close; pure helpers exported for headless tests.
-import { parseWaves, serializeWaves, setGroupType, setGroupAge, parseWaveList, serializeWaveList, setListEntry, FQW_BANK, FQW_GROUP_BOUNDS, FQW_LIST_BANK, FQW_LIST_OFF, FQW_LIST_COUNT } from "../pack/fqwaves.js";
+import { parseWaves, serializeWaves, setGroupType, setGroupAge, parseWaveList, serializeWaveList, setListEntry, isSafeListValue, fqwRoutinePtr, FQW_BANK, FQW_GROUP_BOUNDS, FQW_LIST_BANK, FQW_LIST_OFF, FQW_LIST_COUNT } from "../pack/fqwaves.js";
 import { fqChrRole, fqChrBankLabel } from "../pack/fqchr.js";
 import { decodeTile, encodeTile, chrPatchDescs, TILES_PER_BANK4K } from "../pack/chr.js";
 import { chrBankBytes } from "../pack/tiles.js";
@@ -99,7 +99,7 @@ function render() {
       tbl.appendChild(tr);
     }
     const info = el("fqWaveInfo");
-    if (info) info.textContent = rows.length + " records (prefix/type/age per wave lane; save writes bank-6 patches)";
+    if (info) info.textContent = rows.length + " records (lane = record position, type free 00-ff; age shifts spawn X; prefix 00 normal / F8 squelches odd lanes; save writes bank-6 patches)";
   }
   const lt = el("fqListTbl");
   if (lt) {
@@ -114,16 +114,25 @@ function render() {
       const td = document.createElement("td");
       const inp = document.createElement("input");
       inp.type = "text"; inp.size = 4; inp.value = hex2(r.v); inp.style.width = "56px";
+      const tag = document.createElement("span");
+      const paint = () => {
+        const ptr = fqwRoutinePtr(S.stock.prg[FQW_LIST_BANK], r.v);
+        const safe = isSafeListValue(r.v);
+        tag.textContent = " ->" + (ptr === null ? "????" : ptr.toString(16)) + (safe ? "" : " HANG");
+        tag.style.color = safe ? "" : "#f44";
+      };
+      paint();
       inp.onchange = () => {
         const v = parseInt(inp.value, 16);
         if (!(v >= 0 && v <= 255)) { inp.value = hex2(r.v); say("range 00-ff"); return; }
-        setListEntry(S.list, r.i, v);
+        if (!setListEntry(S.list, r.i, v)) { inp.value = hex2(r.v); say("unsafe wave value (hangs) - refused"); return; }
+        paint();
       };
-      td.appendChild(inp); tr.appendChild(td);
+      td.appendChild(inp); td.appendChild(tag); tr.appendChild(td);
       lt.appendChild(tr);
     }
     const li = el("fqListInfo");
-    if (li) li.textContent = S.list.length + " wave-list entries (bank-7 D41B; 0-7 live, 8 never read)";
+    if (li) li.textContent = S.list.length + " wave-list entries (bank-7 D41B; 0-7 live, 8 never read; value selects bytecode routine $D613+2v; even routines 12+ and untested wild values refused)";
   }
   renderFqChr();
 }

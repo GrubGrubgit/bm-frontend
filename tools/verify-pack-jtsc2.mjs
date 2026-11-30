@@ -140,8 +140,11 @@ const rN3 = await run(n3);
 ck('N=3 b7-only trap-free 1138/41', rN3.trap === 0 && ndiff(stock.snap, rN3.snap) === 1138 && ndiff(stock.stage52, rN3.stage52) === 41);
 const p46 = transplant(prg0, 1, null);
 p46[2 * 16384 + 0x10FE] = prg0[2 * 16384 + 0x10FE + 2]; p46[2 * 16384 + 0x10FF] = prg0[2 * 16384 + 0x10FF + 2];
-const rP46 = await runTrap(p46);
-ck('p46-only deterministic L80D1 trap', rP46.trap !== 0 && rP46.name.indexOf('80D1') >= 0);
+const stock1000 = await run(prg0, 1000);
+const rP46 = await run(p46, 1000), rP46b = await run(p46, 1000);
+ck('p46-only trap-free to 1000 (VEC-80D1)', rP46.trap === 0);
+ck('p46-only determinism', ndiff(rP46.snap, rP46b.snap) === 0);
+ck('p46 executes (differs from stock at 1000)', ndiff(stock1000.snap, rP46.snap) > 0);
 // ---- target-data liveness ----
 let pT = prg0.slice();
 for (let i = 0; i < 8; i++) pT[3 * 16384 + 0x16 + i] = 0x5A;

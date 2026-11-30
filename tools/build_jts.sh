@@ -1,17 +1,15 @@
 #!/bin/sh
-# build_jts.sh: JTS Phase-A wasm build (frozen TU + APU ring + setjmp-free rewrite + traps).
-# CI fallback: sibling jts-recomp checkout preferred; tracked vendor copy
-# tools/vendor_tu/combined_jts.c otherwise (same sha gate either way).
+# build_jts.sh: JTS Phase-A wasm build (TU + APU ring + setjmp-free rewrite + traps).
+# Sibling jts-recomp checkout preferred; tracked vendor copy
+# tools/vendor_tu/combined_jts.c otherwise. Nothing frozen: builds current sources.
 set -e
 cd "$(dirname "$0")/.."
-FROZEN_SHA=1b2e0230c2184b55a9404461e0577390111fd9ef78c2c6f0e8bad9cbcbc8ebae
 if [ -f ../jts-recomp/build/engine/combined.c ]; then
   SRC=../jts-recomp/build/engine/combined.c
 else
   SRC=tools/vendor_tu/combined_jts.c
 fi
-ACTUAL=$(sha256sum "$SRC" | cut -d" " -f1)
-if [ "$ACTUAL" != "$FROZEN_SHA" ]; then echo "frozen TU drift ($SRC): $ACTUAL"; exit 1; fi
+echo "jts TU source: $SRC"
 if [ -f ../jts-recomp/tools/lift/runtime.h ]; then
   RT=../jts-recomp/tools/lift/runtime.h
 else

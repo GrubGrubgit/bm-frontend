@@ -1,25 +1,63 @@
 // JTS C2: stage screen setup records (PRG banks 7, 2, 3). Pure model.
 //
 // RE ground truth (device probes, all trap-free + determinism x2):
-// - Screen setup = b7 LD20E (CPU D20E), X-indexed, X = 2 * ZP 0x170
-//   (+10 when ZP 0x153 nonzero). Five bank7 tables feed ZP regs:
-//   D2BD+X -> 0x40/0x41, D291+X -> 0x3A/0x3B, D2A7+X -> 0x3E/0x3F,
-//   D27B+X -> 0xD9/0xDA, D2D3+X -> 0x42/0x43. Entry 0 observed live
-//   (f393: base 0x8570, d9da 0x8010, a3a3b 0x8000, a3e3f 0x8390,
-//   c42 0x87C8) matching ROM bytes exactly.
-// - 0x40/0x41 = level-stream base: D38F decoder builds ZP 0x02/0x03
-//   from decoded bits + 0x40/0x41; D3AD bulk loop copies stream bytes
-//   to the 0x0101 staging window (bank0 stream, swbank 0 measured).
+// - Screen setup = b7 LD20E (CPU D20E), X = 2 * ZP $170 (+10 if ZP $153).
+//   Five bank7 tables -> ZP: D2BD+X -> $40/$41, D291+X -> $3A/$3B,
+//   D2A7+X -> $3E/$3F, D27B+X -> $D9/$DA, D2D3+X -> $42/$43. Entry 0
+//   live at f393 (base $8570) matches ROM exactly.
+// - $40/$41 = level-stream base: D38F decoder builds ZP $02/$03 from
+//   decoded bits + $40/$41; D3AD bulk loop copies stream bytes to the
+//   $0101 staging window (bank0 stream, swbank 0 measured).
 // - Switched-window tables (LC6ED bank switches around the reads):
-//   bank2 [0x8000+X] -> 0x54/0x55, bank3 [0x8000+X] -> 0x44/0x45,
-//   bank2 [0x90FE+X] -> 0x46/0x47. Entry 0: 0x800A / 0x8016 / 0x9108.
-// - Proven dynamics (stock tape Start at 240/900, Right at 940, f1560):
-//   base lo 0x70->0x78: staging 21/52B diff, full-snap 864B from off 64;
-//   p4647 lo 0x08->0x0C: full-snap 1562B; c42 lo 0xC8->0xD0: 128B;
-//   b2[0]/b3[0] lo +2: 1B (self byte only, inert this segment).
-// - OPEN (not in v1): entries 1-10 dynamics (stage 1 runs entry 0);
-//   0x54/0x55 + 0x44/0x45 semantics (loaded live, inert here);
-//   X and +10 and 0x170/0x153 advance logic; bank2 offset 10+ region.
+//   bank2 [$8000+X] -> $54/$55, bank3 [$8000+X] -> $44/$45,
+//   bank2 [$90FE+X] -> $46/$47. Entry 0: $800A / $8016 / $9108.
+// - Proven dynamics (stock tape Start at 240/900, Right held from 940,
+//   post-STOP read at f1561; JTS snaps live ram, no presnap2 subtlety):
+//   base lo $70->$78: staging 21/52B diff, full-snap 864B from off 64;
+//   p4647 lo $08->$0C: full-snap 1513B + staging 45B;
+//   c42 lo $C8->$D0: full-snap 128B + staging 8B;
+//   b2[0]/b3[0] lo +2: 1B self-only (inert this segment).
+// - FORCED ENTRY VIA CODE PATCH IS IMPOSSIBLE on recomp builds
+//   (immediates baked; N=1 LDY/LDA#imm entry patches were silent
+//   no-ops, snapdiff=0). Entry data patches only.
+// - Transplants, entry-1 words into entry-0 slots (trap-free + x2):
+//   b7-only, p54-only ($8012), p44-only ($85F6) all trap-free; p46-only
+//   ($921C) -> DETERMINISTIC TRAP b7_L80D1 via C4D5/LC4A2/C4DE/LC4F8/
+//   vec_0000 (unmapped $0000-vector dispatch). So entry-1 p46 is
+//   live-consumed by bank2 ($46)-code and needs a VEC-style lift
+//   followup (mine+lift like 84A7/808B/8865); not in this batch.
+// - N=1 combo (b7+p54+p44, p46 stock): trap-free, determinism x2, ZP
+//   exactly entry-1 ROM words (base $8FDB, c42 $914F, p44 $85F6,
+//   p54 $8012, d9da $8897, a3a3b $885E, a3e3f $8D17; p46 stays stock
+//   $9108); snapdiff=1109B, stagediff=17B.
+// - N=2/N=3 b7-only: trap-free (snapdiff 1100/1138B, staging 32/41B).
+// - Target-data liveness: p44-target b3[0x16..0x1D] + p54-target
+//   b2[0x0A..0x0F] sentinels -> snap 2259B + staging 30B, det x2,
+//   trap-free. Contrast: pointer-+2 inertness (1B self-only,
+//   same-region shift decodes identically; mechanism open).
+// - Watch f393-2500: $1C=$DB=$170=$153=0 const; $40=$70, $54=$0A,
+//   $44=$16, $46=$08 const (no setup re-entry across room transitions).
+// - Advance chain (static lift decode): D1E8 Y=$170 (+5 if $153!=0,
+//   ROM bytes AC 70 01 / AD 53 01 pinned); LD1F5 region stages
+//   $D8=ROM[$D2E9+Y] (ROM bytes B9 E9 D2 / 85 D8 pinned); C21F gated
+//   on $DB!=0 (from C0DD area-init) -> LC224 ($153=0,$DB=0,$170++;
+//   $170==6 -> LC258 wrap $170=0+reinit; $170==5 -> $153=$10);
+//   LC141 decrements $153 with $10-special-cased. Reachable X =
+//   {0,2,4,6,8} plus 20 ($153-mode); D2E9 = 11B entry bank table.
+//   B1A7 ($DB=$FF iff $170==4, else EA67+$18=$4D): 5 REAL JSR callers,
+//   all DEC $1C;BNE;JSR $B1A7 in UNLIFTED bank6 regions
+//   (A8DB/B11E/B435/B5BA/BA78; coherent code, never executed in any
+//   trace). CORRECTION: the 2026-11-29 data-bytes note was wrong
+//   (case-sensitive grep + unlifted gaps).
+// - Consumers (static): ($44) = D002 stream-decode pointer (->$05/$06);
+//   ($54) = DFB5 bitstream pointer; ($46) = bank2 INC/DEC + indirect
+//   pointer; $D8 = C11D bank-switch arg via LC6ED switch. $153=$10
+//   mode (X=2*$170+10) statically decoded, never observed live.
+// - Entry table: 11 entries; 0-4 fully valid; 5+ p54 = filler
+//   $1111/$1011/$4011, p46 past-table $9128-$9171.
+// - OPEN: p46 $921C lift followup; $153=$10 mode dynamics; B1A7
+//   trigger ($DB always 0 here); entries 5-10 selection (unreachable
+//   X 10-18 with $153=0); bank2 off-10+ region content.
 export const JTSS_B7 = 7;
 export const JTSS_B2 = 2;
 export const JTSS_B3 = 3;

@@ -1,13 +1,11 @@
 #!/bin/sh
-# L2 game build: pinned OFF engine + adapter -> plain game.wasm.
+# L2 game build: current OFF engine + adapter -> plain game.wasm.
 # Plain single-entry model: ONE bm_boot() call runs the game; the host
 # drives stepping through the host_frame() import (throw-to-stop in node,
 # Suspending import in the browser (exact C stack, resumed by go()). No asyncify.
 set -e
 cd "$(dirname "$0")/.."
-PIN=$(cat ENGINE_PIN)
-HEAD=$(git -C ../recomp rev-parse --short HEAD)
-if [ "$PIN" != "$HEAD" ]; then echo "ENGINE_PIN $PIN != recomp HEAD $HEAD"; exit 1; fi
+echo "bm engine: $(git -C ../recomp rev-parse --short HEAD)"
 python3 tools/patch_vendor.py
 python3 tools/patch_hook7.py
 python3 tools/patch_tailcalls.py

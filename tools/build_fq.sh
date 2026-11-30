@@ -1,17 +1,15 @@
 #!/bin/sh
-# build_fq.sh: FQ Phase-A wasm build (frozen TU + APU ring + trap rewrite + freestanding).
-# CI fallback: sibling fq-recomp checkout preferred; tracked vendor copy
-# tools/vendor_tu/combined_fq.c otherwise (same sha gate either way).
+# build_fq.sh: FQ Phase-A wasm build (TU + APU ring + trap rewrite + freestanding).
+# Sibling fq-recomp checkout preferred; tracked vendor copy
+# tools/vendor_tu/combined_fq.c otherwise. Nothing frozen: builds current sources.
 set -e
 cd "$(dirname "$0")/.."
-FROZEN_SHA=9fcc431a26414fcab9d1e42074a22d84a166b7552ae51a60c9851ce13fed71d4
 if [ -f ../fq-recomp/build/engine/combined.c ]; then
   SRC=../fq-recomp/build/engine/combined.c
 else
   SRC=tools/vendor_tu/combined_fq.c
 fi
-ACTUAL=$(sha256sum "$SRC" | cut -d" " -f1)
-if [ "$ACTUAL" != "$FROZEN_SHA" ]; then echo "frozen TU drift ($SRC): $ACTUAL"; exit 1; fi
+echo "fq TU source: $SRC"
 if [ -f ../fq-recomp/tools/lift/runtime.h ]; then
   RT=../fq-recomp/tools/lift/runtime.h
 else

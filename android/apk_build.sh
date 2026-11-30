@@ -9,6 +9,8 @@ SDK="${ANDROID_SDK_ROOT:-$PWD/work/android-sdk}"
 AJAR="$SDK/platforms/android-36/android.jar"
 if [ ! -f "$AJAR" ]; then echo "missing $AJAR"; exit 1; fi
 if [ ! -f build/game.wasm ]; then echo "missing build/game.wasm"; exit 1; fi
+if [ ! -f build/fq.wasm ]; then echo "missing build/fq.wasm"; exit 1; fi
+if [ ! -f build/jts.wasm ]; then echo "missing build/jts.wasm"; exit 1; fi
 VER_TAG="$(cat VERSION 2>/dev/null || echo 0.3.0)"
 VER_CODE="$(git rev-list --count HEAD 2>/dev/null || echo 225)"
 VER_GIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
@@ -19,7 +21,7 @@ mkdir -p android/build/www android/build/gen android/build/classes android/build
 cp index.html manifest.webmanifest android/build/www/
 cp -r src android/build/www/
 mkdir -p android/build/www/build
-cp build/game.wasm android/build/www/build/
+cp build/game.wasm build/fq.wasm build/jts.wasm android/build/www/build/
 python3 - "$PWD" "$VER_TAG" "$VER_GIT" <<'PYEOF'
 import sys, json, time
 from pathlib import Path

@@ -56,8 +56,8 @@ GameHost.prototype.audioFrame = function () {
 // Cheat hook (set by app.js from ui/tweaks.js): runs while the engine is
 // suspended inside host_frame, so RAM writes land cleanly between edges.
 // Entrance hook (set by app.js from ui/enhance.js): same suspension point.
-// Both are assigned only for the BM host (Phase B); other games never set
-// them (their engines lack the BM exports the panels touch).
+// cheatsApply is assigned per game host (BM/FQ/JTS panels); entranceApply
+// is BM-only (other games never set it).
 GameHost.prototype.cheatsApply = null;
 GameHost.prototype.entranceApply = null;
 GameHost.prototype.onFrame = function (f) {

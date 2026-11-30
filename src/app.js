@@ -724,7 +724,7 @@ import { makeMovie, makeMovieV2, parseMovie, downloadMovie, downloadPng, replayM
 import { loadPrefs, savePrefs, pushPrefsToEngine, pullEngineToPrefs, NES_BUTTONS, DEFAULT_KEYMAP, DEFAULT_PADMAP } from "./ui/prefs.js";
 import { wireInstall } from "./ui/pwa.js";
 import { makeLog, fmtStatus, toast, wirePadToasts } from "./ui/shell.js";
-import { buildTweaksPanel, applyTweaks } from "./ui/tweaks.js";
+import { buildTweaksPanel, applyTweaks, buildFQTweaksPanel, applyFQTweaks, buildJTSTweaksPanel, applyJTSTweaks } from "./ui/tweaks.js";
 import { buildEnhancePanel } from "./ui/enhance.js";
 const prefs = loadPrefs();
 const shellStatusEl = document.getElementById("shellStatus");
@@ -1958,7 +1958,7 @@ function ensureEditorHeader() {
   return h;
 }
 function eachPlayEl(fn) {
-  const ids = ["shellGrid", "playCtn", "touchCtn", "gameCanvas", "pickBtn", "romInput", "dropEl", "wipeBtn", "metaEl", "logEl", "shellStatus", "probeEl", "tweaksCtn", "enhanceCtn", "gameSel", "romStatus"];
+  const ids = ["shellGrid", "playCtn", "touchCtn", "gameCanvas", "pickBtn", "romInput", "dropEl", "wipeBtn", "metaEl", "logEl", "shellStatus", "probeEl", "tweaksCtn", "fqTweaksCtn", "jtsTweaksCtn", "enhanceCtn", "gameSel", "romStatus"];
   for (const id of ids) {
     const e = document.getElementById(id);
     if (e && !e.closest("#editorCtn") && !e.closest("#editorHeader")) fn(e);
@@ -2214,8 +2214,8 @@ swapXYInput.addEventListener("change", () => {
 // ---- Phase B: multi-game picker ----
 // One shell, three games. The user supplies each ROM via the picker; packs,
 // saves and slots are namespaced per game in IDB (BM keeps legacy keys).
-// BM-only UI (editor packs, enhancements, tweaks, Mesen) hides for FQ/JTS,
-// whose engines lack those exports (Phase C may add per-game editors).
+// Enhancements and Mesen are BM-only (their panels hide for FQ/JTS); tweaks
+// exist per game (BM lives/ammo/gun/tank panel, FQ/JTS PAR-verified panels).
 function syncGameUI() {
   const g = activeGame();
   const isBM = (g === "bm");
@@ -2228,8 +2228,14 @@ function syncGameUI() {
       if (es.value !== prefs.engine) es.value = prefs.engine;
     }
   } catch (e) {}
-  const hideIds = ["tweaksCtn", "enhanceCtn"];
-  for (const id of hideIds) { try { const el = document.getElementById(id); if (el) el.hidden = !isBM; } catch (e) {} }
+  // Tweaks are per-game now (BM panel + FQ/JTS PAR-verified panels): only the
+  // active game's panel shows. Enhancements stay BM-only.
+  try {
+    const bm = document.getElementById("tweaksCtn"); if (bm) bm.hidden = !isBM;
+    const fq = document.getElementById("fqTweaksCtn"); if (fq) fq.hidden = g !== "fq";
+    const jt = document.getElementById("jtsTweaksCtn"); if (jt) jt.hidden = g !== "jts";
+    const ec = document.getElementById("enhanceCtn"); if (ec) ec.hidden = !isBM;
+  } catch (e) {}
   try {
     if (!isBM) {
       const ec2 = document.getElementById("editorCtn"); if (ec2) ec2.hidden = true;
@@ -2423,6 +2429,18 @@ try {
     log: shellLog,
   });
   wasmHost.cheatsApply = function (ex) { try { applyTweaks(ex); } catch (e) {} };
+  buildFQTweaksPanel({
+    ram: () => (wasmHosts.fq.inst && wasmHosts.fq.inst.exports && typeof wasmHosts.fq.inst.exports.fq_ram_rd === "function") ? wasmHosts.fq.inst.exports : null,
+    engine: () => prefs.engine,
+    log: shellLog,
+  });
+  wasmHosts.fq.cheatsApply = function (ex) { try { applyFQTweaks(ex); } catch (e) {} };
+  buildJTSTweaksPanel({
+    ram: () => (wasmHosts.jts.inst && wasmHosts.jts.inst.exports && typeof wasmHosts.jts.inst.exports.jts_ram_rd === "function") ? wasmHosts.jts.inst.exports : null,
+    engine: () => prefs.engine,
+    log: shellLog,
+  });
+  wasmHosts.jts.cheatsApply = function (ex) { try { applyJTSTweaks(ex); } catch (e) {} };
 try {
   const enhanceApply = buildEnhancePanel({
     pad: () => padBus.getMask(),

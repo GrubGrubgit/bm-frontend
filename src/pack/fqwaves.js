@@ -57,7 +57,7 @@
 //   with 0x70 under F8). Rec8 stale-F4 exempt from the stamp.
 //   Claim-writer INDIRECT (no STA to $239-$264/$2A5-$2D0 in lift or combined TU; likely ($xx),Y).
 // - Group-select chain (static lift decode): LCCCA ($10)=$04F0,
-//   ($16)=$D43F ($D613 if $015B==0); CC83 ($10)=$04F0,
+//   ($16)=$D43F ($D613 iff $015B!=0; BEQ CCDD skips when $015B==0); CC83 ($10)=$04F0,
 //   ($16)=ROM[$D2D9/$D2DD+$04F6]-pair; CE34 ($10)=$04F5;
 //   CA0F: Y = 2*[($10)+5], ($18) = [($16)+Y] (bytecode ptr).
 //   LCEAF gate: ROM[$CEEB+($04F0-$D0)] != 0 -> JSR CA0F. $04F0 = 0 here.
@@ -83,9 +83,9 @@
 //   total kill. Non-{00,F8} values are NOT editor-supported (parse refuses).
 // - wave-list entries: value-driven selection, SAFE SET PINNED. Selector model
 //   (LCEAF live path): ($16)=$D613 pointer table, Y=2*v (8-bit), next bytecode
-//   ($18)=LE16[$D613+2v] (bank7 file 0x1613+2v). 24 routines (stride 0x25):
-//   v=00-17 -> D643..D97A. Routines 0-11 ALL safe (every value probed).
-//   Routines 12-23: EVEN (12/14/16/18/20/22) HANG the game hard (no NMI edges,
+//   ($18)=LE16[$D613+2v] (bank7 file 0x1613+2v). 24 group-bytecode programs (stride 0x25):
+//   v=00-17 -> D643..D97A. Programs 0-11 ALL safe (every value probed).
+//   Programs 12-23: EVEN (12/14/16/18/20/22) HANG the game hard (no NMI edges,
 //   no trap -- the worst failure mode); ODD (13/15/17/19/21/23) safe.
 //   v>=0x18: wild pointers into bytecode/data. Probed: 1A->$2C08 HANG;
 //   20/40/57($0000!)/80(=D643, Y-wraps to 0)/FF safe. Untested wild values are
@@ -99,16 +99,34 @@
 // - Spawner CA0F/CA2A: ($10)-table byte5 -> Y=2*byte -> ($18)=[($16)+Y] ->
 //   per-record 4B bytecode [b0=byte+$12, b1=byte, b2=byte^$1B, b3=byte+$14]
 //   into $0200+X slots; $FF byte ends the group (matches group $FF ends).
-// - ($16) tables: $D613 (LCEAF live path, 24 routines above); $D43F (LCCCA path,
+// - ($16) tables: $D613 (LCEAF live path, 24 group-bytecode programs above); $D43F (LCCCA path,
 //   12 entries D457..D5F2, [$015B]==0 selects); $D99F (CE34/LCE4E path).
 //   ($10)=$04F0 (pointer at the $04F0 RAM table) in every setup.
 // - Later waves: $04F0>=0x80 path (LCD0B) re-derives $04F5=D423[($04F0-$80)]+
 //   $0C+$1B and auto-increments $04F0 per tick; $04F6 inits {0,1,2,3} select
 //   the wave set ($1B=3*$04F6). Live here: $04F6=$04F0=0 (early waves).
-// - OPEN: even-routine-12+ hang cause (state they need); ($16)=$9DB3 group-
-//   table + ($10)=$0340 seen in one live census (post-spawn scratch vs D1C3
-//   derivation -- unresolved); $D300 12-list reader; claim-writer (indirect);
-//   which ($16)-path serves bank6 groups 1-3 (never selected live here).
+// - R2 CONCLUDED 2026-11-30 (forced-D613 probe, combined.c-only, -O0,
+//   trap-free to 800 walls both runs): ($16)=D613 forced at CCE7 + byte5
+//   12/13 at CA0F (CC path only, 366 calls each). Interpreter mechanics
+//   IDENTICAL: 10 CA2A (9 recs + FF) / 9 CA35 / 1 clean CA0E per call;
+//   slot payloads differ only in the b3 column (idx12
+//   FF,FF,00,00,06,06,08,08,F9 vs idx13 FD,FD,FF,00,04,04,07,08,F6;
+//   slots are [b0+$12,b1,b2^$1B,b3+$14]). Verdict: spawner terminates
+//   cleanly for both; the even hang is DOWNSTREAM and needs natural
+//   late-game D613 context ($015B!=0, never live on current tapes;
+//   CC-path forcing reaches wall 801 with no stall). Fail-closed rule
+//   (even>=12 refused) stands. Blobs pack contiguously (D7E7 len 37,
+//   next D80C immediately after). Method note: ROM CODE patches cannot
+//   affect lifted execution (control flow is compiled C); DATA reads only.
+// - ($16)-path provenance (800-wall stock census, 2187 CA0F calls):
+//   CC CDBA to D43F 366x (byte5 in 0,1,2); D29F to D2F9 366x; EAC0 to
+//   bank4 LA70D (p10=0156,p16=A838) 196x; bank6 8572-chain (p10=03XX,
+//   p16=9DB3) 1259x. ($16) never D613 on stock. Sites: 24 bank4 +
+//   9 bank5 + 11 bank6.
+// - OPEN: ($16)=$9DB3 group-table + ($10)=$0340 in one live census
+//   (post-spawn scratch vs D1C3 derivation, unresolved); $D300 reader;
+//   claim-writer (indirect); which ($16)-path serves bank6 groups 1-3
+//   (never selected live); natural-path even-hang loop site (needs tape).
 // Editable units (editor fqc2): wave groups [prefix,type,age] + wave-list
 // entries (bank7 table below). Tag bytes are NOT editable (spawner-driven).
 export const FQW_BANK = 6;
@@ -126,7 +144,7 @@ export const FQW_GROUP_BOUNDS = [
 export const FQW_LIST_BANK = 7;
 export const FQW_LIST_OFF = 0x141B;
 export const FQW_LIST_COUNT = 9;
-// Wave-select routine table (bank7 file offsets, CPU $D613+Y): 24 routines.
+// Wave-select routine table (bank7 file offsets, CPU $D613+Y): 24 group-bytecode programs.
 export const FQW_ROUTINE_TABLE_OFF = 0x1613;
 export const FQW_ROUTINE_COUNT = 24;
 // Proven-hang list values (hard freeze, no trap). Value-driven, index-free.

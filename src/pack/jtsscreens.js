@@ -21,11 +21,9 @@
 //   (immediates baked; N=1 LDY/LDA#imm entry patches were silent
 //   no-ops, snapdiff=0). Entry data patches only.
 // - Transplants, entry-1 words into entry-0 slots (trap-free + x2):
-//   b7-only, p54-only ($8012), p44-only ($85F6) all trap-free; p46-only
-//   ($921C) -> DETERMINISTIC TRAP b7_L80D1 via C4D5/LC4A2/C4DE/LC4F8/
-//   vec_0000 (unmapped $0000-vector dispatch). So entry-1 p46 is
-//   live-consumed by bank2 ($46)-code and needs a VEC-style lift
-//   followup (mine+lift like 84A7/808B/8865); not in this batch.
+//   b7-only, p54-only ($8012), p44-only ($85F6), p46-only ($921C)
+//   all trap-free (VEC-80D1 closed 2026-11-30: bank1 80D1 plus 837D/84DA
+//   lifted; old p46-only trap was win_80D1 with no bank1 provider).
 // - N=1 combo (b7+p54+p44, p46 stock): trap-free, determinism x2, ZP
 //   exactly entry-1 ROM words (base $8FDB, c42 $914F, p44 $85F6,
 //   p54 $8012, d9da $8897, a3a3b $885E, a3e3f $8D17; p46 stays stock
@@ -55,9 +53,9 @@
 //   mode (X=2*$170+10) statically decoded, never observed live.
 // - Entry table: 11 entries; 0-4 fully valid; 5+ p54 = filler
 //   $1111/$1011/$4011, p46 past-table $9128-$9171.
-// - UPDATE 2026-11-30: p46 edits UI-READONLY (p46-only transplant traps L80D1);
+// - UPDATE 2026-11-30: p46 EDITS ENABLED (VEC-80D1 lifted; transplant trap-free to 1000);
 //   bank2 off-10+ raw [11x7,10,11x3,40,00,11,11,10,00,00,00,40,10,01...] (untouched);
-// - OPEN: p46 $921C lift followup; $153=$10 mode dynamics; B1A7
+// - OPEN: 91CE vector (p46 path reaches it at wall 1190); $153=$10 mode dynamics; B1A7
 //   trigger ($DB always 0 here); entries 5-10 selection (unreachable
 //   X 10-18 with $153=0); bank2 off-10+ region content.
 export const JTSS_B7 = 7;

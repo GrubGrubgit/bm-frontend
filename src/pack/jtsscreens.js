@@ -47,6 +47,9 @@
 //   (A8DB/B11E/B435/B5BA/BA78; coherent code, never executed in any
 //   trace). CORRECTION: the 2026-11-29 data-bytes note was wrong
 //   (case-sensitive grep + unlifted gaps).
+//   LIFTED 2026-11-30: b6_entry_B1A7 body exact per model, ZERO TU callers
+//   (entry name is b6_entry_B1A7); $DB writers in whole TU are ONLY LB1C1
+//   ($FF) + LC224 (clear). $170 stuck 0 / $DB stuck 0 on probed path.
 // - Consumers (static): ($44) = D002 stream-decode pointer (->$05/$06);
 //   ($54) = DFB5 bitstream pointer; ($46) = bank2 INC/DEC + indirect
 //   pointer; $D8 = C11D bank-switch arg via LC6ED switch. $153=$10
@@ -55,9 +58,17 @@
 //   $1111/$1011/$4011, p46 past-table $9128-$9171.
 // - UPDATE 2026-11-30: p46 EDITS ENABLED (VEC-80D1/91CE/9600 lifted; transplant trap-free to 4000);
 //   bank2 off-10+ raw [11x7,10,11x3,40,00,11,11,10,00,00,00,40,10,01...] (untouched);
-// - OPEN: no unlifted vector on the probed p46 path (wasm 4000f / native 8000nmis clean); $153=$10 mode dynamics; B1A7
-//   trigger ($DB always 0 here); entries 5-10 selection (unreachable
-//   X 10-18 with $153=0); bank2 off-10+ region content.
+// - UPDATE 2026-11-30 (CENSUS-MVSHIFT-16K, 16000 walls, trap-free):
+//   C0DD-family runs every wall 962-6150 then goes silent; vram flips once
+//   near 6181 to a stable new nametable (area transition REACHED); CD36
+//   vectors on full path: C5DD/84C0/844E(<=1373) only, 8480/85ED never;
+//   $0000: 808B x8, 8865 x2339 (<=5616), DA5B/DAB1 x9 (<=5617); $DB/$170/
+//   $153 ZERO in all 533 RAM snaps, B1A7 never fires, LC224 never fires:
+//   areas advance WITHOUT the $DB/$170 gate on this path (gate is real
+//   but unused here; static deadlock refined).
+// - OPEN: post-6150 E3-fed per-frame driver identity; $B8=1/3 entries
+//   (8480/85ED); B1A7 trigger ($DB always 0 here); entries 5-10 selection;
+//   bank2 off-10+ region content; variant-tape census (stage-select inputs).
 export const JTSS_B7 = 7;
 export const JTSS_B2 = 2;
 export const JTSS_B3 = 3;

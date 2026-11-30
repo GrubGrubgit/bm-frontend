@@ -6,7 +6,7 @@
 // CHR role labels, CHR save path, import helper.
 // Usage (cwd = frontend/): node tools/verify-editors-fqjts.mjs
 import { readFileSync } from 'fs';
-import { parseWaves, serializeWaves, parseWaveList, serializeWaveList, FQW_BANK, FQW_GROUP_BOUNDS, FQW_LIST_BANK, FQW_LIST_OFF, FQW_LIST_COUNT } from '../src/pack/fqwaves.js'; const FQW_G0 = FQW_GROUP_BOUNDS[0].start;
+import { parseWaves, serializeWaves, parseWaveList, serializeWaveList, setListEntry, isSafeListValue, fqwRoutinePtr, FQW_BANK, FQW_GROUP_BOUNDS, FQW_LIST_BANK, FQW_LIST_OFF, FQW_LIST_COUNT } from '../src/pack/fqwaves.js'; const FQW_G0 = FQW_GROUP_BOUNDS[0].start;
 import { parseScreens, serializeScreens, JTSS_B7, JTSS_B2, JTSS_B3, JTSS_B7_TABLES } from '../src/pack/jtsscreens.js';
 import { waveRowDescs, wavesPatches, listRowDescs, listPatches, fqChrPatches, fqChrEditsFromBank } from '../src/ui/fqeditor.js';
 import { screenRowDescs, screensPatches, JTS_P46_READONLY, jtsChrPatches, jtsChrEditsFromBank } from '../src/ui/jtseditor.js';
@@ -44,6 +44,8 @@ ck('fq list no-change no patches', listPatches(fqB7, fql.entries).length === 0);
 const fql2 = fql.entries.slice(); fql2[1] = 0x57;
 const fqlRuns = listPatches(fqB7, fql2);
 ck('fq list edit one run', fqlRuns.length === 1 && fqlRuns[0].bank === 7 && fqlRuns[0].off === 0x141C && fqlRuns[0].bytes[0] === 0x57);
+ck('fq list refuses hang values', !setListEntry([1], 0, 0x10) && !setListEntry([1], 0, 0x0C) && setListEntry([1], 0, 0x57) && !isSafeListValue(0x18) && isSafeListValue(0x0D));
+ck('fq routine ptr pins', fqwRoutinePtr(fqB7, 0x00) === 0xD643 && fqwRoutinePtr(fqB7, 0x01) === 0xD668 && fqwRoutinePtr(fqB7, 0x17) === 0xD97A);
 ck('jts p46 editable', JTS_P46_READONLY === false);
 const jtsRom = new Uint8Array(readFileSync(FE + '/build/jts-rom.nes'));
 const jtsPrg = jtsRom.slice(16, 16 + 131072);

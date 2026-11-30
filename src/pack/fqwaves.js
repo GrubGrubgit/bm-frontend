@@ -55,16 +55,18 @@
 //   table stock-identical, odd-lane tags stock-identical everywhere.
 //   So 0x70 is a squelch mark, not a never-emit tag (even lanes emit
 //   with 0x70 under F8). Rec8 stale-F4 exempt from the stamp.
-//   Claim-writer location OPEN (no STA to $239-$264/$2A5-$2D0 in lift).
+//   Claim-writer INDIRECT (no STA to $239-$264/$2A5-$2D0 in lift or combined TU; likely ($xx),Y).
 // - Group-select chain (static lift decode): LCCCA ($10)=$04F0,
 //   ($16)=$D43F ($D613 if $015B==0); CC83 ($10)=$04F0,
 //   ($16)=ROM[$D2D9/$D2DD+$04F6]-pair; CE34 ($10)=$04F5;
 //   CA0F: Y = 2*[($10)+5], ($18) = [($16)+Y] (bytecode ptr).
 //   LCEAF gate: ROM[$CEEB+($04F0-$D0)] != 0 -> JSR CA0F. $04F0 = 0 here.
-// - OPEN (not v1/v2): $CEEB-gate + D423 roles ($04F0 never leaves 0);
-//   12-list selection at bank7 $D300 (BE $D302+ pointers; reader
-//   unlocated); row tables (bank6 $32xx R1 etc: R1 patch no-effect,
-//   eliminated); later waves past the NMI wall.
+// - UPDATE 2026-11-30: wave-list entries 0/4-7 PROVEN live (0x57 rule exact, trap-free x2);
+//   entry 8 never read live (patch vacuously safe); $04F7 cycles 0-7 with wrap
+//   (f1200=7 -> f1600=2); $04F0/$04F6 const 0 (D423 INC never advances live);
+//   $CEEB table bytes [01,00,01,00...] pinned; $D300 = BE list D339/D34A/...;
+//   D423+80 bytes 40 00 09 2c... pinned (overwrite path mystery stands);
+//   row tables eliminated (R1 no-effect).
 //
 // Editable units (editor fqc2): wave groups [prefix,type,age] + wave-list
 // entries (bank7 table below). Tag bytes are NOT editable (spawner-driven).

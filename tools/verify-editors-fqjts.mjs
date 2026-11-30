@@ -6,10 +6,10 @@
 // CHR role labels, CHR save path, import helper.
 // Usage (cwd = frontend/): node tools/verify-editors-fqjts.mjs
 import { readFileSync } from 'fs';
-import { parseWaves, serializeWaves, FQW_BANK, FQW_GROUP_BOUNDS } from '../src/pack/fqwaves.js'; const FQW_G0 = FQW_GROUP_BOUNDS[0].start;
+import { parseWaves, serializeWaves, parseWaveList, serializeWaveList, FQW_BANK, FQW_GROUP_BOUNDS, FQW_LIST_BANK, FQW_LIST_OFF, FQW_LIST_COUNT } from '../src/pack/fqwaves.js'; const FQW_G0 = FQW_GROUP_BOUNDS[0].start;
 import { parseScreens, serializeScreens, JTSS_B7, JTSS_B2, JTSS_B3, JTSS_B7_TABLES } from '../src/pack/jtsscreens.js';
-import { waveRowDescs, wavesPatches, fqChrPatches, fqChrEditsFromBank } from '../src/ui/fqeditor.js';
-import { screenRowDescs, screensPatches, jtsChrPatches, jtsChrEditsFromBank } from '../src/ui/jtseditor.js';
+import { waveRowDescs, wavesPatches, listRowDescs, listPatches, fqChrPatches, fqChrEditsFromBank } from '../src/ui/fqeditor.js';
+import { screenRowDescs, screensPatches, JTS_P46_READONLY, jtsChrPatches, jtsChrEditsFromBank } from '../src/ui/jtseditor.js';
 import { fqChrRole, fqChrBankLabel } from '../src/pack/fqchr.js';
 import { jtsChrRole, jtsChrBankLabel } from '../src/pack/jtschr.js';
 import { chrImportEdits, chrImportBankLabel } from '../src/ui/editor.js';
@@ -36,6 +36,15 @@ fq2[0].records[0].type = 0x7D;
 const fqSer1 = serializeWaves({ groups: fq2 });
 const fqRuns = wavesPatches(fqB6, FQW_G0, fqSer1);
 ck('fq type edit one run', fqRuns.length === 1 && fqRuns[0].bank === 6 && fqRuns[0].off === 0x1DBC && fqRuns[0].bytes.length === 1 && fqRuns[0].bytes[0] === 0x7D);
+const fqB7 = fqPrg.slice(7 * 16384, 8 * 16384);
+const fql = parseWaveList(fqB7);
+ck('fq list parse ok', fql.ok && fql.entries.join(',') === '1,1,1,0,2,2,2,0,0');
+ck('fq list 9 rows', listRowDescs(fql.entries).length === 9);
+ck('fq list no-change no patches', listPatches(fqB7, fql.entries).length === 0);
+const fql2 = fql.entries.slice(); fql2[1] = 0x57;
+const fqlRuns = listPatches(fqB7, fql2);
+ck('fq list edit one run', fqlRuns.length === 1 && fqlRuns[0].bank === 7 && fqlRuns[0].off === 0x141C && fqlRuns[0].bytes[0] === 0x57);
+ck('jts p46 readonly', JTS_P46_READONLY === true);
 const jtsRom = new Uint8Array(readFileSync(FE + '/build/jts-rom.nes'));
 const jtsPrg = jtsRom.slice(16, 16 + 131072);
 const jb2 = jtsPrg.slice(2 * 16384, 3 * 16384);

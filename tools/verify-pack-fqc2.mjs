@@ -125,6 +125,11 @@ const FL = await runFull(pL), FL2 = await runFull(pL);
 ck('D41B patch trap-free + rule', FL.trap === 0 && FL.S.ctr.every(c => ((c[1] >= 1 && c[1] <= 3) ? c[2] === 0x57 : c[2] === b7[FQW_LIST_OFF + c[1]])));
 ck('D41B off-lane stock-identical', FL.S.ctr.filter(c => !(c[1] >= 1 && c[1] <= 3)).every((c, i, arr) => c[2] === F.S.ctr.filter(d => !(d[1] >= 1 && d[1] <= 3))[i][2]));
 ck('D41B determinism', FL.S.ctr.every((c, i) => c[1] === FL2.S.ctr[i][1] && c[2] === FL2.S.ctr[i][2]));
+let pL2 = prg0.slice();
+for (const i of [0,4,5,6,7]) pL2[7 * 16384 + FQW_LIST_OFF + i] = 0x57;
+const FL3 = await runFull(pL2), FL4 = await runFull(pL2);
+ck('D41B 0/4-7 rule', FL3.trap === 0 && FL3.S.ctr.every(c => ((c[1] === 0 || c[1] >= 4) && c[1] <= 7 ? c[2] === 0x57 : c[2] === b7[FQW_LIST_OFF + c[1]])));
+ck('D41B multi determinism', FL3.S.ctr.every((c, i) => c[1] === FL4.S.ctr[i][1] && c[2] === FL4.S.ctr[i][2]));
 // ---- blink rule + parity ping-pong + 12th slot + OAM correlation ----
 const blinkOk = (rec, f) => rec[3] === (((f + rec[2]) % 2 === 1) ? 0xF4 : 0x78);
 const occ = (arr) => { const s = []; for (let k = 0; k < 11; k++) { const b0 = arr[k * 4]; if (b0 !== 0 && b0 !== 244) s.push(k); } return s; };

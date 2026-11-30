@@ -9,6 +9,7 @@ import { saveCustomPack } from "../pack/store.js";
 let api = null;
 let S = null;
 function el(id) { return document.getElementById(id); }
+export const JTS_P46_READONLY = true;
 function say(m) { const st = el("jtsEdStatus"); if (st) st.textContent = m; try { api.log("jtseditor: " + m); } catch (e) {} }
 export function screenRowDescs(entries) {
   return entries.map((e) => ({ index: e.index, d9da: e.d9da, a3a3b: e.a3a3b, a3e3f: e.a3e3f, base: e.base, c42: e.c42, p54: e.p54, p44: e.p44, p46: e.p46 }));
@@ -66,6 +67,7 @@ function render() {
       const tr = document.createElement("tr");
       const c0 = document.createElement("td"); c0.textContent = String(e.index); tr.appendChild(c0);
       for (const k of JTSS_KEYS) {
+        if (k === "p46") { const td = document.createElement("td"); td.textContent = hex4(e[k]) + " (lift)"; td.title = "p46 needs VEC lift - read-only (p46-only transplant traps)"; tr.appendChild(td); continue; }
         const td = document.createElement("td");
         if (e[k] === null) { td.textContent = "-"; }
         else {
@@ -83,7 +85,7 @@ function render() {
       tbl.appendChild(tr);
     }
     const info = el("jtsScreenInfo");
-    if (info) info.textContent = S.entries.length + " entries (bank7 setup words + bank2/3 pointers; save writes prg patches)";
+    if (info) info.textContent = S.entries.length + " entries (bank7/2/3; p46 read-only needs lift; bank2 off-10+ untouched)";
   }
   renderJtsChr();
 }

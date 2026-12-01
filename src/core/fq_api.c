@@ -54,7 +54,11 @@ static int apu_tail;
 static int fq_frame_no;
 static uint8_t fq_pad;
 static uint8_t fq_tape[8192];
-static uint8_t fq_pad_fn(uint64_t f) { if (f < 8192) return fq_tape[(int)f]; return 0; }
+// Live pad OR tape replay: headless verify scripts load fq_tape and never call
+// fq_set_pad (fq_pad stays 0, so tape replay is bit-exact); the shipped shell
+// never writes fq_tape (zeros, so the live pad passes through untouched).
+// Previously fq_pad was write-only and all live input died here.
+static uint8_t fq_pad_fn(uint64_t f) { return (f < 8192 ? fq_tape[(int)f] : 0) | fq_pad; }
 static void fq_nmi_frame(void) {
   b7_entry_C364();
   render();

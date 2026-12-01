@@ -56,7 +56,11 @@ static int apu_tail;
 static int jts_frame_no;
 static uint8_t jts_pad;
 static uint8_t jts_tape[8192];
-static uint8_t jts_pad_fn(uint64_t f) { if (f < 8192) return jts_tape[(int)f]; return 0; }
+// Live pad OR tape replay: headless verify scripts load jts_tape and never call
+// jts_set_pad (jts_pad stays 0, so tape replay is bit-exact); the shipped shell
+// never writes jts_tape (zeros, so the live pad passes through untouched).
+// Previously jts_pad was write-only and all live input died here.
+static uint8_t jts_pad_fn(uint64_t f) { return (f < 8192 ? jts_tape[(int)f] : 0) | jts_pad; }
 static void jts_nmi_frame(void) {
   b7_entry_C151();
   render();

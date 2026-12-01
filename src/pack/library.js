@@ -103,3 +103,5 @@ export function importStatus(game, kind) {
   if (KINDS.indexOf(kind) < 0) return "unknown-kind";
   return IMPORTERS[game][kind] || "open";
 }
+IMPORTERS.bm.map = "driver";
+IMPORTERS.bm.palette = "driver";

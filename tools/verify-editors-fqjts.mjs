@@ -8,8 +8,8 @@
 import { readFileSync } from 'fs';
 import { parseWaves, serializeWaves, parseWaveList, serializeWaveList, setListEntry, isSafeListValue, fqwRoutinePtr, FQW_BANK, FQW_GROUP_BOUNDS, FQW_LIST_BANK, FQW_LIST_OFF, FQW_LIST_COUNT } from '../src/pack/fqwaves.js'; const FQW_G0 = FQW_GROUP_BOUNDS[0].start;
 import { parseScreens, serializeScreens, JTSS_B7, JTSS_B2, JTSS_B3, JTSS_B7_TABLES } from '../src/pack/jtsscreens.js';
-import { waveRowDescs, wavesPatches, listRowDescs, listPatches, fqChrPatches, fqChrEditsFromBank } from '../src/ui/fqeditor.js';
-import { screenRowDescs, screensPatches, JTS_P46_READONLY, jtsChrPatches, jtsChrEditsFromBank } from '../src/ui/jtseditor.js';
+import { waveRowDescs, wavesPatches, listRowDescs, listPatches, fqChrPatches, fqChrEditsFromBank, wavePrevCells, snapFqState, restoreFqState } from '../src/ui/fqeditor.js';
+import { screenRowDescs, screensPatches, JTS_P46_READONLY, jtsChrPatches, jtsChrEditsFromBank, jtsFieldRoles, snapJtsState, restoreJtsState } from '../src/ui/jtseditor.js';
 import { fqChrRole, fqChrBankLabel } from '../src/pack/fqchr.js';
 import { jtsChrRole, jtsChrBankLabel } from '../src/pack/jtschr.js';
 import { chrImportEdits, chrImportBankLabel } from '../src/ui/editor.js';
@@ -108,5 +108,26 @@ ck('fq import 256 tiles', fqImpKeys.length === 256 && fqImpKeys.every((k) => fqI
 const bmImp = chrImportEdits(fqSrc);
 ck('bm import 256 tiles from fq bank', Object.keys(bmImp).length === 256 && bmImp[0] instanceof Uint8Array && bmImp[0].length === 64);
 ck('bm import label per game', chrImportBankLabel('fq', 16).indexOf('FQ') === 0 && chrImportBankLabel('jts', 8).indexOf('JTS') === 0 && chrImportBankLabel('bm', 8).indexOf('BM') === 0);
+// E1 parity batch: wave schematic, history snaps, JTS field roles
+const fqPrev = wavePrevCells(fq.groups);
+ck('fq prev 14 rows', fqPrev.length === 14);
+ck('fq prev g0r0 odd T1', fqPrev[0].gi === 0 && fqPrev[0].ri === 0 && fqPrev[0].lane === 'ODD' && fqPrev[0].table === 'T1' && fqPrev[0].type === 0x79 && !fqPrev[0].squelched);
+ck('fq prev g0r1 even T2', fqPrev[1].lane === 'EVEN' && fqPrev[1].table === 'T2');
+const fqSt = { groups: parseWaves(fqB6).groups, list: fql.entries.slice(), chr: {} };
+const fqSnap = snapFqState(fqSt);
+fqSt.groups[0].records[0].type = 0x7D; fqSt.list[1] = 0x57; fqSt.chr = { 0: { 1: new Uint8Array(64) } };
+restoreFqState(fqSt, fqSnap);
+ck('fq snap restore', fqSt.groups[0].records[0].type === 0x79 && fqSt.list[1] === 1 && Object.keys(fqSt.chr).length === 0);
+const fqGsq = parseWaves(fqB6).groups; fqGsq[0].records[0].prefix = 248;
+ck('fq prev squelch flag', wavePrevCells(fqGsq)[0].squelched === true);
+const JR = jtsFieldRoles();
+ck('jts roles 8 keys', Object.keys(JR).length === 8);
+ck('jts role base stream', JR.base.indexOf('40/41') >= 0);
+ck('jts role p46 lifted', JR.p46.indexOf('921C') >= 0);
+const jtSt = { entries: parseScreens(jb2, jb3, jb7).entries, chr: {} };
+const jtSnap = snapJtsState(jtSt);
+jtSt.entries[0].base = (jtSt.entries[0].base + 1) & 65535; jtSt.chr = { 8: {} };
+restoreJtsState(jtSt, jtSnap);
+ck('jts snap restore', jtSt.entries[0].base === jt.entries[0].base && Object.keys(jtSt.chr).length === 0);
 console.log(fail ? 'RESULT FAIL' : 'RESULT ALL-GREEN');
 if (fail) process.exitCode = 1;

@@ -8,6 +8,37 @@ import { makePatch, newCustomId, diffRuns } from "../pack/overlay.js";
 import { saveCustomPack } from "../pack/store.js";
 let api = null;
 let S = null;
+const JTS_UI_KEY = "jts-chr-ui";
+export function snapJtsState(st) { return { entries: structuredClone(st.entries), chr: structuredClone(st.chr) }; }
+export function restoreJtsState(st, snap) { st.entries = snap.entries; st.chr = snap.chr; }
+function pushJtsHist(label) {
+  if (!S) return;
+  try { S.undo.push({ label, snap: snapJtsState(S) }); if (S.undo.length > 60) S.undo.shift(); S.redo.length = 0; S.chrStroke = null; } catch (e) {}
+  updateJtsHistBtns();
+}
+function updateJtsHistBtns() {
+  try {
+    const u = el("jtsUndoBtn"); if (u) u.disabled = !(S && S.undo && S.undo.length);
+    const r = el("jtsRedoBtn"); if (r) r.disabled = !(S && S.redo && S.redo.length);
+  } catch (e) {}
+}
+export function undoJts() {
+  if (!S || !S.undo.length) return false;
+  try { S.redo.push(snapJtsState(S)); const h = S.undo.pop(); restoreJtsState(S, h.snap); S.chrStroke = null; } catch (e) { return false; }
+  updateJtsHistBtns(); render(); return true;
+}
+export function redoJts() {
+  if (!S || !S.redo.length) return false;
+  try { S.undo.push({ label: "redo", snap: snapJtsState(S) }); const h = S.redo.pop(); restoreJtsState(S, h.snap); S.chrStroke = null; } catch (e) { return false; }
+  updateJtsHistBtns(); render(); return true;
+}
+export function jtsFieldRoles() {
+  return { d9da: "ZP D9/DA word (bank7 D27B table)", a3a3b: "ZP 3A/3B word (bank7 D291 table)", a3e3f: "ZP 3E/3F word (bank7 D2A7 table)", base: "level-stream base 40/41 (bank7 D2BD table)", c42: "ZP 42/43 word (bank7 D2D3 table)", p54: "bank2 stream ptr 54/55", p44: "bank3 stream ptr 44/45", p46: "bank2 ptr 46/47 (entry-1 921C, vectors lifted)" };
+}
+function saveJtsUi() { try { if (S) localStorage.setItem(JTS_UI_KEY, JSON.stringify({ bank: S.chrBank, tile: S.chrTile, ink: S.chrInk })); } catch (e) {} }
+function loadJtsUi() { try { const u = JSON.parse(localStorage.getItem(JTS_UI_KEY) || "{}"); if (u && S) { if ((u.bank | 0) >= 0 && (u.bank | 0) < 32) S.chrBank = u.bank | 0; if ((u.tile | 0) >= 0 && (u.tile | 0) < 256) S.chrTile = u.tile | 0; if (u.ink >= 0 && u.ink <= 3) S.chrInk = u.ink; } } catch (e) {} }
+function jtsStroke(b, t) { if (!S) return; const k = b + ":" + t; if (S.chrStroke !== k) { pushJtsHist("chr"); S.chrStroke = k; } }
+
 function el(id) { return document.getElementById(id); }
 export const JTS_P46_READONLY = false;
 function say(m) { const st = el("jtsEdStatus"); if (st) st.textContent = m; try { api.log("jtseditor: " + m); } catch (e) {} }
@@ -61,7 +92,8 @@ function render() {
   if (tbl) {
     while (tbl.firstChild) tbl.removeChild(tbl.firstChild);
     const head = document.createElement("tr");
-    for (const h of ["entry"].concat(JTSS_KEYS)) { const th = document.createElement("th"); th.textContent = h; head.appendChild(th); }
+    const JR = jtsFieldRoles();
+    for (const h of ["entry"].concat(JTSS_KEYS)) { const th = document.createElement("th"); th.textContent = h; if (h !== "entry" && JR[h]) th.title = JR[h]; head.appendChild(th); }
     tbl.appendChild(head);
     for (const e of S.entries) {
       const tr = document.createElement("tr");
@@ -76,7 +108,8 @@ function render() {
           inp.onchange = () => {
             const v = parseInt(inp.value, 16);
             if (!(v >= 0 && v <= 65535)) { inp.value = hex4(e[k]); say("range 0000-ffff"); return; }
-            if (!setScreenField(S.entries, e.index, k, v)) { inp.value = hex4(e[k]); say("refused"); }
+            pushJtsHist("screen");
+            if (!setScreenField(S.entries, e.index, k, v)) { try { S.undo.pop(); } catch (e2) {} updateJtsHistBtns(); inp.value = hex4(e[k]); say("refused"); }
           };
           td.appendChild(inp);
         }
@@ -88,6 +121,7 @@ function render() {
     if (info) info.textContent = S.entries.length + " entries (bank7/2/3; bank2 off-10+ untouched)";
   }
   renderJtsChr();
+  updateJtsHistBtns();
 }
 function renderJtsChr() {
   if (!S) return;
@@ -148,7 +182,7 @@ function renderJtsChr() {
       b.textContent = String(v);
       b.title = "ink " + v;
       b.style.cssText = "width:36px;height:28px;margin:1px;background:" + grayCss(v) + ";color:#fff;border:" + (S.chrInk === v ? "3px solid #ff0" : "1px solid #666");
-      b.addEventListener("click", () => { S.chrInk = v; renderJtsChr(); });
+      b.addEventListener("click", () => { S.chrInk = v; saveJtsUi(); renderJtsChr(); });
       inks.appendChild(b);
     }
   }
@@ -162,8 +196,10 @@ function jtsChrGridPick(ev) {
   const ty = Math.floor((ev.clientY - r.top) / r.height * 16);
   if (tx < 0 || ty < 0 || tx > 15 || ty > 15) return;
   S.chrTile = ty * 16 + tx;
+  saveJtsUi();
   say("chr bank " + S.chrBank + " tile " + S.chrTile);
   renderJtsChr();
+  updateJtsHistBtns();
 }
 function jtsChrTilePaint(ev) {
   const big = el("jtsChrTile");
@@ -173,10 +209,12 @@ function jtsChrTilePaint(ev) {
   const px = Math.floor((ev.clientX - r.left) / r.width * 8);
   const py = Math.floor((ev.clientY - r.top) / r.height * 8);
   if (px < 0 || py < 0 || px > 7 || py > 7) return;
+  jtsStroke(S.chrBank, S.chrTile);
   const cur = jtsChrTilePx(S.chrBank, S.chrTile).slice();
   cur[py * 8 + px] = S.chrInk;
   setJtsChrPx(S.chrBank, S.chrTile, cur);
   renderJtsChr();
+  updateJtsHistBtns();
 }
 async function saveAsPack() {
   const nameEl = el("jtsPackName");
@@ -213,21 +251,30 @@ export async function openJTSEditor(a, opts) {
   } catch (e) {}
   try { const cc = document.getElementById("jtsEditorCtn"); if (cc) cc.hidden = false; } catch (e) {}
   S = { stock, baseChr, entries: parsed.entries, chr: {}, chrBank: 0, chrTile: 0, chrInk: 3 };
+  S.undo = []; S.redo = []; S.chrStroke = null;
+  loadJtsUi();
   render();
   const sv = el("jtsSaveBtn");
   if (sv) sv.onclick = saveAsPack;
+  const ju = el("jtsUndoBtn");
+  if (ju) ju.onclick = () => { if (undoJts()) say("undo"); else say("nothing to undo"); };
+  const jr = el("jtsRedoBtn");
+  if (jr) jr.onclick = () => { if (redoJts()) say("redo"); else say("nothing to redo"); };
   const rs = el("jtsResetBtn");
   if (rs) rs.onclick = () => {
     const q = parseScreens(stock.prg[JTSS_B2], stock.prg[JTSS_B3], stock.prg[JTSS_B7]);
-    if (q.ok) { S.entries = q.entries; S.chr = {}; render(); say("reset to stock"); }
+    if (q.ok) { S.entries = q.entries; S.chr = {}; S.undo = []; S.redo = []; S.chrStroke = null; render(); say("reset to stock"); }
   };
   const cbs = el("jtsChrBank");
-  if (cbs) cbs.onchange = () => { S.chrBank = cbs.value | 0; S.chrTile = 0; renderJtsChr(); };
+  if (cbs) cbs.onchange = () => { S.chrBank = cbs.value | 0; S.chrTile = 0; saveJtsUi(); renderJtsChr(); };
   const grid = el("jtsChrGrid");
   if (grid) { grid.onpointerdown = jtsChrGridPick; grid.style.touchAction = "none"; }
   const big = el("jtsChrTile");
   if (big) {
     big.onpointerdown = (ev) => { if (ev.cancelable) ev.preventDefault(); jtsChrTilePaint(ev); };
+    big.onpointerup = () => { if (S) S.chrStroke = null; };
+    big.onpointercancel = () => { if (S) S.chrStroke = null; };
+    big.onpointerleave = () => { if (S) S.chrStroke = null; };
     big.style.touchAction = "none";
   }
   say("loaded " + parsed.entries.length + " screen entries");

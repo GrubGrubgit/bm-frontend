@@ -8,6 +8,64 @@ import { makePatch, newCustomId, diffRuns } from "../pack/overlay.js";
 import { saveCustomPack } from "../pack/store.js";
 let api = null;
 let S = null;
+const FQ_UI_KEY = "fq-chr-ui";
+export function snapFqState(st) { return { groups: structuredClone(st.groups), list: st.list.slice(), chr: structuredClone(st.chr) }; }
+export function restoreFqState(st, snap) { st.groups = snap.groups; st.list = snap.list; st.chr = snap.chr; }
+function pushFqHist(label) {
+  if (!S) return;
+  try { S.undo.push({ label, snap: snapFqState(S) }); if (S.undo.length > 60) S.undo.shift(); S.redo.length = 0; S.chrStroke = null; } catch (e) {}
+  updateFqHistBtns();
+}
+function updateFqHistBtns() {
+  try {
+    const u = el("fqUndoBtn"); if (u) u.disabled = !(S && S.undo && S.undo.length);
+    const r = el("fqRedoBtn"); if (r) r.disabled = !(S && S.redo && S.redo.length);
+  } catch (e) {}
+}
+export function undoFq() {
+  if (!S || !S.undo.length) return false;
+  try { S.redo.push(snapFqState(S)); const h = S.undo.pop(); restoreFqState(S, h.snap); S.chrStroke = null; } catch (e) { return false; }
+  updateFqHistBtns(); render(); return true;
+}
+export function redoFq() {
+  if (!S || !S.redo.length) return false;
+  try { S.undo.push({ label: "redo", snap: snapFqState(S) }); const h = S.redo.pop(); restoreFqState(S, h.snap); S.chrStroke = null; } catch (e) { return false; }
+  updateFqHistBtns(); render(); return true;
+}
+export function wavePrevCells(groups) {
+  const rows = [];
+  for (let gi = 0; gi < groups.length; gi++) {
+    const g = groups[gi];
+    for (let ri = 0; ri < g.records.length; ri++) {
+      const r = g.records[ri];
+      const lane = (ri % 2 === 0) ? "ODD" : "EVEN";
+      rows.push({ gi, ri, lane, table: lane === "ODD" ? "T1" : "T2", prefix: r.prefix, type: r.type, age: r.age, squelched: r.prefix !== 0 });
+    }
+  }
+  return rows;
+}
+function saveFqUi() { try { if (S) localStorage.setItem(FQ_UI_KEY, JSON.stringify({ bank: S.chrBank, tile: S.chrTile, ink: S.chrInk })); } catch (e) {} }
+function loadFqUi() { try { const u = JSON.parse(localStorage.getItem(FQ_UI_KEY) || "{}"); if (u && S) { if ((u.bank | 0) >= 0 && (u.bank | 0) < 32) S.chrBank = u.bank | 0; if ((u.tile | 0) >= 0 && (u.tile | 0) < 256) S.chrTile = u.tile | 0; if (u.ink >= 0 && u.ink <= 3) S.chrInk = u.ink; } } catch (e) {} }
+function renderFqPrev() {
+  const cv = el("fqWavePrev");
+  if (!cv || !S) return;
+  const rows = wavePrevCells(S.groups);
+  const RH = 20, W = 520;
+  cv.width = W; cv.height = 30 + rows.length * RH;
+  const ctx = cv.getContext("2d");
+  ctx.fillStyle = "#101010"; ctx.fillRect(0, 0, W, cv.height);
+  ctx.font = "12px monospace"; ctx.textBaseline = "middle";
+  ctx.fillStyle = "#888"; ctx.fillText("rec  lane type age phase", 8, 12);
+  rows.forEach((r, i) => {
+    const y = 30 + i * RH + RH / 2;
+    ctx.fillStyle = r.lane === "ODD" ? "#1d3a5f" : "#1d4a2a";
+    ctx.fillRect(4, 30 + i * RH, W - 8, RH - 2);
+    ctx.fillStyle = r.squelched ? "#f66" : "#eee";
+    ctx.fillText("g" + r.gi + "r" + r.ri + "   " + r.lane + "   " + hex2(r.type) + "  " + hex2(r.age) + "  " + r.table + (r.squelched ? "  SQUELCH" : ""), 8, y);
+  });
+}
+function fqChrStroke(b, t) { if (!S) return; const k = b + ":" + t; if (S.chrStroke !== k) { pushFqHist("chr"); S.chrStroke = k; } }
+
 function el(id) { return document.getElementById(id); }
 function say(m) { const st = el("fqEdStatus"); if (st) st.textContent = m; try { api.log("fqeditor: " + m); } catch (e) {} }
 export function waveRowDescs(groups) {
@@ -83,7 +141,7 @@ function render() {
       const ps = document.createElement("select");
       for (const pv of [0, 248]) { const o = document.createElement("option"); o.value = String(pv); o.textContent = "0x" + hex2(pv); ps.appendChild(o); }
       ps.value = String(r.prefix);
-      ps.onchange = () => { S.groups[r.gi].records[r.ri].prefix = ps.value | 0; };
+      ps.onchange = () => { pushFqHist("prefix"); S.groups[r.gi].records[r.ri].prefix = ps.value | 0; renderFqPrev(); };
       c2.appendChild(ps); tr.appendChild(c2);
       for (const k of ["type", "age"]) {
         const td = document.createElement("td");
@@ -92,7 +150,7 @@ function render() {
         inp.onchange = () => {
           const v = parseInt(inp.value, 16);
           if (!(v >= 0 && v <= 255)) { inp.value = hex2(r[k]); say("range 00-ff"); return; }
-          if (k === "type") setGroupType(S.groups, r.gi, r.ri, v); else setGroupAge(S.groups, r.gi, r.ri, v);
+          { pushFqHist(k); if (k === "type") setGroupType(S.groups, r.gi, r.ri, v); else setGroupAge(S.groups, r.gi, r.ri, v); renderFqPrev(); }
         };
         td.appendChild(inp); tr.appendChild(td);
       }
@@ -125,7 +183,8 @@ function render() {
       inp.onchange = () => {
         const v = parseInt(inp.value, 16);
         if (!(v >= 0 && v <= 255)) { inp.value = hex2(r.v); say("range 00-ff"); return; }
-        if (!setListEntry(S.list, r.i, v)) { inp.value = hex2(r.v); say("unsafe wave value (hangs) - refused"); return; }
+        if (!isSafeListValue(v)) { inp.value = hex2(r.v); say("unsafe wave value (hangs) - refused"); return; }
+            pushFqHist("list"); setListEntry(S.list, r.i, v); paint();
         paint();
       };
       td.appendChild(inp); td.appendChild(tag); tr.appendChild(td);
@@ -135,6 +194,8 @@ function render() {
     if (li) li.textContent = S.list.length + " wave-list entries (bank-7 D41B; 0-7 live, 8 never read; value selects bytecode routine $D613+2v; even routines 12+ and untested wild values refused)";
   }
   renderFqChr();
+  renderFqPrev();
+  updateFqHistBtns();
 }
 function renderFqChr() {
   if (!S) return;
@@ -195,7 +256,7 @@ function renderFqChr() {
       b.textContent = String(v);
       b.title = "ink " + v;
       b.style.cssText = "width:36px;height:28px;margin:1px;background:" + grayCss(v) + ";color:#fff;border:" + (S.chrInk === v ? "3px solid #ff0" : "1px solid #666");
-      b.addEventListener("click", () => { S.chrInk = v; renderFqChr(); });
+      b.addEventListener("click", () => { S.chrInk = v; saveFqUi(); renderFqChr(); });
       inks.appendChild(b);
     }
   }
@@ -209,6 +270,7 @@ function fqChrGridPick(ev) {
   const ty = Math.floor((ev.clientY - r.top) / r.height * 16);
   if (tx < 0 || ty < 0 || tx > 15 || ty > 15) return;
   S.chrTile = ty * 16 + tx;
+  saveFqUi();
   say("chr bank " + S.chrBank + " tile " + S.chrTile);
   renderFqChr();
 }
@@ -220,6 +282,7 @@ function fqChrTilePaint(ev) {
   const px = Math.floor((ev.clientX - r.left) / r.width * 8);
   const py = Math.floor((ev.clientY - r.top) / r.height * 8);
   if (px < 0 || py < 0 || px > 7 || py > 7) return;
+  fqChrStroke(S.chrBank, S.chrTile);
   const cur = fqChrTilePx(S.chrBank, S.chrTile).slice();
   cur[py * 8 + px] = S.chrInk;
   setFqChrPx(S.chrBank, S.chrTile, cur);
@@ -264,22 +327,31 @@ export async function openFQEditor(a, opts) {
   } catch (e) {}
   try { const cc = document.getElementById("fqEditorCtn"); if (cc) cc.hidden = false; } catch (e) {}
   S = { stock, baseChr, groups: parsed.groups, list: parsedList.entries.slice(), chr: {}, chrBank: 0, chrTile: 0, chrInk: 3 };
+  S.undo = []; S.redo = []; S.chrStroke = null;
+  loadFqUi();
   render();
   const sv = el("fqSaveBtn");
   if (sv) sv.onclick = saveAsPack;
+  const fu = el("fqUndoBtn");
+  if (fu) fu.onclick = () => { if (undoFq()) say("undo"); else say("nothing to undo"); };
+  const fr = el("fqRedoBtn");
+  if (fr) fr.onclick = () => { if (redoFq()) say("redo"); else say("nothing to redo"); };
   const rs = el("fqResetBtn");
   if (rs) rs.onclick = () => {
     const q = parseWaves(stock.prg[FQW_BANK]);
     const ql = parseWaveList(stock.prg[FQW_LIST_BANK]);
-    if (q.ok && ql.ok) { S.groups = q.groups; S.list = ql.entries.slice(); S.chr = {}; render(); say("reset to stock"); }
+    if (q.ok && ql.ok) { S.groups = q.groups; S.list = ql.entries.slice(); S.chr = {}; S.undo = []; S.redo = []; S.chrStroke = null; render(); say("reset to stock"); }
   };
   const cbs = el("fqChrBank");
-  if (cbs) cbs.onchange = () => { S.chrBank = cbs.value | 0; S.chrTile = 0; renderFqChr(); };
+  if (cbs) cbs.onchange = () => { S.chrBank = cbs.value | 0; S.chrTile = 0; saveFqUi(); renderFqChr(); };
   const grid = el("fqChrGrid");
   if (grid) { grid.onpointerdown = fqChrGridPick; grid.style.touchAction = "none"; }
   const big = el("fqChrTile");
   if (big) {
     big.onpointerdown = (ev) => { if (ev.cancelable) ev.preventDefault(); fqChrTilePaint(ev); };
+    big.onpointerup = () => { if (S) S.chrStroke = null; };
+    big.onpointercancel = () => { if (S) S.chrStroke = null; };
+    big.onpointerleave = () => { if (S) S.chrStroke = null; };
     big.style.touchAction = "none";
   }
   say("loaded " + parsed.groups.length + " wave groups");

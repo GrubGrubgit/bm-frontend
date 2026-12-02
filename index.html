@@ -182,6 +182,8 @@ a{color:#8cf}
 <h3>FQ wave groups (C2: bank-6 spawn bytecode)</h3>
 <div class="shellRow"><span id="fqWaveInfo"></span></div>
 <div style="overflow:auto;max-height:50vh;border:1px solid #444"><table id="fqWaveTbl" style="font-size:12px;margin:0 auto"></table></div>
+<div class="shellRow"><span>wave schematic (lane / type / age / parity table)</span></div>
+<div style="overflow:auto;max-height:30vh;border:1px solid #444"><canvas id="fqWavePrev" style="image-rendering:pixelated"></canvas></div>
 <div class="shellRow"><span id="fqListInfo"></span></div>
 <div style="overflow:auto;max-height:30vh;border:1px solid #444"><table id="fqListTbl" style="font-size:12px;margin:0 auto"></table></div>
 <div class="shellRow"><span>CHR tiles (grayscale)</span></div>
@@ -189,7 +191,7 @@ a{color:#8cf}
 <div style="overflow:auto;max-height:40vh;border:1px solid #444"><canvas id="fqChrGrid" style="image-rendering:pixelated"></canvas></div>
 <div class="shellRow"><span>tile</span><canvas id="fqChrTile" width="128" height="128" style="image-rendering:pixelated"></canvas></div>
 <div class="shellRow"><span>ink</span><span id="fqChrInk"></span></div>
-<div class="shellRow"><label>pack name <input id="fqPackName" type="text" size="24" placeholder="my wave edit"></label><button id="fqSaveBtn">Save as pack</button><button id="fqResetBtn">Reset</button><span id="fqEdStatus"></span></div>
+<div class="shellRow"><label>pack name <input id="fqPackName" type="text" size="24" placeholder="my wave edit"></label><button id="fqSaveBtn">Save as pack</button><button id="fqResetBtn">Reset</button><button id="fqUndoBtn">Undo</button><button id="fqRedoBtn">Redo</button><span id="fqEdStatus"></span></div>
 </div>
 <div id="jtsEditorCtn" hidden>
 <hr>
@@ -201,7 +203,7 @@ a{color:#8cf}
 <div style="overflow:auto;max-height:40vh;border:1px solid #444"><canvas id="jtsChrGrid" style="image-rendering:pixelated"></canvas></div>
 <div class="shellRow"><span>tile</span><canvas id="jtsChrTile" width="128" height="128" style="image-rendering:pixelated"></canvas></div>
 <div class="shellRow"><span>ink</span><span id="jtsChrInk"></span></div>
-<div class="shellRow"><label>pack name <input id="jtsPackName" type="text" size="24" placeholder="my screen edit"></label><button id="jtsSaveBtn">Save as pack</button><button id="jtsResetBtn">Reset</button><span id="jtsEdStatus"></span></div>
+<div class="shellRow"><label>pack name <input id="jtsPackName" type="text" size="24" placeholder="my screen edit"></label><button id="jtsSaveBtn">Save as pack</button><button id="jtsResetBtn">Reset</button><button id="jtsUndoBtn">Undo</button><button id="jtsRedoBtn">Redo</button><span id="jtsEdStatus"></span></div>
 </div>
 <script>
 // In-app origins (WebView wrapper) must NEVER be SW-controlled: the wrapper

@@ -2,12 +2,12 @@
 // Usage (cwd = frontend/, device-only: needs build/jts-rom.nes):
 //   node --stack-size=65536 tools/verify-vec-jts-808b.mjs
 // Context: post-title Start (@900) + Right (@940) drives the game into real
-// gameplay, which dispatches $0000-vector $808B (bank7 STA/JSR-chain routine).
+// gameplay, which dispatches $0000-vector $808B (bank1 vec trampoline).
 // Pre-fix this input trapped at f1175 site b7_L808B; post-fix it runs clean.
-// ROM bytes bank7+0x8B (14B): STA D0, JSR C8ED, JSR C8F8, LDA #$0F, STA B0,
-// JMP C0B2 -- all callees pre-existed as lifted entries; the body mirrors the
-// b7_entry_C089 emission idiom. Gameplay note: JTS ignores dpad before the
-// post-title Start (attract/demo), so the suite pins input-dependent RAM as
+// Bank1 ROM bytes $808B: LDA #$03, JMP $837D dispatch; the vec case runs
+// the LDA#3 + JSR $837D trampoline inline (VEC808B-FIX; supersedes the
+// earlier bank7 STA/JSR-chain body (now unreferenced). Gameplay note: JTS ignores
+// dpad before the post-title Start (attract/demo), so the suite pins input-dependent RAM as
 // the exercised-path proof (not just trap absence).
 import { readFileSync } from 'fs';
 const FE = process.cwd();
@@ -16,10 +16,10 @@ const prg = rom.slice(16, 16 + 131072), chr = rom.slice(16 + 131072, 16 + 262144
 const bytes = readFileSync(FE + '/build/jts.wasm');
 let pass = 0, fail = 0;
 const ck = (n, c, x) => { if (c) { pass++; console.log('PASS ' + n); } else { fail++; console.log('FAIL ' + n + (x ? ' :: ' + x : '')); } };
-// Static pins: the vec case reaches the real entry, and the entry exists.
+// Static pins: the vec case runs the bank1 trampoline (VEC808B-FIX marker).
 const src = readFileSync(FE + '/../jts-recomp/build/engine/combined.c', 'utf8');
-ck('vec case repointed', src.indexOf('case 0x808B: b7_entry_808B(); break;') >= 0);
-ck('entry body present', src.indexOf('b7_entry_808B(void) {') >= 0 && src.indexOf('WR(0xB0, A);') >= 0);
+ck('vec case repointed', src.indexOf('case 0x808B:') >= 0 && src.indexOf('VEC808B-FIX') >= 0);
+ck('trampoline target present', src.indexOf('b1_entry_837D(void) {') >= 0);
 // Dynamic harness: confirm tape (Start 240 + Start 900 + Right 940) vs control.
 function mkTape(right) {
   const t = new Uint8Array(8192);

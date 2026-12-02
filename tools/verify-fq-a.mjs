@@ -1,11 +1,11 @@
-// verify-fq-a.mjs: FQ Phase A proof — wasm port of the frozen combined TU.
+// verify-fq-a.mjs: FQ Phase A proof — wasm port of the live sibling combined TU.
 // Usage (cwd = frontend/):
 //   FQ_SCRATCH=<empty-dir> node --stack-size=65536 tools/verify-fq-a.mjs [rom] [tape]
 // ROM defaults to build/fq-rom.nes (dev-only, git-ignored); tape defaults to
 // ../fq-recomp/tapes/fq_start.tape. FQ_REPO env overrides the fq-recomp path.
 // Checks: (1) boot determinism x2, 600f no-input, trap-free;
 // (2) tape run 600f trap-free + snap-vs-native parity: native eng_run is
-// built from the frozen TU in scratch and run on the same ROM+tape; engine
+// built from the live sibling TU in scratch and run on the same ROM+tape; engine
 // snaps use the presnap2 convention (first 2048B = pre-NMI snapshot, same as
 // native dump_snap), so the bar is vram 0 diffs AND ram 0 diffs (E1 budget
 // does not apply — same harness point, not tracer comparison);
@@ -82,7 +82,7 @@ ck(eq(a.hashes, b.hashes), "reset-determinism K=" + K);
 ck(a.trap === 0 && b.trap === 0, "trap-free no-input");
 const t = await run(K, tape, true);
 ck(t.trap === 0, "trap-free fq_start.tape K=" + K);
-// Native reference: build eng_run from the frozen TU in scratch, same ROM+tape.
+// Native reference: build eng_run from the live sibling TU in scratch, same ROM+tape.
 const scratch = process.env.FQ_SCRATCH;
 if (!scratch) { console.log("SKIP native-parity (no FQ_SCRATCH)"); fail = 1; }
 else {

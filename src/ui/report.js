@@ -38,7 +38,7 @@ export async function buildBugReport(host, engineName, getCrc, tail, why, packTa
   var trap = null;
   try { trap = host.trapInfo ? host.trapInfo() : null; } catch (e3) {}
   var wwwv = "";
-  try { var r = await fetch("PACKAGING.json"); if (r.ok) wwwv = (await r.json()).version || ""; } catch (e4) {}
+  try { var r = await fetch((typeof window !== "undefined" && window.__BM_BASE || "") + "PACKAGING.json"); if (r.ok) wwwv = (await r.json()).version || ""; } catch (e4) {}
   return { app: "bm-bugreport", v: 1, www: wwwv, engine: engineName || "wasm", frame: host.frame(), why: why, trap: trap, rom: crc, pack: m.pack, packCrc: m.packCrc, movie: m, snap: snapB64, log: tail.slice(-60) };
 }
 export async function saveBugReport(r, fname) { return downloadJson(r, fname); }

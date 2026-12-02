@@ -7,6 +7,7 @@ EXCL_DIRS = ()
 EXCL_FILES = {'sw.js', 'manifest.webmanifest'}
 Q = chr(34)
 N = chr(10)
+PKG_NEW = 'fetch((typeof window !== ' + Q + 'undefined' + Q + ' && window.__BM_BASE || ' + Q + Q + ') + ' + Q + 'PACKAGING.json' + Q + ')'
 def sha(b):
     return hashlib.sha256(b).hexdigest()
 def rd(rel):
@@ -48,8 +49,8 @@ prf = rd('src/ui/prefs.js').decode('utf-8')
 ENG = 'const ENGINES = [' + Q + 'wasm' + Q + ', ' + Q + 'mesen' + Q + '];'
 assert ENG in prf, 'engines-moved'
 rep = rd('src/ui/report.js').decode('utf-8')
-PKG = 'fetch(' + Q + 'PACKAGING.json' + Q + ')'
-assert PKG in rep, 'packaging-fetch-moved'
+PKG_RAW = 'fetch(' + Q + 'PACKAGING.json' + Q + ')'
+assert PKG_NEW in rep, 'packaging-fetch-moved'
 NOSW = '<script>' + N + '// Generator-page build: no service worker, no manifest.' + N + '// Perchance serves src/ files itself; the app is fully local.' + N + 'window.__INAPP = false;' + N + '</script>'
 idx2 = idx.replace(MANIFEST_LINK, '')
 idx2 = idx2[:s0] + NOSW + idx2[e0:]
@@ -67,9 +68,8 @@ app3 = app2.replace(WASM_Q, WASM_NEW).replace(WASM_Q2, WASM_NEW2).replace(WASM_Q
 assert app3.count(WASM_Q) == app3.count(WASM_NEW), 'wasm-wrap'
 assert app3.count(WASM_NEW) == 1 and app3.count(WASM_NEW2) == 1 and app3.count(WASM_NEW3) == 1, 'wasm-new-count'
 prf2 = prf  # 0.2.41 both engines on the page
-PKG_NEW = 'fetch((typeof window !== ' + Q + 'undefined' + Q + ' && window.__BM_BASE || ' + Q + Q + ') + ' + Q + 'PACKAGING.json' + Q + ')'
-rep2 = rep.replace(PKG, PKG_NEW)
-assert PKG not in rep2, 'pkg-left'
+rep2 = rep
+assert PKG_RAW not in rep2, 'pkg-left'
 if os.path.isdir(STAGE):
     shutil.rmtree(STAGE)
 os.makedirs(STAGE)

@@ -13,7 +13,7 @@ const at = (cpu) => rom[b7 + (cpu - 0xC000)];
 const seqEq = (cpu, arr) => arr.every((v, i) => at(cpu + i) === v);
 ok('rom chr1 table 6B at DCD0', seqEq(0xDCD0, JTS_CHR1));
 ok('rom prg table 10B at DA2A', seqEq(0xDA2A, JTS_PRG));
-const tu = readFileSync(resolve(FE, 'tools/vendor_tu/combined_jts.c'), 'utf8');
+const tu = readFileSync(resolve(FE, '../jts-recomp/build/engine/combined.c'), 'utf8');
 ok('tu chr1 source DCD0+Y', tu.includes('0xDCD0 + Y'));
 ok('tu prg source DA2A+Y', tu.includes('0xDA2A + Y'));
 ok('tu y-from-170 load', tu.includes('RD(0x0170)'));

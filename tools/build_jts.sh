@@ -1,13 +1,12 @@
 #!/bin/sh
 # build_jts.sh: JTS Phase-A wasm build (TU + APU ring + setjmp-free rewrite + traps).
-# Sibling jts-recomp checkout preferred; tracked vendor copy
-# tools/vendor_tu/combined_jts.c otherwise. Nothing frozen: builds current sources.
+# Live sibling jts-recomp TU only (frozen vendor_tu handover copies deleted; fail loudly).
 set -e
 cd "$(dirname "$0")/.."
 if [ -f ../jts-recomp/build/engine/combined.c ]; then
   SRC=../jts-recomp/build/engine/combined.c
 else
-  SRC=tools/vendor_tu/combined_jts.c
+  echo "missing live JTS TU (need ../jts-recomp checkout); frozen fallback removed" >&2; exit 1
 fi
 echo "jts TU source: $SRC"
 if [ -f ../jts-recomp/tools/lift/runtime.h ]; then

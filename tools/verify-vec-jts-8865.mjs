@@ -14,7 +14,7 @@ const prg = rom.slice(16, 16 + 131072), chr = rom.slice(16 + 131072, 16 + 262144
 const bytes = readFileSync(FE + "/build/jts.wasm");
 let pass = 0, fail = 0;
 const ck = (n, c, x) => { if (c) { pass++; console.log("PASS " + n); } else { fail++; console.log("FAIL " + n + (x ? " :: " + x : "")); } };
-const src = readFileSync(FE + "/tools/vendor_tu/combined_jts.c", "utf8");
+const src = readFileSync(FE + "/../jts-recomp/build/engine/combined.c", "utf8");
 ck("vec case repointed", src.indexOf("case 0x8865: b7_entry_8865(); break;") >= 0);
 ck("entry body present", src.indexOf("b7_entry_8865(void) {") >= 0 && src.indexOf("WR(0x19, A);") >= 0);
 function mkTape(tap) {

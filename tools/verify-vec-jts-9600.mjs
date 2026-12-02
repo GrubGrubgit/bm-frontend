@@ -19,7 +19,7 @@ const prg0 = rom.slice(16, 16 + 131072), chr = rom.slice(16 + 131072, 16 + 26214
 const bytes = readFileSync(FE + "/build/jts.wasm");
 let pass = 0, fail = 0;
 const ck = (n, c, x) => { if (c) { pass++; console.log("PASS " + n); } else { fail++; console.log("FAIL " + n + (x ? " :: " + x : "")); } };
-const src = readFileSync(FE + "/tools/vendor_tu/combined_jts.c", "utf8");
+const src = readFileSync(FE + "/../jts-recomp/build/engine/combined.c", "utf8");
 ck("9600 direct site kept", src.indexOf("b7_L9600();") >= 0);
 ck("lifted 9600 present", src.indexOf("b1_entry_9600(void) {") >= 0);
 ck("lifted 9600 loop present", src.indexOf("b1_L960B(void) {") >= 0);

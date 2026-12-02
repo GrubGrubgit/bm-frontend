@@ -1,13 +1,12 @@
 #!/bin/sh
 # build_fq.sh: FQ Phase-A wasm build (TU + APU ring + trap rewrite + freestanding).
-# Sibling fq-recomp checkout preferred; tracked vendor copy
-# tools/vendor_tu/combined_fq.c otherwise. Nothing frozen: builds current sources.
+# Live sibling fq-recomp TU only (frozen vendor_tu handover copies deleted; fail loudly).
 set -e
 cd "$(dirname "$0")/.."
 if [ -f ../fq-recomp/build/engine/combined.c ]; then
   SRC=../fq-recomp/build/engine/combined.c
 else
-  SRC=tools/vendor_tu/combined_fq.c
+  echo "missing live FQ TU (need ../fq-recomp checkout); frozen fallback removed" >&2; exit 1
 fi
 echo "fq TU source: $SRC"
 if [ -f ../fq-recomp/tools/lift/runtime.h ]; then

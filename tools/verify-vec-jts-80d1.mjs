@@ -18,7 +18,7 @@ const prg0 = rom.slice(16, 16 + 131072), chr = rom.slice(16 + 131072, 16 + 26214
 const bytes = readFileSync(FE + "/build/jts.wasm");
 let pass = 0, fail = 0;
 const ck = (n, c, x) => { if (c) { pass++; console.log("PASS " + n); } else { fail++; console.log("FAIL " + n + (x ? " :: " + x : "")); } };
-const src = readFileSync(FE + "/tools/vendor_tu/combined_jts.c", "utf8");
+const src = readFileSync(FE + "/../jts-recomp/build/engine/combined.c", "utf8");
 ck("vec case kept", src.indexOf("case 0x80D1: b7_L80D1(); break;") >= 0);
 ck("lifted 80D1 present", src.indexOf("b1_entry_80D1(void) {") >= 0);
 ck("lifted callees present", src.indexOf("b1_entry_837D(void) {") >= 0 && src.indexOf("b1_entry_84DA(void) {") >= 0);

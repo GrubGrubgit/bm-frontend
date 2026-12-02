@@ -15,7 +15,7 @@ const prg = rom.slice(16, 16 + 131072), chr = rom.slice(16 + 131072, 16 + 262144
 const bytes = readFileSync(FE + "/build/jts.wasm");
 let pass = 0, fail = 0;
 const ck = (n, c, x) => { if (c) { pass++; console.log("PASS " + n); } else { fail++; console.log("FAIL " + n + (x ? " :: " + x : "")); } };
-const src = readFileSync(FE + "/tools/vendor_tu/combined_jts.c", "utf8");
+const src = readFileSync(FE + "/../jts-recomp/build/engine/combined.c", "utf8");
 const bodies = ["b5_L85A1(void) {", "b5_L85AA(void) {", "b5_L85E7(void) {", "b5_L85F7(void) {", "b5_L85FC(void) {", "b5_L84FE(void) {", "b5_L8513(void) {", "b5_L8523(void) {", "b5_L8528(void) {", "b5_L8813(void) {"];
 for (const b of bodies) ck("lifted " + b, src.indexOf(b) >= 0);
 for (const s of ["b5_L85A1(void) { __builtin_trap", "b5_L85AA(void) { __builtin_trap", "b5_L85E7(void) { __builtin_trap", "b5_L84FE(void) { __builtin_trap", "b5_L8513(void) { __builtin_trap", "b5_L8813(void) { __builtin_trap"]) ck("stub gone " + s.slice(0, 10), src.indexOf(s) < 0);

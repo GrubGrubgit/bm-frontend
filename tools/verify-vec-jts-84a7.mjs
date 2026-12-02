@@ -13,7 +13,7 @@ const prg = rom.slice(16, 16 + 131072), chr = rom.slice(16 + 131072, 16 + 262144
 const bytes = readFileSync(FE + "/build/jts.wasm");
 let pass = 0, fail = 0;
 const ck = (n, c, x) => { if (c) { pass++; console.log("PASS " + n); } else { fail++; console.log("FAIL " + n + (x ? " :: " + x : "")); } };
-const src = readFileSync(FE + "/tools/vendor_tu/combined_jts.c", "utf8");
+const src = readFileSync(FE + "/../jts-recomp/build/engine/combined.c", "utf8");
 ck("vec case kept", src.indexOf("case 0x84A7: b5_L84A7(); break;") >= 0);
 ck("lifted body present", src.indexOf("b5_L84A7(void) {") >= 0 && src.indexOf("b5_entry_8243(); return;") >= 0);
 ck("trap stub gone", src.indexOf("b5_L84A7(void) { __builtin_trap") < 0);

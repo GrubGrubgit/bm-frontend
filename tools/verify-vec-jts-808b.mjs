@@ -17,7 +17,7 @@ const bytes = readFileSync(FE + '/build/jts.wasm');
 let pass = 0, fail = 0;
 const ck = (n, c, x) => { if (c) { pass++; console.log('PASS ' + n); } else { fail++; console.log('FAIL ' + n + (x ? ' :: ' + x : '')); } };
 // Static pins: the vec case reaches the real entry, and the entry exists.
-const src = readFileSync(FE + '/tools/vendor_tu/combined_jts.c', 'utf8');
+const src = readFileSync(FE + '/../jts-recomp/build/engine/combined.c', 'utf8');
 ck('vec case repointed', src.indexOf('case 0x808B: b7_entry_808B(); break;') >= 0);
 ck('entry body present', src.indexOf('b7_entry_808B(void) {') >= 0 && src.indexOf('WR(0xB0, A);') >= 0);
 // Dynamic harness: confirm tape (Start 240 + Start 900 + Right 940) vs control.

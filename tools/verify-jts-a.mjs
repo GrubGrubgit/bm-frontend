@@ -1,11 +1,11 @@
-// verify-jts-a.mjs: JTS Phase A proof — wasm port of the frozen combined TU
+// verify-jts-a.mjs: JTS Phase A proof — wasm port of the live sibling combined TU
 // (with the setjmp-free vendor rewrite). Usage (cwd = frontend/):
 //   JTS_SCRATCH=<empty-dir> node --stack-size=65536 tools/verify-jts-a.mjs [rom] [tape]
 // ROM defaults to build/jts-rom.nes (dev-only, git-ignored); tape defaults to
 // ../jts-recomp/tapes/jts_start.tape. JTS_REPO env overrides the jts-recomp path.
 // Checks: (1) boot determinism x2, 600f no-input, trap-free;
 // (2) tape run 600f trap-free + snap-vs-native parity (native eng_run built
-// from the frozen TU in scratch; JTS dumps live ram, so the bar is vram 0
+// from the live sibling TU in scratch; JTS dumps live ram, so the bar is vram 0
 // diffs AND ram 0 diffs); (3) video nonzero pixels + PNG to build/jts-a.png.
 // Node needs a big stack (game C-stack depth at -O0): --stack-size=65536.
 import { readFileSync, writeFileSync } from "fs";
@@ -80,7 +80,7 @@ ck(eq(a.hashes, b.hashes), "reset-determinism K=" + K);
 ck(a.trap === 0 && b.trap === 0, "trap-free no-input");
 const t = await run(K_TAPE, tape, true);
 ck(t.trap === 0, "trap-free jts_start.tape K=" + K_TAPE);
-// Native reference: build eng_run from the frozen TU in scratch, same ROM+tape.
+// Native reference: build eng_run from the live sibling TU in scratch, same ROM+tape.
 const scratch = process.env.JTS_SCRATCH;
 if (!scratch) { console.log("SKIP native-parity (no JTS_SCRATCH)"); fail = 1; }
 else {

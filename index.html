@@ -53,7 +53,7 @@ a{color:#8cf}
 </div>
 <h3>ROM loader (L1)</h3>
 <div class="shellRow"><label>game <select id="gameSel"><option value="bm">Blaster Master</option><option value="fq">Fester's Quest</option><option value="jts">Journey to Silius</option><option value="ng">Ninja Gaiden</option></select></label><span id="romStatus">ROM status: ?</span></div>
-<div class="shellRow" style="font-size:12px;opacity:0.8"><span>Each game needs its own ROM file (never shipped with the app). Enhancements: BM entrance saves + FQ auto-saves/map/menus; editor covers BM/FQ/JTS; Mesen works with all games.</span></div>
+<div class="shellRow" style="font-size:12px;opacity:0.8"><span>Each game needs its own ROM file (never shipped with the app). Enhancements: BM entrance saves + FQ auto-saves/map/menus; editor covers BM/FQ/JTS/NG; Mesen works with all games.</span></div>
 <button type="button" id="pickBtn" style="display:block;width:100%;background:#243;padding:16px;text-align:center;border:2px dashed #6c6;color:#eee;cursor:pointer">tap to pick ROM</button><input id="romInput" type="file" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden" aria-hidden="true" tabindex="-1">
 <div id="dropEl" style="margin-top:8px;padding:24px;text-align:center;border:2px dashed #666">…or drop ROM here</div>
 <div style="margin-top:8px"><button id="wipeBtn" style="padding:12px;font-size:16px">wipe cache</button></div>
@@ -205,6 +205,13 @@ a{color:#8cf}
 <div class="shellRow"><span>tile</span><canvas id="jtsChrTile" width="128" height="128" style="image-rendering:pixelated"></canvas></div>
 <div class="shellRow"><span>ink</span><span id="jtsChrInk"></span></div>
 <div class="shellRow"><label>pack name <input id="jtsPackName" type="text" size="24" placeholder="my screen edit"></label><button id="jtsSaveBtn">Save as pack</button><button id="jtsResetBtn">Reset</button><button id="jtsUndoBtn">Undo</button><button id="jtsRedoBtn">Redo</button><span id="jtsEdStatus"></span></div>
+</div>
+<div id="ngEditorCtn" hidden>
+<hr>
+<h3>NG enemy damage (D1: bank-0 table, kind-indexed)</h3>
+<div class="shellRow"><span id="ngDmgInfo"></span></div>
+<div style="overflow:auto;max-height:50vh;border:1px solid #444"><table id="ngDmgTbl" style="font-size:12px;margin:0 auto"></table></div>
+<div class="shellRow"><label>pack name <input id="ngPackName" type="text" size="24" placeholder="my damage edit"></label><button id="ngSaveBtn">Save as pack</button><button id="ngResetBtn">Reset</button><button id="ngUndoBtn">Undo</button><button id="ngRedoBtn">Redo</button><span id="ngEdStatus"></span></div>
 </div>
 <script>
 // In-app origins (WebView wrapper) must NEVER be SW-controlled: the wrapper

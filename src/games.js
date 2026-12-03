@@ -9,7 +9,7 @@ export const GAMES = {
   bm: { id: 'bm', title: 'Blaster Master', short: 'BM', wasm: 'build/game.wasm', prefix: 'bm', prgBanks: 8, chrBanks: 16, engines: ['wasm', 'mesen'], editor: true },
   fq: { id: 'fq', title: "Fester's Quest", short: 'FQ', wasm: 'build/fq.wasm', prefix: 'fq', prgBanks: 8, chrBanks: 16, engines: ['wasm', 'mesen'], editor: true },
   jts: { id: 'jts', title: 'Journey to Silius', short: 'JTS', wasm: 'build/jts.wasm', prefix: 'jts', prgBanks: 8, chrBanks: 16, engines: ['wasm', 'mesen'], editor: true },
-  ng: { id: 'ng', title: 'Ninja Gaiden', short: 'NG', wasm: 'build/ng.wasm', prefix: 'ng', prgBanks: 8, chrBanks: 16, engines: ['wasm', 'mesen'], editor: false },
+  ng: { id: 'ng', title: 'Ninja Gaiden', short: 'NG', wasm: 'build/ng.wasm', prefix: 'ng', prgBanks: 8, chrBanks: 16, engines: ['wasm', 'mesen'], editor: true },
 };
 export const GAME_ORDER = ['bm', 'fq', 'jts', 'ng'];
 export function gameDef(id) { return GAMES[id] || GAMES.bm; }

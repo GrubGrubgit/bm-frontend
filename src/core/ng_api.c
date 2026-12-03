@@ -53,6 +53,20 @@ uint32_t ng_hash(void);
 __attribute__((import_module("env"))) __attribute__((import_name("host_frame"))) void host_frame(int frame);
 static int apu_tail;
 static int ng_frame_no;
+static uint32_t dbg_f2000, dbg_f2001, dbg_f2005, dbg_fmmc;
+int ng_ppu_dbg(void) {
+  unsigned d0 = dbg_f2000 & 0xFFu;
+  unsigned d1 = dbg_f2001 & 0xFFu;
+  unsigned d5 = dbg_f2005 & 0xFFu;
+  unsigned dm = dbg_fmmc & 0xFFu;
+  return (int)(d0 | (d1 << 8) | (d5 << 16) | (dm << 24));
+}
+int ng_ev_ptr(void) { return (int)(intptr_t)ppu_ev; }
+int ng_ev_size(void) { return (int)sizeof(PpuEv); }
+int ng_ev_total(void) { return (int)ppu_ev_total; }
+int ng_ev_renders(void) { return (int)ppu_ev_renders; }
+int ng_wall_get(void) { return (int)(wall_no & 0xFFFFFFFFu); }
+int ng_ppu_ev(void) { return (int)((ppu_ev_last & 0xFFFFu) | ((ppu_ev_ovf & 0xFFFFu) << 16)); }
 static uint8_t ng_pad;
 static uint8_t ng_tape[131072];
 // Live pad OR tape replay: headless verify scripts load ng_tape and never call
@@ -64,6 +78,14 @@ static void b7_entry_F91A(void);
 static void ng_nmi_frame(void) {
   b7_entry_F91A();
   render();
+  dbg_f2000 = dbg_ppu_w2000;
+  dbg_f2001 = dbg_ppu_w2001;
+  dbg_f2005 = dbg_ppu_w2005;
+  dbg_fmmc = dbg_mmc_commit;
+  dbg_ppu_w2000 = 0;
+  dbg_ppu_w2001 = 0;
+  dbg_ppu_w2005 = 0;
+  dbg_mmc_commit = 0;
   host_frame(ng_frame_no++);
 }
 void ng_boot(void) {
@@ -77,6 +99,7 @@ void ng_boot(void) {
   cycles = 0; scx = 0; scy = 0; sc_latch = 0; ppu_addr = 0; ppu_latch = 0;
   ppu_buf = 0; oam_addr = 0; reg2000 = 0; reg2001 = 0; ppu_openbus = 0; chr0 = 0; chr1 = 0;
   mmc_shift = 0; mmc_count = 0; mmc_ctrl = 0x0C; swbank = prg[0];
+  ppu_ev_reset();
   wall_no = 0; ppu_frame = 1; synced_cyc = 0; mcpu_clk = 108; ppu_mclk = 0;
   in_nmi = 0; nmi_armed = 1; nmi_pc = 0; nmi_next_edge = 0;
   ng_frame_no = 0; ng_pad = 0;
@@ -152,43 +175,91 @@ static const uint8_t NESPAL[64][3] = {
 {0xBC,0xBC,0xFC},{0x00,0x78,0xF8},{0x00,0x58,0xF8},{0x68,0x44,0xFC},{0xD8,0x00,0xCC},{0xE4,0x00,0x58},{0xF8,0x38,0x00},{0xE4,0x5C,0x10},{0xAC,0x7C,0x00},{0x00,0xB8,0x00},{0x00,0xA8,0x00},{0x00,0xA8,0x44},{0x00,0x88,0x88},{0x00,0x00,0x00},{0x00,0x00,0x00},{0x00,0x00,0x00},
 {0xF8,0xF8,0xF8},{0x3C,0xBC,0xFC},{0x68,0x88,0xFC},{0x98,0x78,0xF8},{0xF8,0x78,0xF8},{0xF8,0x58,0x98},{0xF8,0x78,0x58},{0xFC,0xA0,0x44},{0xF8,0xB8,0x00},{0xB8,0xF8,0x18},{0x58,0xD8,0x54},{0x58,0xF8,0x98},{0x00,0xE8,0xD8},{0x78,0x78,0x78},{0x00,0x00,0x00},{0x00,0x00,0x00},
 {0xFC,0xFC,0xFC},{0xA4,0xE4,0xFC},{0xB8,0xB8,0xF8},{0xD8,0xB8,0xF8},{0xF8,0xB8,0xF8},{0xF8,0xA8,0xC0},{0xF0,0xD0,0xB0},{0xFC,0xE0,0xA8},{0xF8,0xD8,0x78},{0xD8,0xF8,0x78},{0xB8,0xF8,0xB8},{0xB8,0xF8,0xD8},{0x00,0xFC,0xFC},{0xF8,0xD8,0xF8},{0x00,0x00,0x00},{0x00,0x00,0x00}};
+static uint8_t r2000[240], r2001[240], rscx[240], rscy[240], rctrl[240], rcc0[240], rcc1[240];
+/* replay the frame's PPU event ring into per-scanline reg state.
+   Row y sees the frame-base values plus every event with scan < y
+   (an event at scan s fires while row s is drawing, so rows below it
+   are the first affected). vblank-setup events (scan 241+) never touch
+   a visible row; they become next frame's base at the wall wrap. */
+static void replay_ppu(void) {
+  int y; unsigned i;
+  uint64_t wnow = cycles / (uint64_t)CYCLES_PER_FRAME;
+  uint64_t fc = cycles % (uint64_t)CYCLES_PER_FRAME;
+  /* wall whose visible interval we render: the current wall when we render
+     during its vblank; the previous wall if the NMI fired very late. */
+  uint32_t fw = (uint32_t)wnow;
+  if (fc < (uint64_t)VBLANK_START && fw > 0) fw--;
+  for (y = 0; y < 240; y++) {
+    r2000[y] = b_reg2000; r2001[y] = b_reg2001; rscx[y] = b_scx; rscy[y] = b_scy;
+    rctrl[y] = b_ctrl; rcc0[y] = b_chr0; rcc1[y] = b_chr1;
+  }
+  for (i = 0; i < ppu_ev_head && i < 256u; i++) {
+    int s = ppu_ev[i].scan, yy, first;
+    uint32_t ew = ppu_ev[i].wall;
+    uint8_t a = ppu_ev[i].a, b = ppu_ev[i].b;
+    if (ew > fw) continue;
+    if (ew < fw) first = 0;
+    else { if (s >= 239) continue; first = s + 1; if (first < 0) first = 0; }
+    switch (ppu_ev[i].kind) {
+      case 0: for (yy = first; yy < 240; yy++) r2000[yy] = a; break;
+      case 1: for (yy = first; yy < 240; yy++) r2001[yy] = a; break;
+      case 2: for (yy = first; yy < 240; yy++) { rscx[yy] = a; rscy[yy] = b; } break;
+      case 3: for (yy = first; yy < 240; yy++) rcc0[yy] = a; break;
+      case 4: for (yy = first; yy < 240; yy++) rcc1[yy] = a; break;
+      case 5: for (yy = first; yy < 240; yy++) rctrl[yy] = a; break;
+      default: break;
+    }
+  }
+  b_reg2000 = reg2000; b_reg2001 = reg2001; b_scx = scx; b_scy = scy;
+  b_chr0 = chr0; b_chr1 = chr1; b_ctrl = mmc_ctrl;
+  ppu_ev_last = ppu_ev_head;
+  ppu_ev_head = 0;
+  ppu_ev_renders++;
+}
 static void render(void) {
+  replay_ppu();
   int mode8k = !(mmc_ctrl & 0x10);
   int b0 = mode8k ? (chr0 & 0xFE) : chr0;
   int b1 = mode8k ? (chr0 & 0xFE) : chr1;
   int bb = (reg2000 & 0x10) ? b1 : b0;
-  int sb = (reg2000 & 0x08) ? b1 : b0;
-  int spr16 = (reg2000 & 0x20) ? 1 : 0;
   int bg_en = reg2001 & 0x08;
   int spr_en = reg2001 & 0x10;
   int bg_left = reg2001 & 0x02;
-  int spr_left = reg2001 & 0x04;
   int back_idx = pal[0] & 0x3F;
   int mir = mmc_ctrl & 3;
   int base = reg2000 & 3;
   int base_x = base & 1;
   int x, y;
   for (y = 0; y < 240; y++) {
+    mode8k = !(rctrl[y] & 0x10);
+    b0 = mode8k ? (rcc0[y] & 0xFE) : rcc0[y];
+    b1 = mode8k ? (rcc0[y] & 0xFE) : rcc1[y];
+    bb = (r2000[y] & 0x10) ? b1 : b0;
+    mir = rctrl[y] & 3;
+    base = r2000[y] & 3;
+    base_x = base & 1;
+    bg_en = r2001[y] & 0x08;
+    bg_left = r2001[y] & 0x02;
     for (x = 0; x < 256; x++) {
       int vx, vy, nt, tx, ty, base_vram;
       if (mir == 2) {
-        vx = (base_x * 256 + scx + x) % 512;
-        vy = (scy + y) % 240;
+        vx = (base_x * 256 + rscx[y] + x) % 512;
+        vy = (rscy[y] + y) % 240;
         nt = (vx >= 256) ? 1 : 0;
         tx = (vx & 255) >> 3; ty = vy >> 3;
         base_vram = nt ? 0x400 : 0x000;
       } else if (mir == 3) {
         int base_y = (base >> 1) & 1;
-        vx = (scx + x) & 255;
-        vy = (base_y * 240 + scy + y) % 480;
+        vx = (rscx[y] + x) & 255;
+        vy = (base_y * 240 + rscy[y] + y) % 480;
         nt = (vy >= 240) ? 1 : 0;
         tx = vx >> 3; ty = (nt ? (vy - 240) : vy) >> 3;
         base_vram = nt ? 0x400 : 0x000;
       } else if (mir == 1) {
-        vx = (scx + x) & 255; vy = (scy + y) % 240;
+        vx = (rscx[y] + x) & 255; vy = (rscy[y] + y) % 240;
         tx = vx >> 3; ty = vy >> 3; base_vram = 0x400;
       } else {
-        vx = (scx + x) & 255; vy = (scy + y) % 240;
+        vx = (rscx[y] + x) & 255; vy = (rscy[y] + y) % 240;
         tx = vx >> 3; ty = vy >> 3; base_vram = 0x000;
       }
       int t = vram[base_vram + ty * 32 + tx];
@@ -212,29 +283,36 @@ static void render(void) {
     for (s = 63; s >= 0; s--) {
       int oy = oam[s * 4];
       int ti, at, ox;
-      int hh, palb, fx, fy, r;
+      int hh, palb, fx, fy, r, h_entry;
       if (oy >= 0xEF) continue;
       ti = oam[s * 4 + 1];
       at = oam[s * 4 + 2];
       ox = oam[s * 4 + 3];
-      hh = spr16 ? 16 : 8;
+      { int orow = oy + 1; if (orow < 0) orow = 0; if (orow > 239) orow = 239; hh = (r2000[orow] & 0x20) ? 16 : 8; }
+      h_entry = hh;
       palb = at & 3; fx = at & 0x40; fy = at & 0x80;
-      for (r = 0; r < hh; r++) {
-        int rr = fy ? (hh - 1 - r) : r;
-        int t2, off, lo, hi, yy, q;
-        if (spr16) {
-          int bank4k;
-          if (mode8k) bank4k = (chr0 & 0xFE) + (ti & 1);
-          else bank4k = (ti & 1) ? chr1 : chr0;
+      for (r = 0; r < h_entry; r++) {
+        int yy = oy + 1 + r;
+        int hh_row, rr, t2, off, lo, hi, q;
+        if (yy < 0 || yy >= 240) continue;
+        hh_row = (r2000[yy] & 0x20) ? 16 : 8;
+        rr = fy ? (hh_row - 1 - r) : r;
+        if (r2000[yy] & 0x20) {
+          int bank4k, m8 = !(rctrl[yy] & 0x10);
+          int rb0 = m8 ? (rcc0[yy] & 0xFE) : rcc0[yy];
+          int rb1 = m8 ? (rcc0[yy] & 0xFE) : rcc1[yy];
+          if (m8) bank4k = rb0 + (ti & 1);
+          else bank4k = (ti & 1) ? rb1 : rb0;
           t2 = (ti & 0xFE) + (rr >> 3);
           off = bank4k * 0x1000 + t2 * 16;
         } else {
+          int m8 = !(rctrl[yy] & 0x10);
+          int sb0 = m8 ? (rcc0[yy] & 0xFE) : rcc0[yy];
+          int sb1 = m8 ? (rcc0[yy] & 0xFE) : rcc1[yy];
           t2 = ti;
-          off = sb * 0x1000 + t2 * 16;
+          off = (((r2000[yy] & 0x08) ? sb1 : sb0)) * 0x1000 + t2 * 16;
         }
         lo = chr[off + (rr & 7)]; hi = chr[off + (rr & 7) + 8];
-        yy = oy + 1 + r;
-        if (yy < 0 || yy >= 240) continue;
         {
           int t, cnt8 = 0;
           for (t = 0; t < s; t++) {
@@ -248,7 +326,7 @@ static void render(void) {
           int cc = fx ? (7 - q) : q;
           int v = ((lo >> (7 - cc)) & 1) | ((((hi >> (7 - cc)) & 1) << 1));
           int xx = ox + q;
-          if (v && xx >= 0 && xx < 256 && (spr_left || xx >= 8)) {
+          if (v && xx >= 0 && xx < 256 && ((r2001[yy] & 0x04) || xx >= 8)) {
             if ((at & 0x20) && bg_opaque[yy * 256 + xx]) continue;
             {
               int idx2 = pal[16 + palb * 4 + v] & 0x3F;

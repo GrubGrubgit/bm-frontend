@@ -44,3 +44,44 @@ export function serializeDamage(values) {
 export function isSafeDamageValue(v) {
   return Number.isInteger(v) && v >= 0 && v <= 255;
 }
+// NG enemy HP table (RE.md D2, DONE): PRG bank 0 file offset 0x3530,
+// 48 bytes, kind-indexed (kinds 00-47). Spawn code copies table[kind] into
+// the slot HP byte ($0490+X) at all 17 bank7 spawn sites (LDA $B530,Y);
+// sword hits decrement it by 1 (b7_LDEB3 SBC #$01) and death fires on
+// borrow (b7_entry_DF3A); b7_entry_D492 tiers behavior/score on HP
+// thresholds 10/5. Hits-to-kill = HP+1 (HP 0 = 1-hit kill: birds,
+// boxers; barbarian kind 0x17 = 16; kinds 0x21/0x22 = 128 boss-tier).
+// Kinds 44-47 read 0xFF (unused, never spawn); kinds 48-49 have no entry
+// (their bytes are D1's first two damage bytes, never read as HP).
+// Live-confirmed: stage-1-1 spawns kinds 03/09/04/13 all with HP 0.
+export const NGHP_BANK = 0;
+export const NGHP_OFF = 0x3530;
+export const NGHP_COUNT = 48;
+export function parseHp(bank0) {
+  const errors = [];
+  if (!(bank0 instanceof Uint8Array) || bank0.length !== 16384) {
+    errors.push("bank0:need-16K");
+    return { ok: false, values: null, errors };
+  }
+  const values = Array.from(bank0.slice(NGHP_OFF, NGHP_OFF + NGHP_COUNT));
+  if (values.length !== NGHP_COUNT) {
+    errors.push("table:short");
+    return { ok: false, values: null, errors };
+  }
+  return { ok: true, values, errors };
+}
+export function serializeHp(values) {
+  if (!Array.isArray(values) || values.length !== NGHP_COUNT) throw new Error("hp:count");
+  const o = new Uint8Array(NGHP_COUNT);
+  for (let i = 0; i < NGHP_COUNT; i++) {
+    const v = values[i] | 0;
+    if (v < 0 || v > 255) throw new Error("hp:range:" + i);
+    o[i] = v;
+  }
+  return o;
+}
+// Stock uses 0/2/16/32/128/255; any byte is data-safe (copied to slot RAM,
+// decremented, never executed).
+export function isSafeHpValue(v) {
+  return Number.isInteger(v) && v >= 0 && v <= 255;
+}

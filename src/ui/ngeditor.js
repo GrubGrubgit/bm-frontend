@@ -1,8 +1,9 @@
-// NG enemy damage editor (table UI over src/pack/ngstats.js D1).
-// Kind-indexed damage bytes (bank 0 +0x3560, 50 kinds); Save-as-pack writes
-// one prg overlay patch, active immediately via the pack selector.
+// NG enemy damage+HP editor (table UI over src/pack/ngstats.js D1/D2).
+// Kind-indexed damage bytes (bank 0 +0x3560, 50 kinds) and HP bytes
+// (bank 0 +0x3530, 48 kinds 00-47); Save-as-pack writes one prg overlay
+// patch per changed table, active immediately via the pack selector.
 // DOM: static ngEditorCtn block in index.html, rows rendered dynamically.
-import { parseDamage, serializeDamage, isSafeDamageValue, ngKindLabel, NGDMG_COUNT, NGDMG_BANK, NGDMG_OFF } from "../pack/ngstats.js";
+import { parseDamage, serializeDamage, isSafeDamageValue, ngKindLabel, NGDMG_COUNT, NGDMG_BANK, NGDMG_OFF, parseHp, serializeHp, isSafeHpValue, NGHP_COUNT, NGHP_BANK, NGHP_OFF } from "../pack/ngstats.js";
 import { makePatch, newCustomId } from "../pack/overlay.js";
 import { saveCustomPack } from "../pack/store.js";
 let api = null;
@@ -13,7 +14,7 @@ function say(m) {
   if (s) s.textContent = String(m);
   try { if (api) api.log("ngeditor: " + m); } catch (e) {}
 }
-function snapState() { return { values: S.values.slice() }; }
+function snapState() { return { dmg: S.dmg.slice(), hp: S.hp.slice() }; }
 function pushHist(label) {
   if (!S) return;
   try {
@@ -34,32 +35,57 @@ export function undoNg() {
   try {
     S.redo.push(snapState());
     const h = S.undo.pop();
-    S.values = h.snap.values.slice();
+    S.dmg = h.snap.dmg.slice(); S.hp = h.snap.hp.slice();
   } catch (e) { return false; }
   updateHistBtns(); render(); return true;
 }
 export function redoNg() {
-  if (!S || !S.redo.length) return false;
+  if (!S || !S.undo.length) return false;
   try {
     S.undo.push(snapState());
     const h = S.redo.pop();
-    S.values = h.snap.values.slice();
+    S.dmg = h.snap.dmg.slice(); S.hp = h.snap.hp.slice();
   } catch (e) { return false; }
   updateHistBtns(); render(); return true;
+}
+function dirty() {
+  return S.dmg.some((x, j) => x !== S.dmgBase[j]) || S.hp.some((x, j) => x !== S.hpBase[j]);
+}
+function numInput(row, kind, arr, base, safe, isHp) {
+  const inp = document.createElement("input");
+  inp.type = "number"; inp.min = "0"; inp.max = "255";
+  inp.value = String(arr[kind]);
+  inp.style.cssText = "width:56px";
+  inp.dataset.kind = String(kind);
+  let pendSnap = null;
+  inp.addEventListener("focus", () => { pendSnap = snapState(); });
+  inp.addEventListener("change", () => {
+    const k = parseInt(inp.dataset.kind, 10);
+    let v = Math.round(Number(inp.value));
+    if (!Number.isFinite(v)) v = base[k];
+    v = Math.max(0, Math.min(255, v | 0));
+    if (!safe(v)) v = base[k];
+    if (pendSnap) { S.undo.push({ label: (isHp ? "hp " : "dmg ") + k, snap: pendSnap }); if (S.undo.length > 60) S.undo.shift(); S.redo.length = 0; pendSnap = null; }
+    arr[k] = v;
+    inp.value = String(v);
+    updateHistBtns();
+    const inf = el("ngDmgInfo");
+    if (inf) inf.textContent = dirty() ? "modified (unsaved)" : "stock tables (dmg 50 + hp 48 kinds)";
+  });
+  return inp;
 }
 function render() {
   const t = el("ngDmgTbl");
   if (!t || !S) return;
   while (t.firstChild) t.removeChild(t.firstChild);
   const head = document.createElement("tr");
-  for (const h of ["kind", "enemy", "dmg", "stock"]) {
+  for (const h of ["kind", "enemy", "dmg", "hp", "stock"]) {
     const th = document.createElement("th");
     th.textContent = h;
     th.style.cssText = "padding:2px 8px";
     head.appendChild(th);
   }
   t.appendChild(head);
-  let pendSnap = null;
   for (let i = 0; i < NGDMG_COUNT; i++) {
     const tr = document.createElement("tr");
     const tdK = document.createElement("td");
@@ -70,50 +96,43 @@ function render() {
     tdN.textContent = ngKindLabel(i);
     tdN.style.cssText = "padding:2px 8px;text-align:left";
     tr.appendChild(tdN);
-    const tdV = document.createElement("td");
-    const inp = document.createElement("input");
-    inp.type = "number"; inp.min = "0"; inp.max = "255";
-    inp.value = String(S.values[i]);
-    inp.style.cssText = "width:64px";
-    inp.dataset.kind = String(i);
-    inp.addEventListener("focus", () => { pendSnap = snapState(); });
-    inp.addEventListener("change", () => {
-      const k = parseInt(inp.dataset.kind, 10);
-      let v = Math.round(Number(inp.value));
-      if (!Number.isFinite(v)) v = S.base[k];
-      v = Math.max(0, Math.min(255, v | 0));
-      if (!isSafeDamageValue(v)) v = S.base[k];
-      if (pendSnap) { S.undo.push({ label: "kind " + k, snap: pendSnap }); if (S.undo.length > 60) S.undo.shift(); S.redo.length = 0; pendSnap = null; }
-      S.values[k] = v;
-      inp.value = String(v);
-      updateHistBtns();
-      const inf = el("ngDmgInfo");
-      if (inf) inf.textContent = S.values.some((x, j) => x !== S.base[j]) ? "modified (unsaved)" : "stock damage table (50 kinds)";
-    });
-    tdV.appendChild(inp);
-    tr.appendChild(tdV);
+    const tdD = document.createElement("td");
+    tdD.appendChild(numInput(tr, i, S.dmg, S.dmgBase, isSafeDamageValue, false));
+    tr.appendChild(tdD);
+    const tdH = document.createElement("td");
+    if (i < NGHP_COUNT) tdH.appendChild(numInput(tr, i, S.hp, S.hpBase, isSafeHpValue, true));
+    else tdH.textContent = "-";
+    tr.appendChild(tdH);
     const tdS = document.createElement("td");
-    tdS.textContent = String(S.base[i]);
+    tdS.textContent = String(S.dmgBase[i]) + (i < NGHP_COUNT ? "/" + S.hpBase[i] : "");
     tdS.style.cssText = "padding:2px 8px;color:#9c9";
     tr.appendChild(tdS);
+    t.appendChild(tr);
   }
   const inf = el("ngDmgInfo");
-  if (inf) inf.textContent = S.values.some((x, j) => x !== S.base[j]) ? "modified (unsaved)" : "stock damage table (50 kinds)";
+  if (inf) inf.textContent = dirty() ? "modified (unsaved)" : "stock tables (dmg 50 + hp 48 kinds)";
 }
 async function saveAsPack() {
   const nameEl = el("ngPackName");
-  const name = ((nameEl && nameEl.value) || "").trim().slice(0, 80) || ("ng-damage-" + Date.now().toString(36));
+  const name = ((nameEl && nameEl.value) || "").trim().slice(0, 80) || ("ng-stats-" + Date.now().toString(36));
   try {
     if (!S || !S.stock) throw new Error("no stock pack (pick a ROM first)");
-    const bytes = serializeDamage(S.values);
-    const base = S.stock.prg[NGDMG_BANK].slice(NGDMG_OFF, NGDMG_OFF + NGDMG_COUNT);
-    let same = bytes.length === base.length;
-    if (same) for (let i = 0; i < bytes.length; i++) if (bytes[i] !== base[i]) { same = false; break; }
-    if (same) { say("no changes to save"); return; }
-    const patches = [makePatch("prg", NGDMG_BANK, NGDMG_OFF, bytes)];
+    const patches = [];
+    const dBytes = serializeDamage(S.dmg);
+    const dBase = S.stock.prg[NGDMG_BANK].slice(NGDMG_OFF, NGDMG_OFF + NGDMG_COUNT);
+    let dSame = true;
+    for (let i = 0; i < dBytes.length; i++) if (dBytes[i] !== dBase[i]) { dSame = false; break; }
+    if (!dSame) patches.push(makePatch("prg", NGDMG_BANK, NGDMG_OFF, dBytes));
+    const hBytes = serializeHp(S.hp);
+    const hBase = S.stock.prg[NGHP_BANK].slice(NGHP_OFF, NGHP_OFF + NGHP_COUNT);
+    let hSame = true;
+    for (let i = 0; i < hBytes.length; i++) if (hBytes[i] !== hBase[i]) { hSame = false; break; }
+    if (!hSame) patches.push(makePatch("prg", NGHP_BANK, NGHP_OFF, hBytes));
+    if (!patches.length) { say("no changes to save"); return; }
     const id = newCustomId();
-    const doc = { customVersion: 1, id, name, baseCrc: S.stock.meta.crc32, patches, editorVersion: "nge1", builtAt: new Date().toISOString() };
-    await saveCustomPack(doc);
+    const doc = { customVersion: 1, id, name, baseCrc: S.stock.meta.crc32, patches, editorVersion: "nge2", builtAt: new Date().toISOString() };
+    if (api.saveCustomPack) await api.saveCustomPack(doc);
+    else await saveCustomPack(doc);
     try { await api.refreshPacks(); } catch (e) {}
     try { if (api.setPack) api.setPack(id); } catch (e2) {}
     say("saved pack " + name + " [" + id + "] (now active)");
@@ -122,7 +141,7 @@ async function saveAsPack() {
 function resetToStock() {
   if (!S) return;
   pushHist("reset");
-  S.values = S.base.slice();
+  S.dmg = S.dmgBase.slice(); S.hp = S.hpBase.slice();
   render();
   say("reset to stock");
 }
@@ -133,8 +152,10 @@ export async function openNGEditor(a, opts) {
   if (!stock) { say("Pick a ROM on the play page first - the editor needs the stock pack."); return false; }
   const parsed = parseDamage(stock.prg[NGDMG_BANK]);
   if (!parsed.ok) { say("damage parse failed: " + parsed.errors.join(" ")); return false; }
+  const parsedH = parseHp(stock.prg[NGHP_BANK]);
+  if (!parsedH.ok) { say("hp parse failed: " + parsedH.errors.join(" ")); return false; }
   try { const cc = document.getElementById("ngEditorCtn"); if (cc) cc.hidden = false; } catch (e) {}
-  S = { stock, base: parsed.values.slice(), values: parsed.values.slice(), undo: [], redo: [] };
+  S = { stock, dmgBase: parsed.values.slice(), dmg: parsed.values.slice(), hpBase: parsedH.values.slice(), hp: parsedH.values.slice(), undo: [], redo: [] };
   render();
   updateHistBtns();
   try {
@@ -143,7 +164,7 @@ export async function openNGEditor(a, opts) {
     const un = el("ngUndoBtn"); if (un) un.onclick = () => { undoNg(); };
     const rd = el("ngRedoBtn"); if (rd) rd.onclick = () => { redoNg(); };
   } catch (e) {}
-  say("damage table loaded (kinds 00-43 deal 1-3; 44-49 unused FF)");
+  say("stats loaded (dmg kinds 00-43 deal 1-3; hp 0 = 1-hit kill, barbarian 16)");
   return true;
 }
 export function closeNGEditor() {

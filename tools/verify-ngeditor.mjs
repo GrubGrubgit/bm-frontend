@@ -33,7 +33,7 @@ const ed = await import("../src/ui/ngeditor.js");
 ck("open", await ed.openNGEditor(api, { game: "ng" }));
 const tbl = byId.ngDmgTbl;
 ck("51 rows (head+50)", tbl.children.length === 51, "got=" + tbl.children.length);
-ck("head cols", tbl.children[0].children.length === 5);
+ck("head cols kind/enemy/dmg/hp/def/stock", tbl.children[0].children.length === 6);
 const row11 = tbl.children[1 + 11].children;
 ck("row11 dmg input", row11[2].children[0].value === "3");
 ck("row11 hp input", row11[3].children[0].value === "0");

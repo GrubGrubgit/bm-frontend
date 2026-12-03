@@ -2,7 +2,7 @@
 import { DB_NAME, STORES } from "./schema.js";
 // Phase B per-game IDB namespaces. BM keeps the legacy keys ('v1', 'id',
 // 'slot-N::pack', 'entrance-N::pack', 'visits::pack') so existing caches and
-// saves keep loading; FQ/JTS get game-infixed keys. Save-load falls back
+// saves keep loading; FQ/JTS/NG get game-infixed keys. Save-load falls back
 // new -> legacy-pack -> bare slot so nothing ever orphans.
 export function packKey(game) {
   if (typeof game === 'string' && game && game !== 'bm' && /^[A-Za-z0-9-]+$/.test(game)) return 'v1-' + game;
@@ -18,8 +18,8 @@ export function gameInfix(game) {
 }
 export function keyGame(key) {
   var parts = String(key).split('::');
-  if (parts.length >= 3 && (parts[1] === 'fq' || parts[1] === 'jts')) return parts[1];
-  if (parts.length >= 2 && parts[0] === 'visits' && (parts[1] === 'fq' || parts[1] === 'jts')) return parts[1];
+  if (parts.length >= 3 && (parts[1] === 'fq' || parts[1] === 'jts' || parts[1] === 'ng')) return parts[1];
+  if (parts.length >= 2 && parts[0] === 'visits' && (parts[1] === 'fq' || parts[1] === 'jts' || parts[1] === 'ng')) return parts[1];
   return 'bm';
 }
 
@@ -61,7 +61,7 @@ export async function wipeAll() {
   db.close();
 }
 // Phase B: per-game wipe. BM (legacy unmarked keys) owns every save key
-// that is not explicitly fq/jts-marked; fq/jts wipes only touch their own
+// that is not explicitly fq/jts/ng-marked; non-BM wipes only touch their own
 // infix-marked keys plus their pack/rom entries. wipeAll (full clear) stays
 // for the headless L1 self-tests.
 export async function wipeGame(game) {

@@ -47,6 +47,14 @@ static uint8_t stage[131072];
 uint8_t chr[131072];
 uint8_t framebuf[256 * 240 * 4];
 static uint8_t bg_opaque[256 * 240];
+uint8_t fq_pad_filter(uint64_t f, uint8_t live);
+void fq_thaw_maybe(void);
+void fq_menu_tick(void);
+void fq_menu_draw(void);
+static void fq_map_blits(void);
+void fq_frozen_restore(void);
+static void fq_menu_boot_reset(void);
+void fq_boot_clear(void);
 static int menu_phase, pmenu_phase, ev5_phase, ev5_snap_taken;
 static void render(void);
 __attribute__((import_module("env"))) __attribute__((import_name("host_frame"))) void host_frame(int frame);
@@ -58,10 +66,15 @@ static uint8_t fq_tape[131072];
 // fq_set_pad (fq_pad stays 0, so tape replay is bit-exact); the shipped shell
 // never writes fq_tape (zeros, so the live pad passes through untouched).
 // Previously fq_pad was write-only and all live input died here.
-static uint8_t fq_pad_fn(uint64_t f) { return (f < 131072 ? fq_tape[(int)f] : 0) | fq_pad; }
+static uint8_t fq_pad_fn(uint64_t f) { uint8_t live = (f < 131072 ? fq_tape[(int)f] : 0) | fq_pad; return fq_pad_filter(f, live); }
 static void fq_nmi_frame(void) {
+  fq_thaw_maybe();
+  fq_frozen_restore();
   b7_entry_C364();
+  fq_menu_tick();
+  fq_menu_draw();
   render();
+  fq_map_blits();
   host_frame(fq_frame_no++);
 }
 void fq_boot(void) {
@@ -79,6 +92,8 @@ void fq_boot(void) {
   fq_frame_no = 0; fq_pad = 0;
   apu_head = 0; apu_tail = 0;
   fq_trap_seen = 0; fq_trap_name[0] = 0;
+  fq_menu_boot_reset();
+  fq_boot_clear();
   pad_sample_fn = fq_pad_fn;
   nmi_fire_fn = fq_nmi_frame;
   b7_entry_FFF3();
@@ -138,7 +153,7 @@ static void render(void) {
   int b0 = mode8k ? (chr0 & 0xFE) : chr0;
   int b1 = mode8k ? (chr0 & 0xFE) : chr1;
   int bb = (reg2000 & 0x10) ? b1 : b0;
-  if (menu_phase || pmenu_phase || (ev5_phase && ev5_snap_taken)) bb = 7; /* modal NT is cleared+text-only: force the E0 font page */
+  if (menu_phase || pmenu_phase || (ev5_phase && ev5_snap_taken)) bb = 7; /* modal NT is cleared+text-only: neutral bank for cleared modal NT (menu text is post-render pixels) */
   int sb = (reg2000 & 0x08) ? b1 : b0;
   int spr16 = (reg2000 & 0x20) ? 1 : 0;
   int bg_en = reg2001 & 0x08;
@@ -264,3 +279,4 @@ uint32_t fq_hash(void) {
   h ^= chr0; h *= 16777619u; h ^= chr1; h *= 16777619u; h ^= mmc_ctrl; h *= 16777619u;
   return h;
 }
+#include "fq_enhance.c"

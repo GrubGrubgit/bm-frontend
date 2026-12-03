@@ -216,7 +216,7 @@ a{color:#8cf}
 <script>
 // In-app origins (WebView wrapper) must NEVER be SW-controlled: the wrapper
 // serves COOP/COEP/CORP itself, and a stale SW breaks cross-origin isolation.
-var INAPP = /[?&]inapp=1/.test(location.search); window.__INAPP = INAPP; if (INAPP) {
+var INAPP = /[?&]inapp=1/.test(location.search) || !!window.cordova || location.protocol === 'file:' || location.hostname === 'localhost'; window.__INAPP = INAPP; if (INAPP) {
   if ("serviceWorker" in navigator) {
     if (navigator.serviceWorker.controller) {
       navigator.serviceWorker.getRegistrations().then(function (rs) { rs.forEach(function (r) { r.unregister(); }); setTimeout(function () { location.reload(); }, 500); }).catch(function () {});

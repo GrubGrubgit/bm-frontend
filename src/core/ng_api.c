@@ -355,12 +355,4 @@ uint32_t ng_hash(void) {
   h ^= chr0; h *= 16777619u; h ^= chr1; h *= 16777619u; h ^= mmc_ctrl; h *= 16777619u;
   return h;
 }
-int ng_bankhist_ptr(void) { return (int)(intptr_t)bankhist; }
-int ng_bankpc_ptr(void) { return (int)(intptr_t)bankpc; }
-int ng_mmc_log_ptr(void) { return (int)(intptr_t)mmc_log; }
-int ng_mmc_log_head(void) { return (int)mmc_log_head; }
 int ng_apu_head(void) { return (int)apu_head; }
-int ng_spawn_ptr(void) { return (int)(intptr_t)spawn_log; }
-int ng_spawn_head(void) { return (int)spawn_head; }
-int ng_watch_ptr(void) { return (int)(intptr_t)watch_log; }
-int ng_watch_head(void) { return (int)watch_head; }

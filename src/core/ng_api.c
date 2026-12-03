@@ -355,3 +355,7 @@ uint32_t ng_hash(void) {
   h ^= chr0; h *= 16777619u; h ^= chr1; h *= 16777619u; h ^= mmc_ctrl; h *= 16777619u;
   return h;
 }
+int ng_bankhist_ptr(void) { return (int)(intptr_t)bankhist; }
+int ng_bankpc_ptr(void) { return (int)(intptr_t)bankpc; }
+int ng_mmc_log_ptr(void) { return (int)(intptr_t)mmc_log; }
+int ng_mmc_log_head(void) { return (int)mmc_log_head; }

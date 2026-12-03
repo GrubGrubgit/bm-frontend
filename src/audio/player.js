@@ -21,6 +21,7 @@ export class ApuPlayer {
     this.gain.gain.value = this.muted ? 0 : this.volume;
     this.node = new AudioWorkletNode(this.ctx, "bm-apu-voice");
     this.node.port.onmessage = (e) => { if (e.data && e.data.t === "fed") this.lastFed = e.data.f; };
+    try { if (this._dmc && this._dmc.length) this.node.port.postMessage({ t: "dmc", b: this._dmc }); } catch (eD) {}
     this.node.connect(this.gain);
     this.gain.connect(this.ctx.destination);
     if (this.ctx.state === "suspended") await this.ctx.resume();
@@ -44,6 +45,12 @@ export class ApuPlayer {
     this.muted = !!m;
     if (this.gain) this.gain.gain.value = this.muted ? 0 : this.volume;
     return this.muted;
+  }
+  setDmcMemory(u8) {
+    const b = (u8 instanceof Uint8Array) ? u8 : Uint8Array.from(u8 || []);
+    this._dmc = b;
+    if (this.node) { try { this.node.port.postMessage({ t: "dmc", b: b }); } catch (e) {} }
+    return b.length;
   }
   async workletStats() {
     if (!this.node) return { fed: -1, fifo: 0, gaps: 0 };

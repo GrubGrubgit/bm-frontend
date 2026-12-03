@@ -539,6 +539,15 @@ function ensurePcm() {
   if (!pcmPlayer) pcmPlayer = new PcmPlayer();
   return pcmPlayer;
 }
+// DMC drums read PRG bytes at CPU $C000-$FFFF (fixed bank = last PRG bank).
+// Push it to the worklet stream on every spawn so enables render real audio.
+function pushDmcMemory() {
+  try {
+    if (!audioPlayer || !l2pack || !l2pack.prg || !l2pack.prg.length) return;
+    const fixed = l2pack.prg[l2pack.prg.length - 1];
+    if (fixed && fixed.length === 16384) audioPlayer.setDmcMemory(fixed);
+  } catch (e) {}
+}
 window.BM.audioUnlock = function () { return ensureAudio().unlock(); };
 window.BM.pcmUnlock = function () { return ensurePcm().unlock(); };
 window.BM.audioVolume = function (v) { return ensureAudio().setVolume(v); };
@@ -1052,6 +1061,7 @@ async function shellStart() {
   try { clearTrapBanner(); } catch (e) {}
   window.__bmStaticHint = false; window.__bmStaticN = 0;
   try { if (audioPlayer) audioPlayer.reset(); } catch (e) {}
+  try { pushDmcMemory(); } catch (eDmc) {}
   try { if (pcmPlayer) pcmPlayer.reset(); } catch (e2) {}
   try { await ((l2host === mesenHost) ? ensurePcm().unlock() : ensureAudio().unlock()); syncAudioToPrefs(); }
   catch (e) { shellLog("audio locked: " + String((e && e.message) || e).slice(0, 60)); }
@@ -1085,6 +1095,7 @@ async function shellStop() {
   } catch (_eFall) {}
   try { l2host.terminate(); } catch (e) {}
   try { if (audioPlayer) audioPlayer.reset(); } catch (e) {}
+  try { pushDmcMemory(); } catch (eDmc) {}
   try { if (pcmPlayer) pcmPlayer.reset(); } catch (e2) {}
   pauseBtn.textContent = "Pause";
   shellLog("stop");
@@ -1125,6 +1136,7 @@ async function shellReset() {
   try { clearTrapBanner(); } catch (e) {}
   window.__bmStaticHint = false; window.__bmStaticN = 0;
   try { if (audioPlayer) audioPlayer.reset(); } catch (e) {}
+  try { pushDmcMemory(); } catch (eDmc) {}
   try { if (pcmPlayer) pcmPlayer.reset(); } catch (e2) {}
   ensureVideo();
   video.upload(l2host.videoBytes());
@@ -1154,6 +1166,7 @@ async function shellLoad(slot) {
   replayProgress.last = -1;
   const f = await l2host.load(s, replayProgress);
   try { if (audioPlayer) audioPlayer.reset(); } catch (e) {}
+  try { pushDmcMemory(); } catch (eDmc) {}
   try { if (pcmPlayer) pcmPlayer.reset(); } catch (e2) {}
   ensureVideo();
   video.upload(l2host.videoBytes());
@@ -1724,6 +1737,7 @@ async function replayToggleRecord() {
     try { clearTrapBanner(); } catch (e) {}
     window.__bmStaticHint = false; window.__bmStaticN = 0;
     try { if (audioPlayer) audioPlayer.reset(); } catch (e2) {}
+    try { pushDmcMemory(); } catch (eDmc2) {}
     try { if (pcmPlayer) pcmPlayer.reset(); } catch (e3) {}
     ensureVideo();
     video.upload(l2host.videoBytes());
@@ -1952,6 +1966,11 @@ function getJTSMod() {
   if (!jtsEditorModPromise) jtsEditorModPromise = import("./ui/jtseditor.js");
   return jtsEditorModPromise;
 }
+let ngEditorModPromise = null;
+function getNGMod() {
+  if (!ngEditorModPromise) ngEditorModPromise = import("./ui/ngeditor.js");
+  return ngEditorModPromise;
+}
 function editorApiObj() {
   return {
     log: shellLog,
@@ -2000,13 +2019,13 @@ function ensureEditorHeader() {
   return h;
 }
 function eachPlayEl(fn) {
-  const ids = ["shellGrid", "playCtn", "touchCtn", "gameCanvas", "pickBtn", "romInput", "dropEl", "wipeBtn", "metaEl", "logEl", "shellStatus", "probeEl", "tweaksCtn", "fqTweaksCtn", "jtsTweaksCtn", "ngTweaksCtn", "enhanceCtn", "gameSel", "romStatus"];
+  const ids = ["shellGrid", "playCtn", "touchCtn", "gameCanvas", "pickBtn", "romInput", "dropEl", "wipeBtn", "metaEl", "logEl", "shellStatus", "probeEl", "tweaksCtn", "fqTweaksCtn", "jtsTweaksCtn", "ngTweaksCtn", "enhanceCtn", "fqEnhanceCtn", "gameSel", "romStatus"];
   for (const id of ids) {
     const e = document.getElementById(id);
     if (e && !e.closest("#editorCtn") && !e.closest("#editorHeader")) fn(e);
   }
   document.querySelectorAll(".shellRow").forEach((e) => {
-    if (!e.closest("#editorCtn") && !e.closest("#fqEditorCtn") && !e.closest("#jtsEditorCtn")) fn(e);
+    if (!e.closest("#editorCtn") && !e.closest("#fqEditorCtn") && !e.closest("#jtsEditorCtn") && !e.closest("#ngEditorCtn")) fn(e);
   });
   document.querySelectorAll("h3").forEach((e) => {
     if (e.closest("#editorCtn")) return;
@@ -2049,19 +2068,20 @@ function setEditorView(on) {
     try {
       if (fqEditorModPromise) getFQMod().then((mod) => { try { mod.closeFQEditor(); } catch (e) {} }).catch(() => {});
       if (jtsEditorModPromise) getJTSMod().then((mod) => { try { mod.closeJTSEditor(); } catch (e) {} }).catch(() => {});
+      if (ngEditorModPromise) getNGMod().then((mod) => { try { mod.closeNGEditor(); } catch (e) {} }).catch(() => {});
     } catch (e2) {}
-    for (const cid of ["editorCtn", "fqEditorCtn", "jtsEditorCtn"]) { try { const ctn = document.getElementById(cid); if (ctn) ctn.hidden = true; } catch (e3) {} }
+    for (const cid of ["editorCtn", "fqEditorCtn", "jtsEditorCtn", "ngEditorCtn"]) { try { const ctn = document.getElementById(cid); if (ctn) ctn.hidden = true; } catch (e3) {} }
   }
   try { window.scrollTo(0, 0); } catch (e) {}
 }
 async function openEditorView() {
   const g0 = activeGame();
-  if (g0 === "fq" || g0 === "jts") {
+  if (g0 === "fq" || g0 === "jts" || g0 === "ng") {
     setEditorView(true);
     try {
-      const mod = g0 === "fq" ? await getFQMod() : await getJTSMod();
-      const ok = g0 === "fq" ? await mod.openFQEditor(editorApiObj(), { game: g0 }) : await mod.openJTSEditor(editorApiObj(), { game: g0 });
-      try { const hs = document.getElementById("editorHeaderStatus"); if (hs) hs.textContent = g0 === "fq" ? "fq waves" : "jts screens"; } catch (e) {}
+      const mod = g0 === "fq" ? await getFQMod() : (g0 === "jts" ? await getJTSMod() : await getNGMod());
+      const ok = g0 === "fq" ? await mod.openFQEditor(editorApiObj(), { game: g0 }) : (g0 === "jts" ? await mod.openJTSEditor(editorApiObj(), { game: g0 }) : await mod.openNGEditor(editorApiObj(), { game: g0 }));
+      try { const hs = document.getElementById("editorHeaderStatus"); if (hs) hs.textContent = g0 === "fq" ? "fq waves" : (g0 === "jts" ? "jts screens" : "ng damage"); } catch (e) {}
       if (!ok) shellLog("editor: pick a ROM on the play page first (Back returns)");
     } catch (e) { shellLog("editor err " + String((e && e.message) || e).slice(0, 120)); }
     return;
@@ -2287,6 +2307,7 @@ function syncGameUI() {
       const ec2 = document.getElementById("editorCtn"); if (ec2) ec2.hidden = true;
       const fq2 = document.getElementById("fqEditorCtn"); if (fq2) fq2.hidden = true;
       const jt2 = document.getElementById("jtsEditorCtn"); if (jt2) jt2.hidden = true;
+      const ng2 = document.getElementById("ngEditorCtn"); if (ng2) ng2.hidden = true;
       const eh2 = document.getElementById("editorHeader"); if (eh2) eh2.hidden = true;
       window.__bmEditorView = false;
     }

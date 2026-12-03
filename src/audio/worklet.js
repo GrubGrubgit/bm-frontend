@@ -6,6 +6,7 @@ import { ApuStream } from "./apu.js";
 class ApuVoice extends AudioWorkletProcessor {
   constructor() {
     super();
+    this.dmcMem = null;
     this.stream = new ApuStream(sampleRate);
     this.fifo = [];
     this.head = 0;
@@ -19,8 +20,11 @@ class ApuVoice extends AudioWorkletProcessor {
         const blk = this.stream.pushFrame(m.f, m.ev);
         if (blk.length > 0) { this.fifo.push({ b: blk, o: 0 }); this.fifoLen += blk.length; }
         this.fed = m.f;
+      } else if (m.t === "dmc") {
+        try { this.dmcMem = m.b; this.stream.setDmcMemory(new Uint8Array(m.b)); } catch (e) {}
       } else if (m.t === "reset") {
         this.stream = new ApuStream(sampleRate);
+        if (this.dmcMem) { try { this.stream.setDmcMemory(new Uint8Array(this.dmcMem)); } catch (e2) {} }
         this.fifo = [];
         this.fifoLen = 0;
         this.gaps = 0;

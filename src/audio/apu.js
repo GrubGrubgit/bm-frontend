@@ -34,7 +34,7 @@ function mkNoise() {
 }
 function mkDmc() {
   return { irq: false, loop: false, rate: 0, tc: 0, direct: 0, addr: 0, len: 0, cur: 0, bits: 0,
-    delta: 0, en: false, out: 0, peak: 0 };
+    delta: 0, en: false, out: 0, peak: 0, remain: 0, rdAddr: 0xC000, mem: null };
 }
 export class NesApu {
   constructor(sampleRate) {
@@ -47,7 +47,15 @@ export class NesApu {
     this.p1 = mkPulse(); this.p2 = mkPulse(); this.tri = mkTri(); this.noi = mkNoise(); this.dmc = mkDmc();
     this.seqMode = 0; this.seqStep = 0; this.seqNext = 7457.5;
     this.cy = 0; this.k = 0; this.dc = 0; this.pending = [];
-    this.audit = { writes: 0, byAddr: {}, unhandled: [], dmcEnabled: false, wrote4017: false, wroteDmcSample: false, wrote4016: 0, triHiRate: false };
+    this.audit = { writes: 0, byAddr: {}, unhandled: [], dmcEnabled: false, wrote4017: false, wroteDmcSample: false, wrote4016: 0, triHiRate: false, dmcFetches: 0, dmcNoMem: false };
+  }
+  // DMC sample window: the engine's fixed PRG bank (16KB at CPU $C000-$FFFF).
+  // The reader refills cur from it as bits exhaust, HW-faithful restart on
+  // $4015 enable and loop wrap. Null memory = today's behavior (silence).
+  setDmcMemory(u8) {
+    const m = this.dmc;
+    m.mem = (u8 instanceof Uint8Array) ? u8 : null;
+    return m.mem ? m.mem.length : 0;
   }
   clockEnv(ch) {
     if (ch.envStart) { ch.envVol = 15; ch.envDiv = ch.vol; ch.envStart = false; }
@@ -119,13 +127,22 @@ export class NesApu {
       } while (n.tc <= 0);
     }
     const m = this.dmc;
-    if (m.en && m.len > 0) {
+    if (m.en && (m.remain > 0 || m.bits > 0)) {
       m.tc -= d;
       if (m.tc <= 0) {
         const p = DMC_RATE[m.rate];
         do {
           m.tc += p;
-          if (m.bits === 0) m.bits = 8;
+          if (m.bits === 0) {
+            if (m.remain > 0) {
+              let b = 0;
+              if (m.mem) { b = m.mem[(m.rdAddr - 0xC000) & 0x3FFF] | 0; this.audit.dmcFetches++; }
+              else this.audit.dmcNoMem = true;
+              m.cur = b & 255; m.rdAddr = (m.rdAddr + 1) & 0xFFFF; m.remain--;
+              if (m.remain === 0 && m.loop) { m.rdAddr = 0xC000 + ((m.addr << 6) & 0x3FFF); m.remain = (m.len << 4) | 1; }
+            } else { m.bits = 0; break; }
+            m.bits = 8;
+          }
           if (m.cur & 1) { if (m.delta <= 125) m.delta += 2; }
           else { if (m.delta >= 2) m.delta -= 2; }
           m.cur >>= 1; m.bits--;
@@ -274,7 +291,11 @@ t.len = LENGTH_TABLE[(val >> 3) & 31];
         p2.en = !!(val & 2); if (!p2.en) p2.len = 0;
         t.en = !!(val & 4); if (!t.en) t.len = 0;
         n.en = !!(val & 8); if (!n.en) n.len = 0;
-        if (val & 16) { A.dmcEnabled = true; m.en = true; }
+        if (val & 16) {
+          A.dmcEnabled = true;
+          if (!m.en || m.remain === 0) { m.rdAddr = 0xC000 + ((m.addr << 6) & 0x3FFF); m.remain = (m.len << 4) | 1; }
+          m.en = true;
+        }
         else { m.en = false; m.out = 0; if (m.len === 0) m.bits = 0; }
         break;
       }
@@ -335,4 +356,5 @@ export class ApuStream {
     return apu.takeBlock();
   }
   audit() { return this.apu.audit; }
+  setDmcMemory(u8) { return this.apu.setDmcMemory(u8); }
 }

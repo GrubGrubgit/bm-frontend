@@ -17,10 +17,10 @@
 // No stack capture.
 // Phase B: one GameHost class serves all games. The constructor takes the
 // game def from src/games.js ({id, prefix, prgBanks, chrBanks}); engine
-// exports are dispatched by prefix (bm_/fq_/jts_). Exports that only some
+// exports are dispatched by prefix (bm_/fq_/jts_/ng_). Exports that only some
 // engines have are optional with silent fallbacks: siteovr_* (BM-only),
-// audio_read (BM-only; FQ/JTS play silent until the game-independent APU
-// is wired to their TUs), pad_wall (BM-only warp driver), trap_code
+// audio_read (per-game; silent when the engine lacks the export),
+ // pad_wall (BM-only warp driver), trap_code
 // (BM-only; others report 0).
 import { saveSlot, loadSlot, saveWram, loadWram, wramDirty } from "../pack/store.js";
 var VW = 256, VH = 240;
@@ -57,7 +57,7 @@ GameHost.prototype.audioFrame = function () {
 // suspended inside host_frame, so RAM writes land cleanly between edges.
 // Entrance hook (set by app.js from ui/enhance.js): same suspension point.
 // cheatsApply is assigned per game host (BM/FQ/JTS/NG panels); entranceApply
-// is BM-only (other games never set it).
+// is set by the games with an enhancements panel (BM + FQ).
 GameHost.prototype.cheatsApply = null;
 GameHost.prototype.entranceApply = null;
 GameHost.prototype.onFrame = function (f) {

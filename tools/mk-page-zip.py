@@ -31,9 +31,10 @@ assert MESEN_TAG in idx, 'mesen-tag-moved'
 assert MESEN_OPT in idx, 'mesen-option-moved'
 assert MANIFEST_LINK in idx, 'manifest-link-moved'
 assert SW_MARK in idx, 'sw-block-moved'
-si = idx.find(SW_MARK)
-s0 = idx.rfind('<script>', 0, si)
-e0 = idx.find('</script>', si) + len('</script>')
+idx_nosw = idx.replace(MANIFEST_LINK, '')
+si = idx_nosw.find(SW_MARK)
+s0 = idx_nosw.rfind('<script>', 0, si)
+e0 = idx_nosw.find('</script>', si) + len('</script>')
 assert s0 >= 0 and e0 > si, 'sw-block-bounds'
 app = rd('src/app.js').decode('utf-8')
 WASM_Q = Q + 'build/game.wasm' + Q
@@ -54,8 +55,7 @@ rep = rd('src/ui/report.js').decode('utf-8')
 PKG_RAW = 'fetch(' + Q + 'PACKAGING.json' + Q + ')'
 assert PKG_NEW in rep, 'packaging-fetch-moved'
 NOSW = '<script>' + N + '// Generator-page build: no service worker, no manifest.' + N + '// Perchance serves src/ files itself; the app is fully local.' + N + 'window.__INAPP = false;' + N + '</script>'
-idx2 = idx.replace(MANIFEST_LINK, '')
-idx2 = idx2[:s0] + NOSW + idx2[e0:]
+idx2 = idx_nosw[:s0] + NOSW + idx_nosw[e0:]
 idx2 = idx2  # 0.2.41 keep mesen tag
 idx2 = idx2  # 0.2.41 keep mesen option
 assert MESEN_TAG in idx2, 'mesen-tag-lost'

@@ -767,7 +767,7 @@ import { loadPrefs, savePrefs, pushPrefsToEngine, pullEngineToPrefs, NES_BUTTONS
 import { wireInstall } from "./ui/pwa.js";
 import { makeLog, fmtStatus, toast, wirePadToasts } from "./ui/shell.js";
 import { buildTweaksPanel, applyTweaks, buildFQTweaksPanel, applyFQTweaks, buildJTSTweaksPanel, applyJTSTweaks, buildNGTweaksPanel, applyNGTweaks, ngCheatState } from "./ui/tweaks.js";
-import { buildEnhancePanel } from "./ui/enhance.js";
+import { buildEnhancePanel, buildFQEnhancePanel } from "./ui/enhance.js";
 const prefs = loadPrefs();
 const shellStatusEl = document.getElementById("shellStatus");
 const logEl = document.getElementById("logEl");
@@ -2256,8 +2256,9 @@ swapXYInput.addEventListener("change", () => {
 // ---- Phase B: multi-game picker ----
 // One shell, four games. The user supplies each ROM via the picker; packs,
 // saves and slots are namespaced per game in IDB (BM keeps legacy keys).
-// Enhancements are BM-only; Mesen works for all games; tweaks
-// exist per game (BM lives/ammo/gun/tank panel, FQ-JTS PAR-verified panels, NG Redux-tune).
+// Enhancements are per-game (BM entrance saves, FQ auto-saves/map);
+// Mesen works for all games; tweaks exist per game (BM lives/ammo/gun/tank
+// panel, FQ-JTS PAR-verified panels, NG Redux-tune).
 function syncGameUI() {
   const g = activeGame();
   const isBM = (g === "bm");
@@ -2271,13 +2272,15 @@ function syncGameUI() {
     }
   } catch (e) {}
   // Tweaks are per-game now (BM + FQ-JTS + NG panels): only the
-  // active game's panel shows. Enhancements stay BM-only.
+  // active game's panel shows. Enhancements are per-game too
+  // (BM entrance saves, FQ auto-saves/map); each panel shows for its game.
   try {
     const bm = document.getElementById("tweaksCtn"); if (bm) bm.hidden = !isBM;
     const fq = document.getElementById("fqTweaksCtn"); if (fq) fq.hidden = g !== "fq";
     const jt = document.getElementById("jtsTweaksCtn"); if (jt) jt.hidden = g !== "jts";
     const ng = document.getElementById("ngTweaksCtn"); if (ng) ng.hidden = g !== "ng";
     const ec = document.getElementById("enhanceCtn"); if (ec) ec.hidden = !isBM;
+    const fec = document.getElementById("fqEnhanceCtn"); if (fec) fec.hidden = g !== "fq";
   } catch (e) {}
   try {
     if (!isBM) {
@@ -2503,6 +2506,19 @@ try {
   });
   wasmHost.entranceApply = function (ex) { try { enhanceApply(ex); } catch (e) {} };
 } catch (e) { shellLog("enhance err " + String((e && e.message) || e).slice(0, 80)); }
+try {
+  const fqEnhanceApply = buildFQEnhancePanel({
+    pad: () => padBus.getMask(),
+    slot: () => Math.max(1, Math.min(8, parseInt(slotSel.value, 10) || 1)),
+    engine: () => prefs.engine,
+    pack: () => (l2host && l2host.pack) || null,
+    packTag: () => l2host.packTag(),
+    host: () => wasmHosts.fq,
+    frame: () => l2host.frame(),
+    log: shellLog,
+  });
+  wasmHosts.fq.entranceApply = function (ex) { try { fqEnhanceApply(ex); } catch (e) {} };
+} catch (e) { shellLog("fq enhance err " + String((e && e.message) || e).slice(0, 80)); }
 
 } catch (e) { shellLog("tweaks err " + String((e && e.message) || e).slice(0, 80)); }
 // Phase B: panels build after the picker block; re-sync visibility for the persisted game.

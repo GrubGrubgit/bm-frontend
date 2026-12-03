@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Assemble dist/www -- the offline Cordova WebView bundle for BM-Web.
 
-Reads the frontend root (index.html + src/ + build/game.wasm + build/fq.wasm + build/jts.wasm +
+Reads the frontend root (index.html + src/ + build/game.wasm + build/fq.wasm + build/jts.wasm + build/ng.wasm +
 manifest.webmanifest + sw.js), writes dist/www/ with:
   - index.html patched so the Cordova WebView is treated as in-app
     (service worker disabled inside the APK, like ?inapp=1):
@@ -59,7 +59,7 @@ def main():
     for name in ("index.html", "src", "manifest.webmanifest", "sw.js"):
         if not (REPO / name).exists():
             sys.exit(f"missing frontend input: {name}")
-    wasms = ["game.wasm", "fq.wasm", "jts.wasm"]
+    wasms = ["game.wasm", "fq.wasm", "jts.wasm", "ng.wasm"]
     for wname in wasms:
         wasm = REPO / "build" / wname
         if not wasm.is_file() or wasm.stat().st_size == 0:

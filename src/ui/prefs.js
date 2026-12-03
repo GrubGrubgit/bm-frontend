@@ -28,6 +28,7 @@ export const PREF_DEFAULTS = Object.freeze({
   scaleFactor: "auto", touchSize: 1, touchOpacity: 1,
   keymap: null, padmap: null,
   pack: "stock", game: "bm",
+  ngRedux: false, ngPin: false, ngBird: 3, ngKnock: 1, ngDrift: 0, ngWrap: 16,
 });
 const SCALES = ["integer", "fit", "fill", "stretch"];
 const FILTERS = ["nearest", "bilinear"];
@@ -53,6 +54,12 @@ export function loadPrefs() {
   if (typeof out.pack !== "string" || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(out.pack)) out.pack = "stock";
   if (GAME_ORDER.indexOf(out.game) < 0) out.game = 'bm';
   out.swapAB = !!out.swapAB;
+  out.ngRedux = !!out.ngRedux;
+  out.ngPin = !!out.ngPin;
+  out.ngBird = Math.max(0, Math.min(255, parseInt(out.ngBird, 10) || 0));
+  out.ngKnock = Math.max(0, Math.min(255, parseInt(out.ngKnock, 10) || 0));
+  out.ngDrift = Math.max(0, Math.min(255, parseInt(out.ngDrift, 10) || 0));
+  out.ngWrap = Math.max(0, Math.min(255, parseInt(out.ngWrap, 10) || 0));
   out.swapXY = !!out.swapXY;
   out.touch = out.touch !== false;
   return out;
@@ -66,6 +73,12 @@ export function savePrefs(p) {
     slot: Math.max(1, Math.min(8, parseInt(p.slot, 10) || 1)),
     engine: ENGINES.indexOf(p.engine) >= 0 ? p.engine : "wasm",
     swapAB: !!p.swapAB,
+    ngRedux: !!p.ngRedux,
+    ngPin: !!p.ngPin,
+    ngBird: Math.max(0, Math.min(255, parseInt(p.ngBird, 10) || 0)),
+    ngKnock: Math.max(0, Math.min(255, parseInt(p.ngKnock, 10) || 0)),
+    ngDrift: Math.max(0, Math.min(255, parseInt(p.ngDrift, 10) || 0)),
+    ngWrap: Math.max(0, Math.min(255, parseInt(p.ngWrap, 10) || 0)),
     swapXY: !!p.swapXY,
     touch: p.touch !== false,
     scaleFactor: SCALE_FACTORS.indexOf(p.scaleFactor) >= 0 ? p.scaleFactor : "auto",

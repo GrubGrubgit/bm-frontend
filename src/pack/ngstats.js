@@ -85,3 +85,41 @@ export function serializeHp(values) {
 export function isSafeHpValue(v) {
   return Number.isInteger(v) && v >= 0 && v <= 255;
 }
+
+// NG enemy defense/threshold table (RE.md D5, WIRED): PRG bank 0 file
+// offset 0x3400, 48 bytes, kind-indexed (kinds 00-47). Hit resolution
+// (b7_LDE9E) reads table[kind] alongside $8A in its SBC chain; stock values
+// are $04-$28 (e.g. kind0=$18, kind3=$10, kind7=$28). Same 48 bytes double
+// as 24 LE RAM pointers via b7_LF0F3 (Y=A<<1 -> $B400+Y/Y+1 into $2B/$2C:
+// actor structs, e.g. $1818/$1018) - that runtime-struct view is NOT
+// editor data (only the defense bytes are). Base == Redux (no tune there).
+// Any byte value is data-safe (compared, never executed).
+export const NGDEF_BANK = 0;
+export const NGDEF_OFF = 0x3400;
+export const NGDEF_COUNT = 48;
+export function parseDefense(bank0) {
+  const errors = [];
+  if (!(bank0 instanceof Uint8Array) || bank0.length !== 16384) {
+    errors.push("bank0:need-16K");
+    return { ok: false, values: null, errors };
+  }
+  const values = Array.from(bank0.slice(NGDEF_OFF, NGDEF_OFF + NGDEF_COUNT));
+  if (values.length !== NGDEF_COUNT) {
+    errors.push("table:short");
+    return { ok: false, values: null, errors };
+  }
+  return { ok: true, values, errors };
+}
+export function serializeDefense(values) {
+  if (!Array.isArray(values) || values.length !== NGDEF_COUNT) throw new Error("def:count");
+  const o = new Uint8Array(NGDEF_COUNT);
+  for (let i = 0; i < NGDEF_COUNT; i++) {
+    const v = values[i] | 0;
+    if (v < 0 || v > 255) throw new Error("def:range:" + i);
+    o[i] = v;
+  }
+  return o;
+}
+export function isSafeDefenseValue(v) {
+  return Number.isInteger(v) && v >= 0 && v <= 255;
+}

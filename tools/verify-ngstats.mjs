@@ -1,10 +1,11 @@
 // verify-ngstats.mjs: D1 damage + D2 HP tables parse/serialize vs real ROMs (device-local).
 import { readFileSync } from "fs";
-import { parseDamage, serializeDamage, isSafeDamageValue, ngKindLabel, NGDMG_BANK, NGDMG_OFF, NGDMG_COUNT, parseHp, serializeHp, isSafeHpValue, NGHP_BANK, NGHP_OFF, NGHP_COUNT } from "../src/pack/ngstats.js";
+import { parseDamage, serializeDamage, isSafeDamageValue, ngKindLabel, NGDMG_BANK, NGDMG_OFF, NGDMG_COUNT, parseHp, serializeHp, isSafeHpValue, NGHP_BANK, NGHP_OFF, NGHP_COUNT, parseDefense, serializeDefense, isSafeDefenseValue, NGDEF_BANK, NGDEF_OFF, NGDEF_COUNT } from "../src/pack/ngstats.js";
 const R = "/data/data/com.termux/files/home/storage/AiAgent/def7cmrvqe/work/roms-new/";
 let fail = 0;
 const ck = (ok, name, extra) => { console.log((ok ? "PASS " : "FAIL ") + name + (extra ? " " + extra : "")); if (!ok) fail = 1; };
 const hpByRom = {};
+const defByRom = {};
 for (const [fn, bird] of [["ng-usa.nes", 3], ["ng-redux-v1.nes", 1]]) {
   const rom = new Uint8Array(readFileSync(R + fn));
   const b0 = rom.slice(16, 16 + 16384);
@@ -26,12 +27,22 @@ for (const [fn, bird] of [["ng-usa.nes", 3], ["ng-redux-v1.nes", 1]]) {
   ck(h.values.slice(44, 48).every(v => v === 255), fn + "-hp-kinds44-47-unused-ff");
   const hser = serializeHp(h.values);
   ck(hser.length === 48 && hser.every((v, i) => v === b0[NGHP_OFF + i]), fn + "-hp-roundtrip");
+  const df = parseDefense(b0);
+  defByRom[fn] = df.values;
+  ck(df.ok && df.values.length === 48, fn + "-def-parse48");
+  ck(df.values[0] === 0x18 && df.values[3] === 0x10 && df.values[7] === 0x28, fn + "-def-spots", "got=" + df.values[0].toString(16) + "/" + df.values[3].toString(16) + "/" + df.values[7].toString(16));
+  ck(df.values.every((x) => x >= 4 && x <= 0x28), fn + "-def-range4-28");
+  const dser = serializeDefense(df.values);
+  ck(dser.length === 48 && dser.every((v, i) => v === b0[NGDEF_OFF + i]), fn + "-def-roundtrip");
 }
 ck(hpByRom["ng-usa.nes"].every((v, i) => v === hpByRom["ng-redux-v1.nes"][i]), "hp-base-eq-redux");
+ck(defByRom["ng-usa.nes"].every((v, i) => v === defByRom["ng-redux-v1.nes"][i]), "def-base-eq-redux");
 ck(NGDMG_BANK === 0 && NGDMG_OFF === 0x3560 && NGDMG_COUNT === 50, "bounds");
 ck(NGHP_BANK === 0 && NGHP_OFF === 0x3530 && NGHP_COUNT === 48, "hp-bounds");
+ck(NGDEF_BANK === 0 && NGDEF_OFF === 0x3400 && NGDEF_COUNT === 48, "def-bounds");
 ck(ngKindLabel(11) === "bird" && ngKindLabel(0) === "boxer" && ngKindLabel(43) === "leave", "labels");
 ck(isSafeDamageValue(0) && isSafeDamageValue(255) && !isSafeDamageValue(256) && !isSafeDamageValue(-1), "safe-range");
 ck(isSafeHpValue(0) && isSafeHpValue(255) && !isSafeHpValue(256) && !isSafeHpValue(-1), "hp-safe-range");
+ck(isSafeDefenseValue(0) && isSafeDefenseValue(255) && !isSafeDefenseValue(256) && !isSafeDefenseValue(-1), "def-safe-range");
 console.log(fail ? "RESULT FAIL" : "RESULT ALL-GREEN");
 process.exit(fail);

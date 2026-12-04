@@ -6,7 +6,7 @@ set -e
 cd "$(dirname "$0")/.."
 ANDROOT="$PWD/android"
 SDK="${ANDROID_SDK_ROOT:-$PWD/work/android-sdk}"
-AJAR="$SDK/platforms/android-36/android.jar"
+AJAR="${AJAR:-$SDK/platforms/android-36/android.jar}"
 if [ ! -f "$AJAR" ]; then echo "missing $AJAR"; exit 1; fi
 if [ ! -f build/game.wasm ]; then echo "missing build/game.wasm"; exit 1; fi
 if [ ! -f build/fq.wasm ]; then echo "missing build/fq.wasm"; exit 1; fi

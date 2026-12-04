@@ -1,0 +1,119 @@
+# .github/workflows/release.yml - tag-triggered APK release builds.
+# On tag push v* (or manual dispatch): rebuild all four wasms from engine
+# heads (same steps as pages.yml), assemble + sign the Cordova APK with the
+# runner Android SDK (debug key, same as device android/apk_build.sh), and
+# attach it to the tag GitHub release (created if missing).
+# This keeps the release channels in sync: GitHub release + APK asset here,
+# live site via pages.yml, Perchance mirror synced by the agent on release.
+name: Build release APK and attach
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to build the APK for (empty means dry run on master, artifact only, no release upload)
+        required: false
+        default: ""
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out frontend
+        uses: actions/checkout@v4
+        with:
+          path: frontend
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+      - name: Check out engine sources
+        uses: actions/checkout@v4
+        with:
+          repository: GrubGrubgit/bm-recomp
+          path: recomp
+          fetch-depth: 0
+      - name: Check out FQ engine source
+        uses: actions/checkout@v4
+        with:
+          repository: GrubGrubgit/fq-recomp
+          path: fq-recomp
+          fetch-depth: 0
+      - name: Check out JTS engine source
+        uses: actions/checkout@v4
+        with:
+          repository: GrubGrubgit/jts-recomp
+          path: jts-recomp
+          fetch-depth: 0
+      - name: Check out NG engine source
+        uses: actions/checkout@v4
+        with:
+          repository: GrubGrubgit/ng-recomp
+          path: ng-recomp
+          fetch-depth: 0
+      - name: Install wasm toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld
+          clang --version
+          command -v wasm-ld || sudo ln -s $(ls /usr/bin/wasm-ld-* | head -n 1) /usr/local/bin/wasm-ld
+          wasm-ld --version
+      - name: Build all four wasms
+        working-directory: frontend
+        run: |
+          sh tools/build_game.sh
+          sh tools/build_fq.sh
+          sh tools/build_jts.sh
+          sh tools/build_ng.sh
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Smoke-test wasm modules (no ROM needed)
+        working-directory: frontend
+        run: |
+          node tools/wasm-smoke.js
+      - name: Set up Android SDK tools on PATH
+        run: |
+          BT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -n 1)
+          echo "$BT" >> "$GITHUB_PATH"
+          echo "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+          ls "$BT" | head -n 20
+          which aapt2 d8 apksigner javac keytool
+      - name: Assemble and sign APK
+        working-directory: frontend
+        run: |
+          PLAT=$(ls -d "$ANDROID_SDK_ROOT"/platforms/android-* | sort -t - -k 2 -n | tail -n 1)
+          export AJAR="$PLAT/android.jar"
+          echo "using $AJAR"
+          test -f "$AJAR"
+          sh android/apk_build.sh
+      - name: Verify APK (zero ROMs, version stamp)
+        working-directory: frontend
+        run: |
+          test "$(unzip -l android/release/BM-Web.apk | grep -c ".nes$")" = "0"
+          unzip -p android/release/BM-Web.apk assets/PACKAGING.json
+          apksigner verify android/release/BM-Web.apk
+      - name: Upload APK artifact (always)
+        uses: actions/upload-artifact@v4
+        with:
+          name: BM-Web-apk
+          path: frontend/android/release/BM-Web.apk
+      - name: Attach APK to GitHub release (tags only, or dispatch with tag)
+        if: startsWith(github.ref, "refs/tags/v") || inputs.tag != ""
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ]; then TAG="${GITHUB_REF#refs/tags/}"; fi
+          echo "release tag: $TAG"
+          NOTES="Automated release build for $TAG (frontend $GITHUB_SHA). Offline Cordova WebView bundle, signed debug key, zero ROMs. Wasm engines built from current heads in CI."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" frontend/android/release/BM-Web.apk --clobber
+          else
+            LOGRANGE="$(cd frontend && git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)"
+            if [ -n "$LOGRANGE" ]; then NOTES="$NOTES $(cd frontend && git log "$LOGRANGE"..HEAD --oneline | head -n 40)"; fi
+            gh release create "$TAG" --title "$TAG" --notes "$NOTES" frontend/android/release/BM-Web.apk
+          fi

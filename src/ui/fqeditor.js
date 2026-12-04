@@ -6,6 +6,8 @@ import { decodeTile, encodeTile, chrPatchDescs, TILES_PER_BANK4K } from "../pack
 import { chrBankBytes } from "../pack/tiles.js";
 import { makePatch, newCustomId, diffRuns } from "../pack/overlay.js";
 import { saveCustomPack } from "../pack/store.js";
+import { packIpsResult, downloadPackJson, downloadPackIps } from "../pack/exportdl.js";
+import { chrImportBankLabel } from "./editor.js";
 let api = null;
 let S = null;
 const FQ_UI_KEY = "fq-chr-ui";
@@ -288,25 +290,164 @@ function fqChrTilePaint(ev) {
   setFqChrPx(S.chrBank, S.chrTile, cur);
   renderFqChr();
 }
+export function buildFqDoc(stock, baseChr, groups, list, chr, name) {
+  if (!stock) throw new Error("no stock pack (pick a ROM first)");
+  const ser = serializeWaves({ groups: groups });
+  const listRuns = listPatches(stock.prg[FQW_LIST_BANK], list);
+  const runs = wavesPatches(stock.prg[FQW_BANK], FQW_GROUP_BOUNDS[0].start, ser);
+  for (const r of listRuns) runs.push(r);
+  const patches = runs.map((r) => makePatch("prg", r.bank, r.off, r.bytes));
+  for (const d of chrPatchDescs(stock.chr, baseChr, chr)) patches.push(makePatch("chr", d.bank, d.offset, d.bytes));
+  const id = newCustomId();
+  return { customVersion: 1, id: id, name: name, baseCrc: stock.meta.crc32, patches: patches, editorVersion: "fqc3", builtAt: new Date().toISOString() };
+}
 async function saveAsPack() {
-  const nameEl = el("fqPackName");
-  const name = ((nameEl && nameEl.value) || "").trim().slice(0, 80) || ("fq-waves-" + Date.now().toString(36));
+  const name = fqDocName("fq-waves-");
   try {
-    if (!S.stock) throw new Error("no stock pack (pick a ROM first)");
-    const ser = serializeWaves({ groups: S.groups });
-    const listRuns = listPatches(S.stock.prg[FQW_LIST_BANK], S.list);
-    const runs = wavesPatches(S.stock.prg[FQW_BANK], FQW_GROUP_BOUNDS[0].start, ser);
-    for (const r of listRuns) runs.push(r);
-    const patches = runs.map((r) => makePatch("prg", r.bank, r.off, r.bytes));
-    for (const d of chrPatchDescs(S.stock.chr, S.baseChr, S.chr)) patches.push(makePatch("chr", d.bank, d.offset, d.bytes));
-    if (!patches.length) { say("no changes to save"); return; }
-    const id = newCustomId();
-    const doc = { customVersion: 1, id, name, baseCrc: S.stock.meta.crc32, patches, editorVersion: "fqc3", builtAt: new Date().toISOString() };
+    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, name);
+    if (!doc.patches.length) { say("no changes to save"); return; }
     await saveCustomPack(doc);
     try { await api.refreshPacks(); } catch (e) {}
     try { if (api.setPack) api.setPack(id); } catch (e2) {}
     say("saved pack " + name + " [" + id + "] (" + patches.length + " patches, now active)");
   } catch (e) { say("save failed: " + String((e && e.message) || e).slice(0, 120)); }
+}
+// ---- BM-parity: tabs, export slash IPS, cross-game CHR import ----
+const FQ_TABS = [
+  { id: "waves", label: "waves" },
+  { id: "list", label: "wave list" },
+  { id: "chr", label: "CHR" }
+];
+const FQ_TAB_KEY = "fq-editor-tab";
+function setFqTab(id) {
+  if (!FQ_TABS.some(function (t) { return t.id === id; })) id = "waves";
+  try { localStorage.setItem(FQ_TAB_KEY, id); } catch (e) {}
+  const secs = { waves: el("fqSecWaves"), list: el("fqSecList"), chr: el("fqSecChr") };
+  for (const t of FQ_TABS) { const s = secs[t.id]; if (s) s.hidden = (t.id !== id); }
+  const bar = el("fqTabBar");
+  if (bar) {
+    for (const b of Array.from(bar.querySelectorAll("[data-fq-tab-btn]"))) {
+      const on = b.dataset.fqTabBtn === id;
+      b.style.fontWeight = on ? "bold" : "";
+      b.style.background = on ? "#246" : "";
+    }
+  }
+}
+function buildFqTabs() {
+  const ctn = el("fqEditorCtn");
+  if (!ctn || el("fqTabBar")) return;
+  const bar = document.createElement("div");
+  bar.id = "fqTabBar";
+  bar.style.cssText = "display:flex;flex-wrap:wrap;gap:4px;margin:6px 0;";
+  const h3 = ctn.querySelector("h3");
+  if (h3 && h3.nextSibling) ctn.insertBefore(bar, h3.nextSibling);
+  else ctn.insertBefore(bar, ctn.firstChild);
+  for (const t of FQ_TABS) {
+    const b = document.createElement("button");
+    b.textContent = t.label;
+    b.dataset.fqTabBtn = t.id;
+    b.addEventListener("click", function () { setFqTab(t.id); });
+    bar.appendChild(b);
+  }
+}
+function loadFqTab() {
+  let v = null;
+  try { v = localStorage.getItem(FQ_TAB_KEY); } catch (e) {}
+  setFqTab(v || "waves");
+}
+function fqDocName(fallback) {
+  const nameEl = el("fqPackName");
+  return ((nameEl && nameEl.value) || "").trim().slice(0, 80) || (fallback + Date.now().toString(36));
+}
+async function exportFqJson() {
+  try {
+    if (!S || !S.stock) throw new Error("no stock pack (pick a ROM first)");
+    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, fqDocName("fq-waves-"));
+    if (!doc.patches.length) { say("no changes to export"); return; }
+    await downloadPackJson(api, doc, "fq-pack");
+    say("exported json " + doc.id);
+  } catch (e) { say("export failed: " + String((e && e.message) || e).slice(0, 120)); }
+}
+async function exportFqIps() {
+  try {
+    if (!S || !S.stock) throw new Error("no stock pack (pick a ROM first)");
+    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, fqDocName("fq-waves-"));
+    const r = await downloadPackIps(api, doc, "fq-pack");
+    if (!r.ok) { say("ips export rejected: " + r.errors.join(" ")); return; }
+    if (r.note) say("ips note: " + r.note);
+    else say("ips exported (" + r.count + " patches, " + r.bytes.length + "B)");
+  } catch (e) { say("ips export failed: " + String((e && e.message) || e).slice(0, 120)); }
+}
+async function fqImpSourceChr(game) {
+  if (game === "fq") return S ? S.baseChr : null;
+  try {
+    if (!api || !api.loadStock) return null;
+    const p = await api.loadStock(game);
+    return (p && p.chr) ? p.chr : null;
+  } catch (e) { return null; }
+}
+async function renderFqImpPrev() {
+  const pv = el("fqChrImpPrev"), info = el("fqChrImpInfo");
+  const gs = el("fqImpGame"), bs = el("fqImpBank");
+  if (!pv) return;
+  if (bs && bs.options.length !== 32) {
+    bs.innerHTML = "";
+    for (let b = 0; b < 32; b++) {
+      const o = document.createElement("option");
+      o.value = String(b);
+      o.textContent = "bank " + b;
+      bs.appendChild(o);
+    }
+  }
+  const g = gs ? (gs.value || "bm") : "bm";
+  const b = bs ? (bs.value | 0) : 0;
+  let srcBytes = null;
+  try { srcBytes = await fqImpSourceChr(g); } catch (e) { srcBytes = null; }
+  const ctx = pv.getContext("2d");
+  if (!srcBytes) {
+    if (info) info.textContent = g === "fq" ? "no active pack" : ("no " + g.toUpperCase() + " ROM: pick it on the play page first");
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 128, 128);
+    return;
+  }
+  const bytes = chrBankBytes(srcBytes, b);
+  if (!bytes) {
+    if (info) info.textContent = "no bank bytes";
+    return;
+  }
+  pv.width = 128; pv.height = 128;
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 128, 128);
+  for (let ti = 0; ti < TILES_PER_BANK4K; ti++) {
+    const px = decodeTile(bytes, ti * 16);
+    const tx = (ti % 16) * 8, ty = Math.floor(ti / 16) * 8;
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+      ctx.fillStyle = grayCss(px[y * 8 + x]);
+      ctx.fillRect(tx + x, ty + y, 1, 1);
+    }
+  }
+  if (info) info.textContent = chrImportBankLabel(g, b) + " preview";
+}
+async function doFqChrImport() {
+  const gs = el("fqImpGame"), bs = el("fqImpBank");
+  const info = el("fqChrImpInfo");
+  const g = gs ? (gs.value || "bm") : "bm";
+  const sb = bs ? (bs.value | 0) : 0;
+  const dest = S ? (S.chrBank | 0) : 0;
+  let srcBytes = null;
+  try { srcBytes = await fqImpSourceChr(g); } catch (e) { srcBytes = null; }
+  if (!srcBytes) {
+    if (info) info.textContent = "import failed: no source (" + g + ")";
+    return;
+  }
+  const bytes = chrBankBytes(srcBytes, sb);
+  if (!bytes) {
+    if (info) info.textContent = "import failed: no bank bytes";
+    return;
+  }
+  pushFqHist("chr import " + g + " " + sb + "->" + dest);
+  S.chr[dest] = fqChrEditsFromBank(bytes);
+  render();
+  renderFqImpPrev();
+  if (info) info.textContent = "imported " + g.toUpperCase() + " bank " + sb + " -> bank " + dest;
 }
 export async function openFQEditor(a, opts) {
   api = a;
@@ -332,6 +473,19 @@ export async function openFQEditor(a, opts) {
   render();
   const sv = el("fqSaveBtn");
   if (sv) sv.onclick = saveAsPack;
+  const fx = el("fqExportBtn");
+  if (fx) fx.onclick = () => { exportFqJson(); };
+  const fi = el("fqIpsBtn");
+  if (fi) fi.onclick = () => { exportFqIps(); };
+  buildFqTabs();
+  loadFqTab();
+  const ig = el("fqImpGame");
+  if (ig) ig.onchange = () => { renderFqImpPrev(); };
+  const ib = el("fqImpBank");
+  if (ib) ib.onchange = () => { renderFqImpPrev(); };
+  const ic = el("fqChrImpBtn");
+  if (ic) ic.onclick = () => { doFqChrImport(); };
+  renderFqImpPrev();
   const fu = el("fqUndoBtn");
   if (fu) fu.onclick = () => { if (undoFq()) say("undo"); else say("nothing to undo"); };
   const fr = el("fqRedoBtn");

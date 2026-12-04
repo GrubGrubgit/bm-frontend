@@ -181,37 +181,51 @@ a{color:#8cf}
 <div id="fqEditorCtn" hidden>
 <hr>
 <h3>FQ wave groups (C2: bank-6 spawn bytecode)</h3>
+<div id="fqSecWaves">
 <div class="shellRow"><span id="fqWaveInfo"></span></div>
 <div style="overflow:auto;max-height:50vh;border:1px solid #444"><table id="fqWaveTbl" style="font-size:12px;margin:0 auto"></table></div>
 <div class="shellRow"><span>wave schematic (lane / type / age / parity table)</span></div>
 <div style="overflow:auto;max-height:30vh;border:1px solid #444"><canvas id="fqWavePrev" style="image-rendering:pixelated"></canvas></div>
+</div>
+<div id="fqSecList">
 <div class="shellRow"><span id="fqListInfo"></span></div>
 <div style="overflow:auto;max-height:30vh;border:1px solid #444"><table id="fqListTbl" style="font-size:12px;margin:0 auto"></table></div>
+</div>
+<div id="fqSecChr">
 <div class="shellRow"><span>CHR tiles (grayscale)</span></div>
 <div class="shellRow"><label>CHR bank <select id="fqChrBank"></select></label><span id="fqChrInfo"></span></div>
 <div style="overflow:auto;max-height:40vh;border:1px solid #444"><canvas id="fqChrGrid" style="image-rendering:pixelated"></canvas></div>
 <div class="shellRow"><span>tile</span><canvas id="fqChrTile" width="128" height="128" style="image-rendering:pixelated"></canvas></div>
 <div class="shellRow"><span>ink</span><span id="fqChrInk"></span></div>
-<div class="shellRow"><label>pack name <input id="fqPackName" type="text" size="24" placeholder="my wave edit"></label><button id="fqSaveBtn">Save as pack</button><button id="fqResetBtn">Reset</button><button id="fqUndoBtn">Undo</button><button id="fqRedoBtn">Redo</button><span id="fqEdStatus"></span></div>
+<div class="shellRow"><span>import CHR</span><label>game <select id="fqImpGame"><option value="bm">BM</option><option value="fq">FQ</option><option value="jts">JTS</option></select></label><label>bank <select id="fqImpBank"></select></label><button id="fqChrImpBtn" title="Copy source bank tiles into current CHR bank (undoable)">Import -&gt; current bank</button><span id="fqChrImpInfo"></span></div>
+<div class="shellRow"><canvas id="fqChrImpPrev" width="128" height="128" style="image-rendering:pixelated;width:256px;height:256px;border:1px solid #444"></canvas></div>
+</div>
+<div class="shellRow"><label>pack name <input id="fqPackName" type="text" size="24" placeholder="my wave edit"></label><button id="fqSaveBtn">Save as pack</button><button id="fqExportBtn">Export</button><button id="fqIpsBtn" title="IPS patch for real hardware/emulators">IPS</button><button id="fqResetBtn">Reset</button><button id="fqUndoBtn">Undo</button><button id="fqRedoBtn">Redo</button><span id="fqEdStatus"></span></div>
 </div>
 <div id="jtsEditorCtn" hidden>
 <hr>
 <h3>JTS screen setup (C2: bank-7/2/3 records)</h3>
+<div id="jtsSecScreens">
 <div class="shellRow"><span id="jtsScreenInfo"></span></div>
 <div style="overflow:auto;max-height:50vh;border:1px solid #444"><table id="jtsScreenTbl" style="font-size:12px;margin:0 auto"></table></div>
+</div>
+<div id="jtsSecChr">
 <div class="shellRow"><span>CHR tiles (grayscale)</span></div>
 <div class="shellRow"><label>CHR bank <select id="jtsChrBank"></select></label><span id="jtsChrInfo"></span></div>
 <div style="overflow:auto;max-height:40vh;border:1px solid #444"><canvas id="jtsChrGrid" style="image-rendering:pixelated"></canvas></div>
 <div class="shellRow"><span>tile</span><canvas id="jtsChrTile" width="128" height="128" style="image-rendering:pixelated"></canvas></div>
 <div class="shellRow"><span>ink</span><span id="jtsChrInk"></span></div>
-<div class="shellRow"><label>pack name <input id="jtsPackName" type="text" size="24" placeholder="my screen edit"></label><button id="jtsSaveBtn">Save as pack</button><button id="jtsResetBtn">Reset</button><button id="jtsUndoBtn">Undo</button><button id="jtsRedoBtn">Redo</button><span id="jtsEdStatus"></span></div>
+<div class="shellRow"><span>import CHR</span><label>game <select id="jtsImpGame"><option value="bm">BM</option><option value="fq">FQ</option><option value="jts">JTS</option></select></label><label>bank <select id="jtsImpBank"></select></label><button id="jtsChrImpBtn" title="Copy source bank tiles into current CHR bank (undoable)">Import -&gt; current bank</button><span id="jtsChrImpInfo"></span></div>
+<div class="shellRow"><canvas id="jtsChrImpPrev" width="128" height="128" style="image-rendering:pixelated;width:256px;height:256px;border:1px solid #444"></canvas></div>
+</div>
+<div class="shellRow"><label>pack name <input id="jtsPackName" type="text" size="24" placeholder="my screen edit"></label><button id="jtsSaveBtn">Save as pack</button><button id="jtsExportBtn">Export</button><button id="jtsIpsBtn" title="IPS patch for real hardware/emulators">IPS</button><button id="jtsResetBtn">Reset</button><button id="jtsUndoBtn">Undo</button><button id="jtsRedoBtn">Redo</button><span id="jtsEdStatus"></span></div>
 </div>
 <div id="ngEditorCtn" hidden>
 <hr>
 <h3>NG enemy damage (D1: bank-0 table, kind-indexed)</h3>
 <div class="shellRow"><span id="ngDmgInfo"></span></div>
 <div style="overflow:auto;max-height:50vh;border:1px solid #444"><table id="ngDmgTbl" style="font-size:12px;margin:0 auto"></table></div>
-<div class="shellRow"><label>pack name <input id="ngPackName" type="text" size="24" placeholder="my damage edit"></label><button id="ngSaveBtn">Save as pack</button><button id="ngResetBtn">Reset</button><button id="ngUndoBtn">Undo</button><button id="ngRedoBtn">Redo</button><span id="ngEdStatus"></span></div>
+<div class="shellRow"><label>pack name <input id="ngPackName" type="text" size="24" placeholder="my damage edit"></label><button id="ngSaveBtn">Save as pack</button><button id="ngExportBtn">Export</button><button id="ngIpsBtn" title="IPS patch for real hardware/emulators">IPS</button><button id="ngResetBtn">Reset</button><button id="ngUndoBtn">Undo</button><button id="ngRedoBtn">Redo</button><span id="ngEdStatus"></span></div>
 </div>
 <script>
 // In-app origins (WebView wrapper) must NEVER be SW-controlled: the wrapper

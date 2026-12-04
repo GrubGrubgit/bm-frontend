@@ -22,7 +22,7 @@ const prg = [];
 for (let b = 0; b < 8; b++) prg.push(rom.slice(16 + b * 16384, 16 + (b + 1) * 16384));
 let saved = null;
 const api = {
-  loadStock: async () => ({ prg, meta: { crc32: 1 } }),
+  loadStock: async () => ({ prg, meta: { crc32: "00000001" } }),
   saveCustomPack: null,
   refreshPacks: async () => {},
   setPack: () => {},
@@ -57,6 +57,21 @@ ck("dmg patch off", saved.patches[0].bank === 0 && saved.patches[0].offset === 0
 ck("hp patch off", saved.patches[1].bank === 0 && saved.patches[1].offset === 0x3530);
 ck("undo", ed.undoNg() === true);
 ck("clean after undox2", ed.undoNg() === true && byId.ngDmgInfo.textContent.startsWith("stock tables"));
+import { packIpsResult } from "../src/pack/exportdl.js";
+import { parseDamage, parseHp, parseDefense } from "../src/pack/ngstats.js";
+const ngStock = { prg: [], meta: { crc32: "00000003" } };
+for (let b = 0; b < 8; b++) ngStock.prg.push(rom.slice(16 + b * 16384, 16 + (b + 1) * 16384));
+const ngD = parseDamage(ngStock.prg[0]).values;
+const ngH = parseHp(ngStock.prg[0]).values;
+const ngF = parseDefense(ngStock.prg[0]).values;
+ngD[11] = 1;
+const ngDoc = ed.buildNgDoc(ngStock, ngD, ngH, ngF, "t");
+ck("ng doc one patch", ngDoc.patches.length === 1 && ngDoc.patches[0].offset === 0x3560);
+const ngIps = packIpsResult(ngDoc);
+ck("ng ips PATCH", ngIps.ok && ngIps.bytes[4] === 0x48 && ngIps.count === 1);
+ck("ng ips dmg record", ngIps.bytes[5] === 0 && ngIps.bytes[6] === 0x35 && ngIps.bytes[7] === 0x70 && ngIps.bytes[8] === 0 && ngIps.bytes[9] === 50 && ngIps.bytes[21] === 1);
+const ngDoc0 = ed.buildNgDoc(ngStock, parseDamage(ngStock.prg[0]).values, parseHp(ngStock.prg[0]).values, parseDefense(ngStock.prg[0]).values, "t");
+ck("ng doc empty", ngDoc0.patches.length === 0 && !packIpsResult(ngDoc0).ok);
 ed.closeNGEditor();
 console.log(fail ? "RESULT FAIL" : "RESULT ALL-GREEN");
 process.exit(fail ? 1 : 0);

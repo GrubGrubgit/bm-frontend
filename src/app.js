@@ -1979,6 +1979,8 @@ function editorApiObj() {
     ensurePack: () => l2ensurePack(),
     game: activeGame(),
     loadStock: async (g) => { const p = await loadPack(g || activeGame()); return (p && validatePack(p).ok) ? p : null; },
+    saveJson: (obj, name) => saveJsonWithDialog(obj, name),
+    saveBlob: (blob, durl, name, mime) => saveBlobWithDialog(blob, durl, name, mime),
   };
 }
 function currentAreaLevel() {

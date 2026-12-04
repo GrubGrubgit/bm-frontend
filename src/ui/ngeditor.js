@@ -6,6 +6,7 @@
 import { parseDamage, serializeDamage, isSafeDamageValue, ngKindLabel, NGDMG_COUNT, NGDMG_BANK, NGDMG_OFF, parseHp, serializeHp, isSafeHpValue, NGHP_COUNT, NGHP_BANK, NGHP_OFF, parseDefense, serializeDefense, isSafeDefenseValue, NGDEF_COUNT, NGDEF_BANK, NGDEF_OFF } from "../pack/ngstats.js";
 import { makePatch, newCustomId } from "../pack/overlay.js";
 import { saveCustomPack } from "../pack/store.js";
+import { packIpsResult, downloadPackJson, downloadPackIps } from "../pack/exportdl.js";
 let api = null;
 let S = null;
 function el(id) { return document.getElementById(id); }
@@ -116,30 +117,55 @@ function render() {
   const inf = el("ngDmgInfo");
   if (inf) inf.textContent = dirty() ? "modified (unsaved)" : "stock tables (dmg 50 + hp 48 + def 48 kinds)";
 }
-async function saveAsPack() {
+export function buildNgDoc(stock, dmg, hp, def, name) {
+  if (!stock) throw new Error("no stock pack (pick a ROM first)");
+  const patches = [];
+  const dBytes = serializeDamage(dmg);
+  const dBase = stock.prg[NGDMG_BANK].slice(NGDMG_OFF, NGDMG_OFF + NGDMG_COUNT);
+  let dSame = true;
+  for (let i = 0; i < dBytes.length; i++) if (dBytes[i] !== dBase[i]) { dSame = false; break; }
+  if (!dSame) patches.push(makePatch("prg", NGDMG_BANK, NGDMG_OFF, dBytes));
+  const hBytes = serializeHp(hp);
+  const hBase = stock.prg[NGHP_BANK].slice(NGHP_OFF, NGHP_OFF + NGHP_COUNT);
+  let hSame = true;
+  for (let i = 0; i < hBytes.length; i++) if (hBytes[i] !== hBase[i]) { hSame = false; break; }
+  if (!hSame) patches.push(makePatch("prg", NGHP_BANK, NGHP_OFF, hBytes));
+  const fBytes = serializeDefense(def);
+  const fBase = stock.prg[NGDEF_BANK].slice(NGDEF_OFF, NGDEF_OFF + NGDEF_COUNT);
+  let fSame = true;
+  for (let i = 0; i < fBytes.length; i++) if (fBytes[i] !== fBase[i]) { fSame = false; break; }
+  if (!fSame) patches.push(makePatch("prg", NGDEF_BANK, NGDEF_OFF, fBytes));
+  const id = newCustomId();
+  return { customVersion: 1, id: id, name: name, baseCrc: stock.meta.crc32, patches: patches, editorVersion: "nge2", builtAt: new Date().toISOString() };
+}
+function ngDocName() {
   const nameEl = el("ngPackName");
-  const name = ((nameEl && nameEl.value) || "").trim().slice(0, 80) || ("ng-stats-" + Date.now().toString(36));
+  return ((nameEl && nameEl.value) || "").trim().slice(0, 80) || ("ng-stats-" + Date.now().toString(36));
+}
+async function exportNgJson() {
   try {
     if (!S || !S.stock) throw new Error("no stock pack (pick a ROM first)");
-    const patches = [];
-    const dBytes = serializeDamage(S.dmg);
-    const dBase = S.stock.prg[NGDMG_BANK].slice(NGDMG_OFF, NGDMG_OFF + NGDMG_COUNT);
-    let dSame = true;
-    for (let i = 0; i < dBytes.length; i++) if (dBytes[i] !== dBase[i]) { dSame = false; break; }
-    if (!dSame) patches.push(makePatch("prg", NGDMG_BANK, NGDMG_OFF, dBytes));
-    const hBytes = serializeHp(S.hp);
-    const hBase = S.stock.prg[NGHP_BANK].slice(NGHP_OFF, NGHP_OFF + NGHP_COUNT);
-    let hSame = true;
-    for (let i = 0; i < hBytes.length; i++) if (hBytes[i] !== hBase[i]) { hSame = false; break; }
-    if (!hSame) patches.push(makePatch("prg", NGHP_BANK, NGHP_OFF, hBytes));
-    const fBytes = serializeDefense(S.def);
-    const fBase = S.stock.prg[NGDEF_BANK].slice(NGDEF_OFF, NGDEF_OFF + NGDEF_COUNT);
-    let fSame = true;
-    for (let i = 0; i < fBytes.length; i++) if (fBytes[i] !== fBase[i]) { fSame = false; break; }
-    if (!fSame) patches.push(makePatch("prg", NGDEF_BANK, NGDEF_OFF, fBytes));
-    if (!patches.length) { say("no changes to save"); return; }
-    const id = newCustomId();
-    const doc = { customVersion: 1, id, name, baseCrc: S.stock.meta.crc32, patches, editorVersion: "nge2", builtAt: new Date().toISOString() };
+    const doc = buildNgDoc(S.stock, S.dmg, S.hp, S.def, ngDocName());
+    if (!doc.patches.length) { say("no changes to export"); return; }
+    await downloadPackJson(api, doc, "ng-pack");
+    say("exported json " + doc.id);
+  } catch (e) { say("export failed: " + String((e && e.message) || e).slice(0, 120)); }
+}
+async function exportNgIps() {
+  try {
+    if (!S || !S.stock) throw new Error("no stock pack (pick a ROM first)");
+    const doc = buildNgDoc(S.stock, S.dmg, S.hp, S.def, ngDocName());
+    const r = await downloadPackIps(api, doc, "ng-pack");
+    if (!r.ok) { say("ips export rejected: " + r.errors.join(" ")); return; }
+    if (r.note) say("ips note: " + r.note);
+    else say("ips exported (" + r.count + " patches, " + r.bytes.length + "B)");
+  } catch (e) { say("ips export failed: " + String((e && e.message) || e).slice(0, 120)); }
+}
+async function saveAsPack() {
+  const name = ngDocName();
+  try {
+    const doc = buildNgDoc(S.stock, S.dmg, S.hp, S.def, name);
+    if (!doc.patches.length) { say("no changes to save"); return; }
     if (api.saveCustomPack) await api.saveCustomPack(doc);
     else await saveCustomPack(doc);
     try { await api.refreshPacks(); } catch (e) {}
@@ -171,6 +197,8 @@ export async function openNGEditor(a, opts) {
   updateHistBtns();
   try {
     const sv = el("ngSaveBtn"); if (sv) sv.onclick = () => { saveAsPack().catch((e) => say("save err " + String((e && e.message) || e).slice(0, 80))); };
+    const nx = el("ngExportBtn"); if (nx) nx.onclick = () => { exportNgJson(); };
+    const ni = el("ngIpsBtn"); if (ni) ni.onclick = () => { exportNgIps(); };
     const rs = el("ngResetBtn"); if (rs) rs.onclick = () => { try { resetToStock(); } catch (e) {} };
     const un = el("ngUndoBtn"); if (un) un.onclick = () => { undoNg(); };
     const rd = el("ngRedoBtn"); if (rd) rd.onclick = () => { redoNg(); };

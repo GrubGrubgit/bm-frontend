@@ -6,6 +6,8 @@ import { decodeTile, encodeTile, chrPatchDescs, TILES_PER_BANK4K } from "../pack
 import { chrBankBytes } from "../pack/tiles.js";
 import { makePatch, newCustomId, diffRuns } from "../pack/overlay.js";
 import { saveCustomPack } from "../pack/store.js";
+import { packIpsResult, downloadPackJson, downloadPackIps } from "../pack/exportdl.js";
+import { chrImportBankLabel } from "./editor.js";
 let api = null;
 let S = null;
 const JTS_UI_KEY = "jts-chr-ui";
@@ -216,24 +218,163 @@ function jtsChrTilePaint(ev) {
   renderJtsChr();
   updateJtsHistBtns();
 }
+export function buildJtsDoc(stock, entries, chr, baseChr, name) {
+  if (!stock) throw new Error("no stock pack (pick a ROM first)");
+  const ser = serializeScreens({ entries: entries });
+  const b7 = stock.prg[JTSS_B7], b2 = stock.prg[JTSS_B2], b3 = stock.prg[JTSS_B3];
+  const runs = screensPatches({ b7: b7, b2: b2, b3: b3 }, ser);
+  const patches = runs.map((r) => makePatch("prg", r.bank, r.off, r.bytes));
+  for (const d of chrPatchDescs(stock.chr, baseChr, chr)) patches.push(makePatch("chr", d.bank, d.offset, d.bytes));
+  const id = newCustomId();
+  return { customVersion: 1, id: id, name: name, baseCrc: stock.meta.crc32, patches: patches, editorVersion: "jtsc2", builtAt: new Date().toISOString() };
+}
 async function saveAsPack() {
   const nameEl = el("jtsPackName");
   const name = ((nameEl && nameEl.value) || "").trim().slice(0, 80) || ("jts-screens-" + Date.now().toString(36));
   try {
-    if (!S.stock) throw new Error("no stock pack (pick a ROM first)");
-    const ser = serializeScreens({ entries: S.entries });
-    const stock = { b7: S.stock.prg[JTSS_B7], b2: S.stock.prg[JTSS_B2], b3: S.stock.prg[JTSS_B3] };
-    const runs = screensPatches(stock, ser);
-    const patches = runs.map((r) => makePatch("prg", r.bank, r.off, r.bytes));
-    for (const d of chrPatchDescs(S.stock.chr, S.baseChr, S.chr)) patches.push(makePatch("chr", d.bank, d.offset, d.bytes));
-    if (!patches.length) { say("no changes to save"); return; }
-    const id = newCustomId();
-    const doc = { customVersion: 1, id, name, baseCrc: S.stock.meta.crc32, patches, editorVersion: "jtsc2", builtAt: new Date().toISOString() };
+    const doc = buildJtsDoc(S.stock, S.entries, S.chr, S.baseChr, name);
+    if (!doc.patches.length) { say("no changes to save"); return; }
     await saveCustomPack(doc);
     try { await api.refreshPacks(); } catch (e) {}
     try { if (api.setPack) api.setPack(id); } catch (e2) {}
     say("saved pack " + name + " [" + id + "] (" + patches.length + " patches, now active)");
   } catch (e) { say("save failed: " + String((e && e.message) || e).slice(0, 120)); }
+}
+// ---- BM-parity: tabs, export slash IPS, cross-game CHR import ----
+const JTS_TABS = [
+  { id: "screens", label: "screens" },
+  { id: "chr", label: "CHR" }
+];
+const JTS_TAB_KEY = "jts-editor-tab";
+function setJtsTab(id) {
+  if (!JTS_TABS.some(function (t) { return t.id === id; })) id = "screens";
+  try { localStorage.setItem(JTS_TAB_KEY, id); } catch (e) {}
+  const secs = { screens: el("jtsSecScreens"), chr: el("jtsSecChr") };
+  for (const t of JTS_TABS) { const s = secs[t.id]; if (s) s.hidden = (t.id !== id); }
+  const bar = el("jtsTabBar");
+  if (bar) {
+    for (const b of Array.from(bar.querySelectorAll("[data-jts-tab-btn]"))) {
+      const on = b.dataset.jtsTabBtn === id;
+      b.style.fontWeight = on ? "bold" : "";
+      b.style.background = on ? "#246" : "";
+    }
+  }
+}
+function buildJtsTabs() {
+  const ctn = el("jtsEditorCtn");
+  if (!ctn || el("jtsTabBar")) return;
+  const bar = document.createElement("div");
+  bar.id = "jtsTabBar";
+  bar.style.cssText = "display:flex;flex-wrap:wrap;gap:4px;margin:6px 0;";
+  const h3 = ctn.querySelector("h3");
+  if (h3 && h3.nextSibling) ctn.insertBefore(bar, h3.nextSibling);
+  else ctn.insertBefore(bar, ctn.firstChild);
+  for (const t of JTS_TABS) {
+    const b = document.createElement("button");
+    b.textContent = t.label;
+    b.dataset.jtsTabBtn = t.id;
+    b.addEventListener("click", function () { setJtsTab(t.id); });
+    bar.appendChild(b);
+  }
+}
+function loadJtsTab() {
+  let v = null;
+  try { v = localStorage.getItem(JTS_TAB_KEY); } catch (e) {}
+  setJtsTab(v || "screens");
+}
+function jtsDocName() {
+  const nameEl = el("jtsPackName");
+  return ((nameEl && nameEl.value) || "").trim().slice(0, 80) || ("jts-screens-" + Date.now().toString(36));
+}
+async function exportJtsJson() {
+  try {
+    if (!S || !S.stock) throw new Error("no stock pack (pick a ROM first)");
+    const doc = buildJtsDoc(S.stock, S.entries, S.chr, S.baseChr, jtsDocName());
+    if (!doc.patches.length) { say("no changes to export"); return; }
+    await downloadPackJson(api, doc, "jts-pack");
+    say("exported json " + doc.id);
+  } catch (e) { say("export failed: " + String((e && e.message) || e).slice(0, 120)); }
+}
+async function exportJtsIps() {
+  try {
+    if (!S || !S.stock) throw new Error("no stock pack (pick a ROM first)");
+    const doc = buildJtsDoc(S.stock, S.entries, S.chr, S.baseChr, jtsDocName());
+    const r = await downloadPackIps(api, doc, "jts-pack");
+    if (!r.ok) { say("ips export rejected: " + r.errors.join(" ")); return; }
+    if (r.note) say("ips note: " + r.note);
+    else say("ips exported (" + r.count + " patches, " + r.bytes.length + "B)");
+  } catch (e) { say("ips export failed: " + String((e && e.message) || e).slice(0, 120)); }
+}
+async function jtsImpSourceChr(game) {
+  if (game === "jts") return S ? S.baseChr : null;
+  try {
+    if (!api || !api.loadStock) return null;
+    const p = await api.loadStock(game);
+    return (p && p.chr) ? p.chr : null;
+  } catch (e) { return null; }
+}
+async function renderJtsImpPrev() {
+  const pv = el("jtsChrImpPrev"), info = el("jtsChrImpInfo");
+  const gs = el("jtsImpGame"), bs = el("jtsImpBank");
+  if (!pv) return;
+  if (bs && bs.options.length !== 32) {
+    bs.innerHTML = "";
+    for (let b = 0; b < 32; b++) {
+      const o = document.createElement("option");
+      o.value = String(b);
+      o.textContent = "bank " + b;
+      bs.appendChild(o);
+    }
+  }
+  const g = gs ? (gs.value || "bm") : "bm";
+  const b = bs ? (bs.value | 0) : 0;
+  let srcBytes = null;
+  try { srcBytes = await jtsImpSourceChr(g); } catch (e) { srcBytes = null; }
+  const ctx = pv.getContext("2d");
+  if (!srcBytes) {
+    if (info) info.textContent = g === "jts" ? "no active pack" : ("no " + g.toUpperCase() + " ROM: pick it on the play page first");
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 128, 128);
+    return;
+  }
+  const bytes = chrBankBytes(srcBytes, b);
+  if (!bytes) {
+    if (info) info.textContent = "no bank bytes";
+    return;
+  }
+  pv.width = 128; pv.height = 128;
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 128, 128);
+  for (let ti = 0; ti < TILES_PER_BANK4K; ti++) {
+    const px = decodeTile(bytes, ti * 16);
+    const tx = (ti % 16) * 8, ty = Math.floor(ti / 16) * 8;
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+      ctx.fillStyle = grayCss(px[y * 8 + x]);
+      ctx.fillRect(tx + x, ty + y, 1, 1);
+    }
+  }
+  if (info) info.textContent = chrImportBankLabel(g, b) + " preview";
+}
+async function doJtsChrImport() {
+  const gs = el("jtsImpGame"), bs = el("jtsImpBank");
+  const info = el("jtsChrImpInfo");
+  const g = gs ? (gs.value || "bm") : "bm";
+  const sb = bs ? (bs.value | 0) : 0;
+  const dest = S ? (S.chrBank | 0) : 0;
+  let srcBytes = null;
+  try { srcBytes = await jtsImpSourceChr(g); } catch (e) { srcBytes = null; }
+  if (!srcBytes) {
+    if (info) info.textContent = "import failed: no source (" + g + ")";
+    return;
+  }
+  const bytes = chrBankBytes(srcBytes, sb);
+  if (!bytes) {
+    if (info) info.textContent = "import failed: no bank bytes";
+    return;
+  }
+  pushJtsHist("chr import " + g + " " + sb + "->" + dest);
+  S.chr[dest] = jtsChrEditsFromBank(bytes);
+  render();
+  renderJtsImpPrev();
+  if (info) info.textContent = "imported " + g.toUpperCase() + " bank " + sb + " -> bank " + dest;
 }
 export async function openJTSEditor(a, opts) {
   api = a;
@@ -256,6 +397,19 @@ export async function openJTSEditor(a, opts) {
   render();
   const sv = el("jtsSaveBtn");
   if (sv) sv.onclick = saveAsPack;
+  const jx = el("jtsExportBtn");
+  if (jx) jx.onclick = () => { exportJtsJson(); };
+  const ji = el("jtsIpsBtn");
+  if (ji) ji.onclick = () => { exportJtsIps(); };
+  buildJtsTabs();
+  loadJtsTab();
+  const ig = el("jtsImpGame");
+  if (ig) ig.onchange = () => { renderJtsImpPrev(); };
+  const ib = el("jtsImpBank");
+  if (ib) ib.onchange = () => { renderJtsImpPrev(); };
+  const ic = el("jtsChrImpBtn");
+  if (ic) ic.onclick = () => { doJtsChrImport(); };
+  renderJtsImpPrev();
   const ju = el("jtsUndoBtn");
   if (ju) ju.onclick = () => { if (undoJts()) say("undo"); else say("nothing to undo"); };
   const jr = el("jtsRedoBtn");

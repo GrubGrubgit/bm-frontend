@@ -185,3 +185,60 @@ export function spriteBlock(bank2, off, capGroups) {
   for (let g = 0; g < tag; g++) groups.push([bank2[off + 1 + g * 3], bank2[off + 2 + g * 3], bank2[off + 3 + g * 3]]);
   return { ok: true, block: { off, tag, groups, len }, errors };
 }
+//
+// D7 follower timelines (CLOSED 2026-12-04): bank2 +0x0600 id->ptr table,
+// ids 0x00..0x6C (0x6D+ read $FFFF = end of table). Entries are
+// (delay,tableIdx) pairs consumed by two interpreters over the same bytes:
+// area driver LE625 tick ($80 area, $81 cursor, $82 countdown, $83 tableIdx,
+// $84 bit3 active; LF62D area switch) and follower slots (LE254 load on
+// $428[X] change into $420 delay / $438 tableIdx / $430 cursor; DFE9 tick:
+// dec $420, on zero advance cursor, on zero-delay pair restart from head).
+// Interpreter difference: area ENDs on delay 00 (LE64F clears $80) and
+// RESTARTs on delay bit7 set (LE660 reload, e.g. id 0 $FF markers);
+// followers RESTART on any delay 00 pair (LDFF2/LD010) and treat $FF as a
+// long delay (e.g. ids 0x6B/0x6C). Channel C ($C2 idx, $C3 countdown,
+// $C4 tableIdx, $C5 cursor, LD9EB tick, 4 slots under $C0 mask) shares the
+// same table and cursor discipline.
+// tableIdx consumers: $B300 hitbox widths (LDE7B/LDECF/LE07B/LE144),
+// sprite pointer select (F10F), score/collect sentinel 0x44 (DD6C: id 0x3C
+// runs (01,44) then collects when $420 hits 0),
+// branch sentinels 0x4C/0x4D (CDFE via linked slot $4A0; id 0x3E/0x40 run
+// (30,4C)(60,4D)). Single-pair (00,XX) programs (0x42/0x43/0x44) are steady
+// states ($438 pinned, $420 reads 0 forever).
+export const NGFOLLOW_TBL_BASE = 0x0600;
+export const NGFOLLOW_MAX_ID = 0x6C;
+export const NGFOLLOW_END_ID = 0x6D;
+export const NGSENT_SCORE = 0x44;
+export const NGSENT_BR0 = 0x4C;
+export const NGSENT_BR1 = 0x4D;
+export function followerEntry(bank2, id) {
+  const errors = [];
+  if (!needBank2(bank2)) { errors.push("bank2:need-16K"); return { ok: false, id, ptr: -1, off: null, pairs: null, loop: false, errors }; }
+  const i = id | 0;
+  if (i < 0 || i > NGFOLLOW_MAX_ID) { errors.push("id:range:" + i); return { ok: false, id: i, ptr: -1, off: null, pairs: null, loop: false, errors }; }
+  const ptr = u16le(bank2, NGFOLLOW_TBL_BASE + i * 2);
+  const off = (ptr === 0xFFFF || ptr < 0x8000) ? null : ptr - 0x8000;
+  if (off === null || off < 0 || off >= bank2.length) { errors.push("ptr:range:" + ptr.toString(16)); return { ok: false, id: i, ptr, off, pairs: null, loop: false, errors }; }
+  const pairs = [];
+  let p = off;
+  for (let k = 0; k < 256; k++) {
+    if (p + 2 > bank2.length) { errors.push("entry:overrun"); break; }
+    const d = bank2[p], t = bank2[p + 1];
+    p += 2;
+    pairs.push([d, t]);
+    if (d === 0) return { ok: errors.length === 0, id: i, ptr, off, pairs, loop: true, errors, endOff: p };
+  }
+  errors.push("entry:no-loop-marker");
+  return { ok: false, id: i, ptr, off, pairs, loop: false, errors, endOff: p };
+}
+export function serializeFollowerTimeline(pairs) {
+  if (!Array.isArray(pairs)) throw new Error("rooms:pairs");
+  const o = new Uint8Array(pairs.length * 2);
+  let p = 0;
+  for (const pr of pairs) {
+    if (!Array.isArray(pr) || pr.length !== 2) throw new Error("rooms:pair");
+    for (let k = 0; k < 2; k++) { const v = pr[k] | 0; if (v < 0 || v > 255) throw new Error("rooms:range"); o[p++] = v; }
+  }
+  return o;
+}
+export function isSafeTableIdx(t) { return Number.isInteger(t) && t >= 0 && t <= 255; }

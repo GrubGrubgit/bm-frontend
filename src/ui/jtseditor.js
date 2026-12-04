@@ -237,7 +237,7 @@ async function saveAsPack() {
     await saveCustomPack(doc);
     try { await api.refreshPacks(); } catch (e) {}
     try { if (api.setPack) api.setPack(doc.id); } catch (e2) {}
-    say("saved pack " + name + " [" + doc.id + "] (" + patches.length + " patches, now active)");
+    say("saved pack " + name + " [" + doc.id + "] (" + doc.patches.length + " patches, now active)");
   } catch (e) { say("save failed: " + String((e && e.message) || e).slice(0, 120)); }
 }
 // ---- BM-parity: tabs, export slash IPS, cross-game CHR import ----

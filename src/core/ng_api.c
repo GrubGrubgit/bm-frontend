@@ -45,7 +45,6 @@ int ng_trap_namep(void) { return (int)(intptr_t)ng_trap_name; }
 #include "combined_ng.c"
 // ---- harness state (same pattern as fq_api.c) ----
 static uint8_t stage[131072];
-uint8_t chr[131072];
 uint8_t framebuf[256 * 240 * 4];
 static uint8_t bg_opaque[256 * 240];
 static void render(void);

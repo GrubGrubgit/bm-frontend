@@ -217,7 +217,7 @@ static void replay_ppu(void) {
     switch (ppu_ev[i].kind) {
       case 0: for (yy = first; yy < 240; yy++) r2000[yy] = a; break;
       case 1: for (yy = first; yy < 240; yy++) r2001[yy] = a; break;
-      case 2: for (yy = first; yy < 240; yy++) { rscx[yy] = a; rscy[yy] = b; } break;
+      case 2: for (yy = first; yy < 240; yy++) { rscx[yy] = a; if (!pass) rscy[yy] = b; } break; /* Loopy Y: mid-frame Y writes never affect the current frame */
       case 3: for (yy = first; yy < 240; yy++) rcc0[yy] = a; break;
       case 4: for (yy = first; yy < 240; yy++) rcc1[yy] = a; break;
       case 5: for (yy = first; yy < 240; yy++) rctrl[yy] = a; break;

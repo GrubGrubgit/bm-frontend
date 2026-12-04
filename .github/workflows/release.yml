@@ -62,7 +62,8 @@ jobs:
       - name: Build all four wasms
         working-directory: frontend
         run: |
-          sh tools/build_game.sh
+          # device memguard kills -O3 clang: match the suite-verified device build; drop when device ships canonical -O3
+          O_LEVEL="-O1 -fno-inline" sh tools/build_game.sh
           sh tools/build_fq.sh
           sh tools/build_jts.sh
           sh tools/build_ng.sh
@@ -81,7 +82,6 @@ jobs:
           echo "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
           ls "$BT" | head -n 20
-          which aapt2 d8 apksigner javac keytool
       - name: Assemble and sign APK
         working-directory: frontend
         run: |

@@ -308,8 +308,8 @@ async function saveAsPack() {
     if (!doc.patches.length) { say("no changes to save"); return; }
     await saveCustomPack(doc);
     try { await api.refreshPacks(); } catch (e) {}
-    try { if (api.setPack) api.setPack(id); } catch (e2) {}
-    say("saved pack " + name + " [" + id + "] (" + patches.length + " patches, now active)");
+    try { if (api.setPack) api.setPack(doc.id); } catch (e2) {}
+    say("saved pack " + name + " [" + doc.id + "] (" + patches.length + " patches, now active)");
   } catch (e) { say("save failed: " + String((e && e.message) || e).slice(0, 120)); }
 }
 // ---- BM-parity: tabs, export slash IPS, cross-game CHR import ----

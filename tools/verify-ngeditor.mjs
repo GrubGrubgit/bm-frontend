@@ -51,6 +51,7 @@ row11[3].children[0].listeners.change();
 ck("dirty info", byId.ngDmgInfo.textContent === "modified (unsaved)");
 byId.ngSaveBtn.onclick();
 await new Promise(r => setTimeout(r, 50));
+ck("saved status ok", byId.ngEdStatus.textContent.indexOf("saved pack") === 0, byId.ngEdStatus.textContent.slice(0, 40));
 ck("saved 2 patches", saved && saved.patches.length === 2, "got=" + (saved && saved.patches.length));
 ck("patch areas", saved.patches[0].area === "prg" && saved.patches[1].area === "prg");
 ck("dmg patch off", saved.patches[0].bank === 0 && saved.patches[0].offset === 0x3560);

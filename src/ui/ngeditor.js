@@ -169,8 +169,8 @@ async function saveAsPack() {
     if (api.saveCustomPack) await api.saveCustomPack(doc);
     else await saveCustomPack(doc);
     try { await api.refreshPacks(); } catch (e) {}
-    try { if (api.setPack) api.setPack(id); } catch (e2) {}
-    say("saved pack " + name + " [" + id + "] (now active)");
+    try { if (api.setPack) api.setPack(doc.id); } catch (e2) {}
+    say("saved pack " + name + " [" + doc.id + "] (now active)");
   } catch (e) { say("save failed: " + String((e && e.message) || e).slice(0, 120)); }
 }
 function resetToStock() {

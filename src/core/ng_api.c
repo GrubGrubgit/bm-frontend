@@ -179,9 +179,14 @@ static uint8_t r2000[240], r2001[240], rscx[240], rscy[240], rctrl[240], rcc0[24
    Row y sees the frame-base values plus every event with scan < y
    (an event at scan s fires while row s is drawing, so rows below it
    are the first affected). vblank-setup events (scan 241+) never touch
-   a visible row; they become next frame's base at the wall wrap. */
+   a visible row; they become next frame's base at the wall wrap.
+   (2026-12-04 fix: previous-wall vblank setups ARE this image base;
+   same-wall setups target the NEXT wall. Skip-walls leave splits tagged
+   behind the render wall, so scan tags (not wall tags) place splits;
+   collapsing to first=0 painted split scroll/CHR over the whole frame
+   and shifted the playfield 8px vs Mesen.) */
 static void replay_ppu(void) {
-  int y; unsigned i;
+  int y; unsigned i; int pass;
   uint64_t wnow = cycles / (uint64_t)CYCLES_PER_FRAME;
   uint64_t fc = cycles % (uint64_t)CYCLES_PER_FRAME;
   /* wall whose visible interval we render: the current wall when we render
@@ -192,13 +197,23 @@ static void replay_ppu(void) {
     r2000[y] = b_reg2000; r2001[y] = b_reg2001; rscx[y] = b_scx; rscy[y] = b_scy;
     rctrl[y] = b_ctrl; rcc0[y] = b_chr0; rcc1[y] = b_chr1;
   }
+  for (pass = 0; pass < 2; pass++)
   for (i = 0; i < ppu_ev_head && i < 256u; i++) {
     int s = ppu_ev[i].scan, yy, first;
     uint32_t ew = ppu_ev[i].wall;
     uint8_t a = ppu_ev[i].a, b = ppu_ev[i].b;
     if (ew > fw) continue;
-    if (ew < fw) first = 0;
-    else { if (s >= 239) continue; first = s + 1; if (first < 0) first = 0; }
+    if (s >= 239) {
+      /* vblank setup: previous-wall writes are this image base
+         (pass 1); same-wall writes target the NEXT wall, ignore. */
+      if (ew == fw) continue;
+      if (pass) continue;
+      first = 0;
+    } else {
+      /* visible split (scan-tagged; skip-wall companions share it). */
+      if (!pass) continue;
+      first = s + 1; if (first < 0) first = 0;
+    }
     switch (ppu_ev[i].kind) {
       case 0: for (yy = first; yy < 240; yy++) r2000[yy] = a; break;
       case 1: for (yy = first; yy < 240; yy++) r2001[yy] = a; break;

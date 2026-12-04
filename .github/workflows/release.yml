@@ -101,12 +101,21 @@ jobs:
         with:
           name: BM-Web-apk
           path: frontend/android/release/BM-Web.apk
+      - name: Decide release vs dry run
+        id: gate
+        run: |
+          DO=""
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then DO=1; fi
+          if [ -n "${{ inputs.tag }}" ]; then DO=1; fi
+          echo "do_release=$DO" >> "$GITHUB_OUTPUT"
+          echo "release=$DO"
       - name: Attach APK to GitHub release (tags only, or dispatch with tag)
-        if: startsWith(github.ref, "refs/tags/v") || inputs.tag != ""
+        if: steps.gate.outputs.do_release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          TAG="${{ inputs.tag }}"
+          TAG="$INPUT_TAG"
           if [ -z "$TAG" ]; then TAG="${GITHUB_REF#refs/tags/}"; fi
           echo "release tag: $TAG"
           NOTES="Automated release build for $TAG (frontend $GITHUB_SHA). Offline Cordova WebView bundle, signed debug key, zero ROMs. Wasm engines built from current heads in CI."

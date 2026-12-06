@@ -52,6 +52,12 @@ jobs:
           repository: GrubGrubgit/ng-recomp
           path: ng-recomp
           fetch-depth: 0
+      - name: Check out shared NES core
+        uses: actions/checkout@v4
+        with:
+          repository: GrubGrubgit/nes-core
+          path: nes-core
+          fetch-depth: 0
       - name: Install wasm toolchain
         run: |
           sudo apt-get update

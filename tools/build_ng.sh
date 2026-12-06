@@ -10,6 +10,7 @@ if [ ! -f "$NG/tools/lift/runtime.h" ]; then echo "missing NG runtime.h"; exit 1
 echo "ng TU source: $NG/tools/lift/build"
 mkdir -p build/vendor_ng
 cp "$NG/tools/lift/runtime.h" build/vendor_ng/runtime.h
+python3 tools/apu_vendor.py build/vendor_ng ng
 python3 - "$NG" build/vendor_ng <<"PYEOF"
 import sys
 ng, vd = sys.argv[1], sys.argv[2]

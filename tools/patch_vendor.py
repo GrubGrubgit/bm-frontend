@@ -32,15 +32,23 @@ R2 = ("    if (a >= 0x4000 && a < 0x4018) {\n"
       "    if (a < 0x4020) return;")
 def main():
     rt = (RECOMP / "tools" / "lift" / "runtime.h").read_text()
-    assert rt.count(A1) == 1, "anchor1 drift"
-    assert rt.count(A2) == 1, "anchor2 drift"
-    rt = rt.replace(A1, R1).replace(A2, R2)
+    assert '#define GAME_ID "bm"' in rt, "wrapper game drift"
+    _inc_rel = '#include "../../../nes-core/nes_runtime.h"'
+    _inc_flat = '#include "nes_runtime.h"'
+    assert rt.count(_inc_rel) == 1, "wrapper core-include drift"
+    rt = rt.replace(_inc_rel, _inc_flat)
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "runtime.h").write_text(rt)
+    nc = (RECOMP / ".." / "nes-core" / "nes_runtime.h").resolve().read_text()
+    assert "ApuEv apu_ring[256];" in nc, "core must carry the APU ring"
+    assert nc.count(A2) == 1, "core WR anchor drift"
+    nc = nc.replace(A2, R2)
+    _A5 = "static void nmi_fire_now(uint64_t frame, const char *site) {"
+    assert nc.count(_A5) == 1, "core fire_now anchor drift"
+    nc = nc.replace(_A5, "extern void thaw_maybe(void);\n" + _A5 + "\n    thaw_maybe();")
+    (OUT / "nes_runtime.h").write_text(nc)
     co = (RECOMP / "gen" / "combined_off.c").read_text()
-    assert co.count(A1) == 1, "combined anchor1 drift"
-    assert co.count(A2) == 1, "combined anchor2 drift"
-    co = co.replace(A1, R1).replace(A2, R2)
+    assert co.count(chr(35) + 'include "runtime.h"') >= 1, "combined must be include-style"
     nstub = co.count("(void) { __builtin_trap(); }")
     assert nstub == 7, nstub
     lines = co.split(chr(10))
@@ -82,9 +90,6 @@ def main():
     R4 = ("static int oracle_align_done = 0;" + chr(10) + A4
           + "    if (!oracle_align_done && wall_no == 85144u && S == 247u && RD(0x12) == 0x40u) { cycles += 3u; oracle_align_done = 1; }" + chr(10))
     co = co.replace(A4, R4)
-    A5 = "static void nmi_fire_now(uint64_t frame, const char *site) {"
-    assert co.count(A5) == 1, "fire_now anchor drift"
-    co = co.replace(A5, "extern void thaw_maybe(void);\n" + A5 + "\n    thaw_maybe();")
     # 6. E1b lives-gate (infinite lives while saving is on). C52A is the
     # player-death handler: DEC lives at C537, and on underflow DEC
     # continues at C53B, then game-over (LC55A->C29E) when continues

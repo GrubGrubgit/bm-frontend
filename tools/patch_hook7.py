@@ -121,8 +121,8 @@ def main():
     for k7 in hits:
         nrew = nrew + hits[k7]
     d7 = "#define HOOK7_SITES " + str(len(hits)) + NL + "#define HOOK7_REWRITES " + str(nrew) + NL
-    anc = "#define LIFT_RUNTIME_H" + NL
-    assert co.count(anc) == 1, "hook7 runtime anchor drift"
+    anc = chr(35) + 'include "runtime.h"' + NL
+    assert co.count(anc) == 1, "hook7 include anchor drift (combined must be include-style)"
     co = co.replace(anc, anc + d7)
     vp.write_text(co)
     print("hook7: sites=" + str(len(sites)) + " hooked=" + str(len(hits)) + " rewrites=" + str(nrew))

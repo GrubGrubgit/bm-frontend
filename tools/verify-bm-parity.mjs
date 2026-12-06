@@ -118,6 +118,7 @@ const MAIN = [
 ].join(String.fromCharCode(10));
 copyFileSync(FE + "/build/vendor/combined_off.c", SCR + "/combined_off.c");
 copyFileSync(FE + "/build/vendor/runtime.h", SCR + "/runtime.h");
+copyFileSync(FE + "/build/vendor/nes_runtime.h", SCR + "/nes_runtime.h");
 let tu = readFileSync(FE + "/src/core/bm_api.c", "utf8");
 const ia = tu.indexOf("__attribute__((import_module");
 const ib = tu.indexOf(";", ia);

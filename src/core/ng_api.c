@@ -187,8 +187,8 @@ static uint8_t r2000[240], r2001[240], rscx[240], rscy[240], rctrl[240], rcc0[24
    and shifted the playfield 8px vs Mesen.) */
 static void replay_ppu(void) {
   int y; unsigned i; int pass;
-  uint64_t wnow = cycles / (uint64_t)CYCLES_PER_FRAME;
-  uint64_t fc = cycles % (uint64_t)CYCLES_PER_FRAME;
+  uint64_t wnow = wall_no;
+  uint64_t fc = fc_of(cycles);
   /* wall whose visible interval we render: the current wall when we render
      during its vblank; the previous wall if the NMI fired very late. */
   uint32_t fw = (uint32_t)wnow;

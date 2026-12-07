@@ -45,12 +45,20 @@ print('sites rewritten: 4')
 ntrap = s.count('__builtin_trap();')
 s = s.replace('__builtin_trap();', 'jts_trap(__func__);')
 print('traps rewritten:', ntrap)
+# musttail FIRST (pristine tail calls, same-line and split-line forms alike):
+# game-level branches/JMPs lift as C call+return chains; deep gameplay loops
+# recurse hundreds deep and overflow the browser wasm stack at -O0. Lifted
+# functions hold no live C locals across calls, so every tail-position game
+# call is a pure jump: force tail-call lowering (return_call on wasm).
+tail_re = re.compile(r'\b(b7_[A-Za-z0-9_]+)\(\);\s*return;')
+s, ntail = tail_re.subn(r'__attribute__((musttail)) return \1();', s)
+print('musttail jumps:', ntail)
 call_re = re.compile(r'([A-Za-z_][A-Za-z0-9_]*\(\);)')
-skip_re = re.compile(r'^\s*(return;|\}.*)$')
+skip_re = re.compile(r'^\s*(return;|\})')
 out = []
 nblank = 0
 for ln in s.split('\n'):
-    if 'b4_rewind_enter' in ln:
+    if 'b4_rewind_enter' in ln or 'musttail' in ln:
         out.append(ln)
         continue
     m = call_re.search(ln)

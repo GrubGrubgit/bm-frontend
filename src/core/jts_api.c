@@ -62,9 +62,9 @@ static uint8_t jts_tape[8192];
 // Previously jts_pad was write-only and all live input died here.
 static uint8_t jts_pad_fn(uint64_t f) { return (f < 8192 ? jts_tape[(int)f] : 0) | jts_pad; }
 static void jts_nmi_frame(void) {
+  host_frame(jts_frame_no++);
   b7_entry_C151();
   render();
-  host_frame(jts_frame_no++);
 }
 void jts_boot(void) {
   memset(ram, 0x00, sizeof ram);

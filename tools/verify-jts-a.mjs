@@ -84,16 +84,18 @@ ck(t.trap === 0, "trap-free jts_start.tape K=" + K_TAPE);
 const scratch = process.env.JTS_SCRATCH;
 if (!scratch) { console.log("SKIP native-parity (no JTS_SCRATCH)"); fail = 1; }
 else {
-  execFileSync("sh", ["-c", "cp \"" + JTS_REPO + "/build/engine/combined.c\" ./combined.c && cp \"" + JTS_REPO + "/tools/engine/engine_main.c\" ./engine_main.c && cp \"" + JTS_REPO + "/tools/lift/runtime.h\" ./runtime.h && python3 -c \"c=open('combined.c').read().replace('__builtin_trap();','engine_trap(__func__);');m=open('engine_main.c').read();s=c.replace('#include \\\"runtime.h\\\"','#include \\\"runtime.h\\\"'+chr(10)+'static void engine_trap(const char *site);',1)+m;open('combined_run.c','w').write(s)\" && gcc -O0 -I\"" + JTS_REPO + "/tools/lift\" combined_run.c -o eng_run"], { cwd: scratch, stdio: "pipe" });
+  execFileSync("sh", ["-c", "cp \"" + JTS_REPO + "/build/engine/combined.c\" ./combined.c && cp \"" + JTS_REPO + "/tools/engine/engine_main.c\" ./engine_main.c && cp \"" + JTS_REPO + "/tools/lift/runtime.h\" ./runtime.h && python3 -c \"c=open('combined.c').read().replace('__builtin_trap();','engine_trap(__func__);');m=open('engine_main.c').read();s=c.replace('#include \\\"runtime.h\\\"','#include \\\"runtime.h\\\"'+chr(10)+'static void engine_trap(const char *site);',1)+m;s=s.replace('nmi_fire_fn=b7_entry_C151;','nmi_fire_fn=my_prefire;');s=s.replace('if ((nmi_seen % 30) == 0) dump_snap((int)frame);','');s=s.replace('static void engine_trap(const char *site);','static void engine_trap(const char *site);'+chr(10)+'static void my_prefire(void);');s+=chr(10)+'static void my_prefire(void){ if(nmi_seen>0&&(nmi_seen%30)==0) dump_snap(0); b7_entry_C151(); }'+chr(10);open('combined_run.c','w').write(s)\" && gcc -O0 -I\"" + JTS_REPO + "/tools/lift\" combined_run.c -o eng_run"], { cwd: scratch, stdio: "pipe" });
   execFileSync("./eng_run", [ROMPATH, TAPEPATH, String(K_TAPE)], { cwd: scratch, stdio: "pipe" });
   const nat = readFileSync(scratch + "/eng_snap.bin");
   const R = 4160;
-  // JTS nmi_hook dumps every 30th NMI: native record j <=> wall (j+1)*30.
-  // wasm snaps[j] is post-NMI #j+1 (host_frame f=j), so wall W <=> snaps[W-1].
+  // Pre-phase parity: wasm host_frame runs FIRST in jts_nmi_frame, so snaps[k]
+  // is post-main#k (pre-handler#k+1). The native dump is taken at the same point
+  // (pre-handler wrapper, every 30th): native record j <=> post-main#(j+1)*30,
+  // pairing exactly with wasm snaps[(j+1)*30].
   let n = 0, badv = 0, maxr = 0;
   const nj = Math.floor(nat.length / R);
   for (let j = 0; j < nj; j++) {
-    const wi = (j + 1) * 30 - 1;
+    const wi = (j + 1) * 30;
     if (wi >= t.snaps.length) break;
     const e = nat.slice(j * R, j * R + 4096), w = t.snaps[wi].slice(0, 4096);
     let dr = 0, dv = 0;

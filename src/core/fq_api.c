@@ -67,6 +67,13 @@ static uint8_t fq_tape[131072];
 // never writes fq_tape (zeros, so the live pad passes through untouched).
 // Previously fq_pad was write-only and all live input died here.
 static uint8_t fq_pad_fn(uint64_t f) { uint8_t live = (f < 131072 ? fq_tape[(int)f] : 0) | fq_pad; return fq_pad_filter(f, live); }
+// NOTE (maintainer): the enhance frame work below (thaw/menu/draw/map + pad_filter)
+// intentionally alters input semantics vs the pure engine (auto-newgame START taps,
+// title/pmenu interception and swallow). A TAS movie recorded on an unenhanced
+// emulator therefore validates against the NATIVE pure build (trace_fq pre-dumps vs
+// the Mesen oracle: 84/84 stack-only through the full 70845f movie), never against
+// this wasm with enhance active. Headless verify scripts keep fq_enhanced=0, in
+// which case pad_filter is pure passthrough and menu_tick/draw/map_blits no-op.
 static void fq_nmi_frame(void) {
   fq_thaw_maybe();
   fq_frozen_restore();

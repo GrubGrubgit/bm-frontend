@@ -1,14 +1,14 @@
-// verify-pack-fqstats.mjs: FQ spawn-HP code-locked research pins.
+// verify-pack-fqstats.mjs: FQ spawn-HP per-site EDITABLE pins (v2).
 // Usage (cwd = frontend/): node tools/verify-pack-fqstats.mjs
 import { readFileSync } from "fs";
-import * as stats from "../src/pack/fqstats.js";
-import { parseFqStats, fqStatRowDescs, FQSPAWN03_B4, FQSPAWN03_B5, FQSPAWN03_B6, FQSPAWN_FF_B6, FQSPAWN_04_B7, FQSPAWN_01, FQSPAWN_00, FQSLOTS, FQDMG } from "../src/pack/fqstats.js";
+import { parseFqStats, fqStatRowDescs, fqStatKnobs, fqStatsPatches, fqStatsDocVals, fqSpawnSites, fqSiteKey, FQSPAWN03_B4, FQSPAWN03_B5, FQSPAWN03_B6, FQSPAWN_FF_B6, FQSPAWN_04_B7, FQSPAWN_01, FQSPAWN_00, FQSPAWN_ROMONLY, FQSLOTS, FQDMG, setFqSiteByte } from "../src/pack/fqstats.js";
 let fail = 0;
 const ck = (ok, name, extra) => { console.log((ok ? "PASS " : "FAIL ") + name + (extra ? " " + extra : "")); if (!ok) fail = 1; };
 const rom = new Uint8Array(readFileSync("build/fq-rom.nes"));
 const prg = rom.slice(16, 16 + 131072);
 const banks = [];
 for (let b = 0; b < 8; b++) banks.push(prg.slice(b * 16384, (b + 1) * 16384));
+// ---- stock model pins (unchanged) ----
 const p = parseFqStats(banks);
 ck(p.ok, "parse-ok-stock", p.errors.join(" "));
 ck(FQSPAWN03_B4.length === 49, "b4-49");
@@ -20,42 +20,90 @@ ck(FQSPAWN_01.length === 5, "x01-5");
 ck(FQSPAWN_00.length === 1, "x00-1");
 ck(FQSLOTS.length === 6, "slots-6");
 ck(FQDMG.length === 6, "dmg-6");
-// Spot goldens: standard spawn idiom + boss-tier + slot fill + damage.
+ck(FQSPAWN_ROMONLY.length === 13, "romonly-13");
 ck(banks[4][0x0140] === 0xA9 && banks[4][0x0141] === 0x03 && banks[4][0x0142] === 0x85 && banks[4][0x0143] === 0x11, "golden-b4-spawn3");
 ck(banks[6][0x0530] === 0xA9 && banks[6][0x0531] === 0xFF && banks[6][0x0532] === 0x85 && banks[6][0x0533] === 0x11, "golden-b6-spawnFF");
 ck(banks[7][FQSPAWN_04_B7[0]] === 0xA9 && banks[7][FQSPAWN_04_B7[0] + 1] === 0x04, "golden-b7-spawn4");
 ck(banks[6][0x1428] === 0x99 && banks[6][0x1429] === 0x0D && banks[6][0x142A] === 0x03, "golden-slot-first");
 ck(banks[6][0x0674] === 0xDE && banks[6][0x0675] === 0x0D && banks[6][0x0676] === 0x03, "golden-dmg-first");
+// ---- v2 census: 168 rows, 149 live / 13 rom-only / 6 structural ----
 const rows = fqStatRowDescs();
-ck(rows.length === 49 + 8 + 71 + 8 + 14 + 5 + 1 + 6 + 6, "rows-168", "got=" + rows.length);
-ck(rows.every(r => r.lock === "code"), "rows-all-code-locked");
-ck(rows[0].bank === 4 && rows[0].rel === 0x0140 && rows[0].val === 3, "row0-spawn3");
-ck(typeof stats.serializeFqStats === "undefined" && typeof stats.setFqStatByte === "undefined", "no-writer-api");
-// Live: walk-run (Starts + Right) trap-free deterministic x2; $11 stages 3.
+ck(rows.length === 168, "rows-168", "got=" + rows.length);
+const liveN = rows.filter(r => r.effect === "live").length;
+const romN = rows.filter(r => r.effect === "rom-only").length;
+const noneN = rows.filter(r => r.effect === "none").length;
+ck(liveN === 149 && romN === 13 && noneN === 6, "rows-effects-149-13-6", liveN + "/" + romN + "/" + noneN);
+ck(rows[0].bank === 4 && rows[0].rel === 0x0140 && rows[0].val === 3 && rows[0].key === "4:140", "row0-spawn3");
+const knobs = fqStatKnobs();
+ck(knobs.length === 1 && knobs[0].key === "dmg" && knobs[0].def === 1, "knobs-dmg");
+// ---- vendor hook coverage: exactly the 143 lifted sites ----
+const tu = readFileSync("build/vendor_fq/combined_fq.c", "utf8");
+const hooks = tu.match(/fq_site_hp\(\d, 0x[0-9A-F]+/g) || [];
+ck(hooks.length === 143, "hook-count-143", hooks.length);
+const hex4 = (n) => n.toString(16).toUpperCase().padStart(4, "0");
+let romAbsent = true;
+for (const s of FQSPAWN_ROMONLY) {
+  if (tu.includes("fq_site_hp(" + s.bank + ", 0x" + hex4(s.rel))) { romAbsent = false; console.log("  hooked-but-romonly: " + s.bank + ":0x" + hex4(s.rel)); }
+}
+ck(romAbsent, "romonly-unhooked-13");
+ck(tu.includes("fq_site_hp(6, 0x1B0F, 0x03)"), "hook-spot-6-1B0F");
+ck((tu.match(/fq_enemy_dmg/g) || []).length === 6, "hook-dmg-loop", (tu.match(/fq_enemy_dmg/g) || []).length);
+// ---- ROM setter on a copy ----
+const cb = banks.map(b => b.slice());
+ck(setFqSiteByte(cb, 6, 0x1B0F, 6) === true && cb[6][0x1B10] === 6, "set-site-byte");
+ck(cb[6][0x1B0F] === 0xA9 && banks[6][0x1B10] === 0x03, "stock-site-untouched");
+ck(setFqSiteByte(cb, 6, 0x1428, 6) === false, "set-site-rejects-non-lda");
+// ---- patches ----
+ck(fqStatsPatches(banks, {}).length === 0, "patches-empty");
+const ps = fqStatsPatches(banks, { "6:1b0f": 6 });
+ck(ps.length === 1 && ps[0].bank === 6 && ps[0].off === 0x1B10 && ps[0].bytes[0] === 6, "patches-site-6-1b0f", JSON.stringify(ps.map(r => [r.bank, r.off])));
+ck(fqStatsPatches(banks, { "6:1b0f": 3 }).length === 0, "patches-stock-val-skipped");
+ck(fqStatsPatches(banks, { "9:0": 1 }).length === 0, "patches-bad-key-skipped");
+// ---- doc vals ----
+ck(Object.keys(fqStatsDocVals({}, 1)).length === 0, "docvals-empty");
+const dv = fqStatsDocVals({ "6:1b0f": 6 }, 1);
+ck(dv.sites && dv.sites["6:1b0f"] === 6 && dv.dmg === undefined, "docvals-site", JSON.stringify(dv));
+ck(fqStatsDocVals({}, 3).dmg === 3, "docvals-dmg");
+// ---- live (walk-run: Starts + Right) ----
 const bytes = readFileSync("build/fq.wasm");
-async function runLive(K) {
+async function runTrace(setup, K) {
   let inst;
   const tape = [[0, 0], [60, 8], [72, 0], [200, 8], [212, 0], [400, 8], [412, 0], [600, 128]];
   const padAt = f => { let v = 0; for (const [ff, pp] of tape) if (f >= ff) v = pp; return v; };
-  const hashes = [];
-  let z11 = null;
+  const trace = [];
   const pr = await WebAssembly.instantiate(bytes, { env: { host_frame: f => {
     inst.exports.fq_set_pad(padAt(f));
-    hashes.push(inst.exports.fq_hash() >>> 0);
-    if (f === 900) z11 = inst.exports.fq_ram_rd(17);
+    if (f >= 400 && f <= 950) trace.push(inst.exports.fq_ram_rd(17));
     if (f + 1 >= K) throw new Error("STOP");
   } } });
   inst = pr.instance; const ex = inst.exports;
   const m = () => new Uint8Array(ex.memory.buffer);
   m().set(prg, ex.fq_stage_ptr()); ex.fq_load_prg();
   m().set(rom.slice(16 + 131072, 16 + 262144), ex.fq_stage_ptr()); ex.fq_load_chr();
+  ex.fq_stats_reset();
+  if (setup) setup(ex);
   try { ex.fq_boot(); } catch (e) { if (e.message !== "STOP") throw e; }
-  return { trap: ex.fq_trap_flag(), hashes, z11 };
+  return { trap: ex.fq_trap_flag(), trace };
 }
-const r1 = await runLive(1500);
-const r2 = await runLive(1500);
+const r1 = await runTrace(null, 951);
+const r2 = await runTrace(null, 951);
 ck(r1.trap === 0 && r2.trap === 0, "live-trap-free");
-ck(r1.hashes.length === r2.hashes.length && r1.hashes.every((v, i) => v === r2.hashes[i]), "live-det-x2");
-ck(r1.z11 === 3 && r2.z11 === 3, "live-f900-z11-stages-3", r1.z11 + "/" + r2.z11);
+ck(r1.trace.every((v, i) => v === r2.trace[i]), "live-det-x2");
+ck(r1.trace[500] === 3, "live-f900-z11-stages-3", r1.trace[500]);
+// Per-site edit: only that site's firings change (diverge then re-converge).
+const e1 = await runTrace(ex => ex.fq_site_set(6, 0x1B0F, 6), 951);
+ck(e1.trap === 0, "live-edit-trap-free");
+let firstDiff = -1;
+for (let i = 0; i < r1.trace.length; i++) { if (r1.trace[i] !== e1.trace[i]) { firstDiff = 400 + i; break; } }
+ck(firstDiff >= 470 && firstDiff <= 520, "live-edit-diverge-~498", firstDiff);
+ck(e1.trace[500] === 3, "live-edit-reconverge-f900", e1.trace[500]);
+const e1b = await runTrace(ex => ex.fq_site_set(6, 0x1B0F, 6), 951);
+ck(e1.trace.every((v, i) => v === e1b.trace[i]), "live-edit-det-x2");
+// ROM-only site edit: ROM patch written, live trace identical to stock.
+const eRom = await runTrace(ex => ex.fq_site_set(4, 0x040E, 6), 951);
+ck(eRom.trap === 0 && eRom.trace.every((v, i) => v === r1.trace[i]), "live-romonly-no-effect");
+// Damage knob: stock parity (no combat on this path; loop default = single DEC).
+const eDmg = await runTrace(ex => ex.fq_stats_set_dmg(3), 951);
+ck(eDmg.trap === 0 && eDmg.trace.every((v, i) => v === r1.trace[i]), "live-dmg3-parity");
 console.log(fail ? "RESULT FAIL" : "RESULT ALL-GREEN");
 process.exit(fail);

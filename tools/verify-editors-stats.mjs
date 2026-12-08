@@ -1,38 +1,43 @@
-// verify-editors-stats.mjs: FQ/JTS stats tab wiring pins (read-only research).
-// UI modules keep DOM inside render/open only, so node imports pure helpers;
-// tab wiring is pinned via source-text checks + unchanged save-doc versions.
+// verify-editors-stats.mjs: FQ/JTS stats tab wiring pins (EDITABLE v2).
 // Usage (cwd = frontend/): node tools/verify-editors-stats.mjs
 import { readFileSync } from "fs";
-import { jtsStatRowDescs } from "../src/pack/jtsstats.js";
-import { fqStatRowDescs } from "../src/pack/fqstats.js";
+import { jtsStatRowDescs, jtsStatKnobs, jtsStatsPatches, jtsStatsDocVals } from "../src/pack/jtsstats.js";
+import { fqStatRowDescs, fqStatKnobs, fqStatsPatches, fqStatsDocVals } from "../src/pack/fqstats.js";
 const FE = process.cwd();
 let fail = 0;
 const ck = (ok, name, extra) => { console.log((ok ? "PASS " : "FAIL ") + name + (extra ? " " + extra : "")); if (!ok) fail = 1; };
 const fqEd = readFileSync(FE + "/src/ui/fqeditor.js", "utf8");
 const jtsEd = readFileSync(FE + "/src/ui/jtseditor.js", "utf8");
 const html = readFileSync(FE + "/index.html", "utf8");
-ck(fqEd.includes('../pack/fqstats.js'), "fq-imports-fqstats");
-ck(jtsEd.includes('../pack/jtsstats.js'), "jts-imports-jtsstats");
-ck(fqEd.includes('fqSecStats') && fqEd.includes('renderFqStats'), "fq-stats-wiring");
-ck(jtsEd.includes('jtsSecStats') && jtsEd.includes('renderJtsStats'), "jts-stats-wiring");
-ck(fqEd.includes('{ id: "stats"'), "fq-tab-stats");
-ck(jtsEd.includes('{ id: "stats"'), "jts-tab-stats");
-ck(html.includes('id="fqSecStats"') && html.includes('id="fqStatsTbl"'), "html-fq-stats");
-ck(html.includes('id="jtsSecStats"') && html.includes('id="jtsStatsTbl"'), "html-jts-stats");
+ck(fqEd.includes("fqStatsPatches") && fqEd.includes("fqStatsDocVals"), "fq-imports-stats-v2");
+ck(jtsEd.includes("jtsStatsPatches") && jtsEd.includes("jtsStatsDocVals"), "jts-imports-stats-v2");
+ck(fqEd.includes("fqSecStats") && fqEd.includes("renderFqStats") && fqEd.includes("renderFqStatsInfo"), "fq-stats-wiring");
+ck(jtsEd.includes("jtsSecStats") && jtsEd.includes("renderJtsStats") && jtsEd.includes("renderJtsStatsInfo"), "jts-stats-wiring");
+ck(fqEd.includes('{ id: "stats", label: "stats" }') && !fqEd.includes("stats (locked)"), "fq-tab-stats");
+ck(jtsEd.includes('{ id: "stats", label: "stats" }') && !jtsEd.includes("stats (locked)"), "jts-tab-stats");
+ck(fqEd.includes("S.stats") && jtsEd.includes("S.stats"), "editors-use-S-stats");
+ck(fqEd.includes("!doc.stats") && jtsEd.includes("!doc.stats"), "save-honours-stats-only");
+ck(html.includes('id="fqStatsTbl"') && html.includes('id="jtsStatsTbl"'), "html-stats-tables");
 const fr = fqStatRowDescs();
 const jr = jtsStatRowDescs();
 ck(fr.length === 168, "fq-168-rows", "got=" + fr.length);
-ck(jr.length === 23, "jts-23-rows", "got=" + jr.length);
-ck(fr.every(r => r.lock === "code") && jr.every(r => r.lock === "code"), "all-rows-code-locked");
-// Save docs UNCHANGED (stats are read-only: no new version, no stat patches).
+ck(jr.length === 25, "jts-25-rows", "got=" + jr.length);
+ck(fr.some(r => r.key && r.effect === "live") && fr.some(r => r.effect === "rom-only"), "fq-rows-effects");
+ck(jr.some(r => r.effect === "live") && jr.some(r => r.effect === "rom-only"), "jts-rows-effects");
+ck(fqStatKnobs().length === 1 && jtsStatKnobs().length === 5, "knobs-1-5");
+// ---- functional FQ doc (fqc8 + stats map + byte patch) ----
 const { buildPack } = await import("../src/pack/builder.js");
 const fqBuilt = buildPack(new Uint8Array(readFileSync(FE + "/build/fq-rom.nes")), "fq-rom.nes");
 ck(fqBuilt.ok, "fq-buildPack-ok");
 import { buildFqDoc } from "../src/ui/fqeditor.js";
 const fqMaps = [fqBuilt.pack.prg[0].slice(), fqBuilt.pack.prg[1].slice(), fqBuilt.pack.prg[2].slice()];
-const fqDoc = buildFqDoc(fqBuilt.pack, fqBuilt.pack.chr, [], [], {}, "t", null, [], null, fqMaps);
-ck(fqDoc.editorVersion === "fqc7", "fq-doc-stays-fqc7", fqDoc.editorVersion);
-ck(!fqDoc.patches.some(p => p.area === "stats"), "fq-doc-no-stats-patches");
+const fqDocEdit = buildFqDoc(fqBuilt.pack, fqBuilt.pack.chr, [], [], {}, "t", null, [], null, fqMaps, { sites: { "6:1b0f": 6 }, dmg: 3 });
+ck(fqDocEdit.editorVersion === "fqc8", "fq-doc-fqc8", fqDocEdit.editorVersion);
+ck(fqDocEdit.stats && fqDocEdit.stats.fq && fqDocEdit.stats.fq.sites["6:1b0f"] === 6 && fqDocEdit.stats.fq.dmg === 3, "fq-doc-stats-map");
+ck(fqDocEdit.patches.some(p => p.area === "prg" && p.bank === 6 && p.offset === 0x1B10), "fq-doc-has-site-patch");
+const fqDocStock = buildFqDoc(fqBuilt.pack, fqBuilt.pack.chr, [], [], {}, "t", null, [], null, fqMaps, { sites: {}, dmg: 1 });
+ck(fqDocStock.editorVersion === "fqc8" && !fqDocStock.stats, "fq-doc-stock-no-stats");
+// ---- functional JTS doc (jtsc6 + stats map + byte patches) ----
 const { buildJtsDoc } = await import("../src/ui/jtseditor.js");
 import { parseScreens } from "../src/pack/jtsscreens.js";
 import { parseMapTable } from "../src/pack/jtsmaps.js";
@@ -41,8 +46,26 @@ const jtsPrg = jtsRom.slice(16, 16 + 131072);
 const jtsBuilt = buildPack(jtsRom, "jts-rom.nes");
 const scr = parseScreens(jtsPrg.slice(2 * 16384, 3 * 16384), jtsPrg.slice(3 * 16384, 4 * 16384), jtsPrg.slice(7 * 16384, 8 * 16384));
 const jt = parseMapTable(jtsPrg.slice(4 * 16384, 5 * 16384));
-const jdoc = buildJtsDoc(jtsBuilt.pack, scr.entries, {}, jtsBuilt.pack.chr, "t", null, null, jt.entries);
-ck(jdoc.editorVersion === "jtsc5", "jts-doc-stays-jtsc5", jdoc.editorVersion);
-ck(!jdoc.patches.some(p => p.area === "stats"), "jts-doc-no-stats-patches");
+const jdocEdit = buildJtsDoc(jtsBuilt.pack, scr.entries, {}, jtsBuilt.pack.chr, "t", null, null, jt.entries, { hp: 30, lives: 5, dmg: 5, heal: 10, dmg4: 7 });
+ck(jdocEdit.editorVersion === "jtsc6", "jts-doc-jtsc6", jdocEdit.editorVersion);
+ck(jdocEdit.stats && jdocEdit.stats.jts.hp === 30 && jdocEdit.stats.jts.dmg === 5 && jdocEdit.stats.jts.heal === 10, "jts-doc-stats-map", JSON.stringify(jdocEdit.stats));
+const hpPatches = jdocEdit.patches.filter(p => p.area === "prg" && p.bank === 7);
+ck(hpPatches.length >= 5 + 3 + 1, "jts-doc-has-stat-patches-b7", hpPatches.length);
+ck(jdocEdit.patches.filter(p => p.area === "prg" && p.bank === 6).length === 6, "jts-doc-has-stat-patches-b6");
+const jdocStock = buildJtsDoc(jtsBuilt.pack, scr.entries, {}, jtsBuilt.pack.chr, "t", null, null, jt.entries, { hp: 15, lives: 3, dmg: -1, heal: 2, dmg4: 4 });
+ck(jdocStock.editorVersion === "jtsc6" && !jdocStock.stats, "jts-doc-stock-no-stats");
+// ---- overlay stats channel ----
+import { validateCustomPack, applyOverlay } from "../src/pack/overlay.js";
+const baseDoc = { customVersion: 1, id: "c-x", name: "x", baseCrc: fqBuilt.pack.meta.crc32, patches: [], editorVersion: "fqc8", builtAt: "t", stats: { jts: { hp: 30, dmg: 5 }, fq: { dmg: 3, sites: { "6:1b0f": 6 } } } };
+const vo = validateCustomPack(baseDoc);
+ck(vo.ok && vo.stats && vo.stats.fq.sites["6:1b0f"] === 6 && vo.stats.jts.hp === 30, "overlay-stats-ok");
+ck(!validateCustomPack({ ...baseDoc, stats: { jts: { hp: 0 } } }).ok, "overlay-stats-rejects-hp0");
+ck(!validateCustomPack({ ...baseDoc, stats: { fq: { sites: { "9:0": 1 } } } }).ok, "overlay-stats-rejects-bad-site");
+const ao = applyOverlay(fqBuilt.pack, baseDoc);
+ck(ao.ok && ao.pack.custom.stats && ao.pack.custom.stats.fq.dmg === 3, "overlay-carries-stats");
+// ---- host applies stats at spawn (source pin; live covered by pack runs) ----
+const host = readFileSync(FE + "/src/core/host.js", "utf8");
+ck(host.includes("jts_stats_reset") && host.includes("jts_stats_set"), "host-jts-apply");
+ck(host.includes("fq_stats_reset") && host.includes("fq_site_set") && host.includes("fq_stats_set_dmg"), "host-fq-apply");
 console.log(fail ? "RESULT FAIL" : "RESULT ALL-GREEN");
 process.exit(fail);

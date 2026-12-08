@@ -4,7 +4,7 @@ import { parseWaves, serializeWaves, setGroupType, setGroupAge, parseWaveList, s
 import { parsePalettes, isSafePalVal, FQPAL_BANK } from "../pack/fqpal.js";
 import { parseEntities, setEntityId, layoutBytes, FQENT_BANK } from "../pack/fqentities.js";
 import { parseMaps, setMapByte, isSafeMapByte, FQMAP_BANKS, FQMAP_BANK_LEN, FQMAP_FILL } from "../pack/fqmaps.js";
-import { parseFqStats, fqStatRowDescs } from "../pack/fqstats.js";
+import { parseFqStats, fqStatRowDescs, fqStatKnobs, fqStatsPatches, fqStatsDocVals, fqSiteKey, fqParseSiteKey, fqSpawnSites, FQ_STATS_DEF } from "../pack/fqstats.js";
 import { parseSongs, songBytes, setSongByte, songsPatches, dmcPtr, dmcRecord, referencedSongIds, FQSONG_BANK, FQSONG_COUNT, FQDMC_COUNT, FQSONG_SITES } from "../pack/fqsongs.js";
 import { fqChrRole, fqChrBankLabel } from "../pack/fqchr.js";
 import { decodeTile, encodeTile, chrPatchDescs, TILES_PER_BANK4K } from "../pack/chr.js";
@@ -16,8 +16,8 @@ import { chrImportBankLabel } from "./editor.js";
 let api = null;
 let S = null;
 const FQ_UI_KEY = "fq-chr-ui";
-export function snapFqState(st) { return { groups: structuredClone(st.groups), list: st.list.slice(), chr: structuredClone(st.chr), pal: structuredClone(st.pal), entities: structuredClone(st.entities), songs: structuredClone(st.songs), maps: st.maps ? st.maps.map(function(b){return b.slice();}) : st.maps }; }
-export function restoreFqState(st, snap) { st.groups = snap.groups; st.list = snap.list; st.chr = snap.chr; st.pal = snap.pal; st.entities = snap.entities; st.songs = snap.songs; st.maps = snap.maps; }
+export function snapFqState(st) { return { groups: structuredClone(st.groups), list: st.list.slice(), chr: structuredClone(st.chr), pal: structuredClone(st.pal), entities: structuredClone(st.entities), songs: structuredClone(st.songs), maps: st.maps ? st.maps.map(function(b){return b.slice();}) : st.maps, stats: st.stats ? { sites: Object.assign({}, st.stats.sites), dmg: st.stats.dmg } : { sites: {}, dmg: 1 } }; }
+export function restoreFqState(st, snap) { st.groups = snap.groups; st.list = snap.list; st.chr = snap.chr; st.pal = snap.pal; st.entities = snap.entities; st.songs = snap.songs; st.maps = snap.maps; st.stats = (snap.stats && snap.stats.sites) ? { sites: Object.assign({}, snap.stats.sites), dmg: snap.stats.dmg } : { sites: {}, dmg: 1 }; }
 function pushFqHist(label) {
   if (!S) return;
   try { S.undo.push({ label, snap: snapFqState(S) }); if (S.undo.length > 60) S.undo.shift(); S.redo.length = 0; S.chrStroke = null; } catch (e) {}
@@ -321,7 +321,7 @@ function fqChrTilePaint(ev) {
   setFqChrPx(S.chrBank, S.chrTile, cur);
   renderFqChr();
 }
-export function buildFqDoc(stock, baseChr, groups, list, chr, name, pal, entities, songs, maps) {
+export function buildFqDoc(stock, baseChr, groups, list, chr, name, pal, entities, songs, maps, stats) {
   if (!stock) throw new Error("no stock pack (pick a ROM first)");
   const ser = serializeWaves({ groups: groups });
   const listRuns = listPatches(stock.prg[FQW_LIST_BANK], list);
@@ -333,14 +333,18 @@ export function buildFqDoc(stock, baseChr, groups, list, chr, name, pal, entitie
   if (entities) { for (const r of entityPatches(stock.prg[FQENT_BANK], entities)) patches.push(makePatch("prg", r.bank, r.off, r.bytes)); }
   if (songs && songs.ok) { for (const r of songsPatches(stock.prg[FQSONG_BANK], songs)) patches.push(makePatch("prg", r.bank, r.off, r.bytes)); }
   if (maps) { for (const r of mapsPatches(stock.prg, maps)) patches.push(makePatch("prg", r.bank, r.off, r.bytes)); }
+  if (stats) { for (const r of fqStatsPatches(stock.prg, stats.sites)) patches.push(makePatch("prg", r.bank, r.off, r.bytes)); }
   const id = newCustomId();
-  return { customVersion: 1, id: id, name: name, baseCrc: stock.meta.crc32, patches: patches, editorVersion: "fqc7", builtAt: new Date().toISOString() };
+  const statVals = fqStatsDocVals(stats ? stats.sites : null, stats ? stats.dmg : undefined);
+  const doc = { customVersion: 1, id: id, name: name, baseCrc: stock.meta.crc32, patches: patches, editorVersion: "fqc8", builtAt: new Date().toISOString() };
+  if (statVals.sites || statVals.dmg !== undefined) doc.stats = { fq: statVals };
+  return doc;
 }
 async function saveAsPack() {
   const name = fqDocName("fq-waves-");
   try {
-    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, name, S.pal, S.entities, S.songs, S.maps);
-    if (!doc.patches.length) { say("no changes to save"); return; }
+    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, name, S.pal, S.entities, S.songs, S.maps, S.stats);
+    if (!doc.patches.length && !doc.stats) { say("no changes to save"); return; }
     await saveCustomPack(doc);
     try { await api.refreshPacks(); } catch (e) {}
     try { if (api.setPack) api.setPack(doc.id); } catch (e2) {}
@@ -353,7 +357,7 @@ const FQ_TABS = [
   { id: "list", label: "wave list" },
   { id: "entities", label: "entities" },
   { id: "maps", label: "maps" },
-  { id: "stats", label: "stats (locked)" },
+  { id: "stats", label: "stats" },
   { id: "sound", label: "sound" },
   { id: "chr", label: "CHR" },
   { id: "pal", label: "Palette" }
@@ -402,8 +406,8 @@ function fqDocName(fallback) {
 async function exportFqJson() {
   try {
     if (!S || !S.stock) throw new Error("no stock pack (pick a ROM first)");
-    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, fqDocName("fq-waves-"), S.pal, S.entities, S.songs, S.maps);
-    if (!doc.patches.length) { say("no changes to export"); return; }
+    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, fqDocName("fq-waves-"), S.pal, S.entities, S.songs, S.maps, S.stats);
+    if (!doc.patches.length && !doc.stats) { say("no changes to export"); return; }
     await downloadPackJson(api, doc, "fq-pack");
     say("exported json " + doc.id);
   } catch (e) { say("export failed: " + String((e && e.message) || e).slice(0, 120)); }
@@ -411,7 +415,7 @@ async function exportFqJson() {
 async function exportFqIps() {
   try {
     if (!S || !S.stock) throw new Error("no stock pack (pick a ROM first)");
-    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, fqDocName("fq-waves-"), S.pal, S.entities, S.songs, S.maps);
+    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, fqDocName("fq-waves-"), S.pal, S.entities, S.songs, S.maps, S.stats);
     const r = await downloadPackIps(api, doc, "fq-pack");
     if (!r.ok) { say("ips export rejected: " + r.errors.join(" ")); return; }
     if (r.note) say("ips note: " + r.note);
@@ -511,7 +515,7 @@ export async function openFQEditor(a, opts) {
   if (!parsedSongs.ok) { say("song parse failed"); return false; }
   const parsedEnt = parseEntities(stock.prg[FQENT_BANK]);
   if (!parsedEnt.ok) { say("entity parse failed: " + parsedEnt.errors.join(" ")); return false; }
-  S = { stock, baseChr, groups: parsed.groups, list: parsedList.entries.slice(), chr: {}, chrBank: 0, chrTile: 0, chrInk: 3, pal: null, entities: parsedEnt.areas, songs: parsedSongs, songId: 0, maps: [stock.prg[0].slice(), stock.prg[1].slice(), stock.prg[2].slice()] };
+  S = { stock, baseChr, groups: parsed.groups, list: parsedList.entries.slice(), chr: {}, chrBank: 0, chrTile: 0, chrInk: 3, pal: null, entities: parsedEnt.areas, songs: parsedSongs, songId: 0, maps: [stock.prg[0].slice(), stock.prg[1].slice(), stock.prg[2].slice()], stats: { sites: {}, dmg: 1 } };
   try { var palParsed = parsePalettes(stock.prg[7]); if (palParsed.ok) S.pal = palParsed.tables; } catch (e) {}
   S.undo = []; S.redo = []; S.chrStroke = null;
   loadFqUi();
@@ -541,7 +545,7 @@ export async function openFQEditor(a, opts) {
     const ql = parseWaveList(stock.prg[FQW_LIST_BANK]);
     const qs = parseSongs(stock.prg[FQSONG_BANK]);
     const qe = parseEntities(stock.prg[FQENT_BANK]);
-    if (q.ok && ql.ok && qe.ok && qs.ok) { S.groups = q.groups; S.list = ql.entries.slice(); S.chr = {}; S.entities = qe.areas; S.songs = qs; S.maps = [stock.prg[0].slice(), stock.prg[1].slice(), stock.prg[2].slice()]; S.pal = null; try { var qp2 = parsePalettes(stock.prg[7]); if (qp2.ok) S.pal = qp2.tables; } catch (e) {} S.undo = []; S.redo = []; S.chrStroke = null; render(); say("reset to stock"); }
+    if (q.ok && ql.ok && qe.ok && qs.ok) { S.groups = q.groups; S.list = ql.entries.slice(); S.chr = {}; S.entities = qe.areas; S.songs = qs; S.maps = [stock.prg[0].slice(), stock.prg[1].slice(), stock.prg[2].slice()]; S.stats = { sites: {}, dmg: 1 }; S.pal = null; try { var qp2 = parsePalettes(stock.prg[7]); if (qp2.ok) S.pal = qp2.tables; } catch (e) {} S.undo = []; S.redo = []; S.chrStroke = null; render(); say("reset to stock"); }
   };
   const cbs = el("fqChrBank");
   if (cbs) cbs.onchange = () => { S.chrBank = cbs.value | 0; S.chrTile = 0; saveFqUi(); renderFqChr(); };
@@ -718,12 +722,30 @@ function renderFqMaps() {
 function renderFqStats() {
   var tbl = el("fqStatsTbl");
   if (!tbl || !S || !S.stock) return;
+  if (!S.stats) S.stats = { sites: {}, dmg: 1 };
   while (tbl.firstChild) tbl.removeChild(tbl.firstChild);
   var head = document.createElement("tr");
-  for (var hi = 0; hi < 5; hi++) { var th = document.createElement("th"); th.textContent = ["bank", "off", "cls", "val", "note"][hi]; head.appendChild(th); }
+  var hh = ["bank", "off", "cls", "val", "fx", "note"];
+  for (var hi = 0; hi < hh.length; hi++) { var th = document.createElement("th"); th.textContent = hh[hi]; head.appendChild(th); }
   tbl.appendChild(head);
-  var q = null;
-  try { q = parseFqStats(S.stock.prg); } catch (e) { q = { ok: false, errors: [String((e && e.message) || e)] }; }
+  (function () {
+    var tr = document.createElement("tr");
+    var c0 = document.createElement("td"); c0.textContent = "-"; tr.appendChild(c0);
+    var c1 = document.createElement("td"); c1.textContent = "-"; tr.appendChild(c1);
+    var c2 = document.createElement("td"); c2.textContent = "dmg"; tr.appendChild(c2);
+    var c3 = document.createElement("td");
+    var inp = document.createElement("input");
+    inp.type = "text"; inp.size = 4; inp.value = String(S.stats.dmg); inp.style.width = "56px";
+    inp.onchange = function () {
+      var v = parseInt(inp.value, 10);
+      if (!(v >= 0 && v <= 16)) { inp.value = String(S.stats.dmg); say("range 0-16"); return; }
+      pushFqHist("stats-dmg"); S.stats.dmg = v; renderFqStatsInfo();
+    };
+    c3.appendChild(inp); tr.appendChild(c3);
+    var c4 = document.createElement("td"); c4.textContent = "live"; tr.appendChild(c4);
+    var c5 = document.createElement("td"); c5.textContent = "enemy damage per hit, 6x DEC $030D,X (stock 1; kill-timing OPEN)"; tr.appendChild(c5);
+    tbl.appendChild(tr);
+  })();
   var rows = fqStatRowDescs();
   for (var ri = 0; ri < rows.length; ri++) {
     (function (r) {
@@ -731,13 +753,39 @@ function renderFqStats() {
       var c0 = document.createElement("td"); c0.textContent = "b" + r.bank; tr.appendChild(c0);
       var c1 = document.createElement("td"); c1.textContent = "0x" + r.rel.toString(16); tr.appendChild(c1);
       var c2 = document.createElement("td"); c2.textContent = r.cls; tr.appendChild(c2);
-      var c3 = document.createElement("td"); c3.textContent = (r.val === null || r.val === undefined) ? "-" : ("$" + r.val.toString(16)); tr.appendChild(c3);
-      var c4 = document.createElement("td"); c4.textContent = r.note + " [code-locked]"; tr.appendChild(c4);
+      var c3 = document.createElement("td");
+      if (r.key) {
+        var cur = (S.stats.sites[r.key] !== undefined) ? S.stats.sites[r.key] : r.val;
+        var inp = document.createElement("input");
+        inp.type = "text"; inp.size = 4; inp.value = String(cur); inp.style.width = "56px";
+        if (S.stats.sites[r.key] !== undefined) inp.style.background = "#243";
+        inp.onchange = function () {
+          var v = parseInt(inp.value, 10);
+          if (!(v >= 0 && v <= 255)) { inp.value = String((S.stats.sites[r.key] !== undefined) ? S.stats.sites[r.key] : r.val); say("range 0-255"); return; }
+          pushFqHist("stats");
+          if (v === r.val) { delete S.stats.sites[r.key]; inp.style.background = ""; }
+          else { S.stats.sites[r.key] = v; inp.style.background = "#243"; }
+          renderFqStatsInfo();
+        };
+        c3.appendChild(inp);
+      } else {
+        c3.textContent = (r.val === null || r.val === undefined) ? "-" : String(r.val);
+      }
+      tr.appendChild(c3);
+      var c4 = document.createElement("td"); c4.textContent = r.effect || "-"; tr.appendChild(c4);
+      var c5 = document.createElement("td"); c5.textContent = r.note; tr.appendChild(c5);
       tbl.appendChild(tr);
     })(rows[ri]);
   }
+  renderFqStatsInfo();
+}
+function renderFqStatsInfo() {
   var info = el("fqStatsInfo");
-  if (info) info.textContent = rows.length + " rows (" + (q && q.ok ? "verified vs loaded ROM" : "MISMATCH " + ((q && q.errors.join(" ")) || "?")) + "; read-only: spawn-HP/damage immediates are baked into the wasm TU; player HP/lives open)";
+  if (!info || !S || !S.stock) return;
+  var q = null;
+  try { q = parseFqStats(S.stock.prg); } catch (e) { q = { ok: false, errors: [String((e && e.message) || e)] }; }
+  var n = (S.stats && S.stats.sites) ? Object.keys(S.stats.sites).length : 0;
+  info.textContent = "dmg=" + (S.stats ? S.stats.dmg : 1) + " " + n + " site(s) edited (" + (q && q.ok ? "verified vs loaded ROM" : "MISMATCH " + ((q && q.errors.join(" ")) || "?")) + "; live = wasm override now, rom-only = ROM bytes for Mesen/HW/future lifts; starts from stock)";
 }
 export function songRowDescs(P) {
   var rows = [];

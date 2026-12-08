@@ -135,6 +135,7 @@ export function validateCustomPack(p) {
   else if (p.patches.length > MAX_PATCHES) errors.push("too-many-patches");
   const clean = [];
   let sites = undefined;
+  let stats = undefined;
   if (errors.length === 0) {
     for (let i = 0; i < p.patches.length; i++) {
       const c = checkPatch(p.patches[i], i, errors);
@@ -142,7 +143,6 @@ export function validateCustomPack(p) {
       if (errors.length > 8) { errors.push("..."); break; }
     }
     if (p.sites !== undefined) sites = checkSites(p.sites, errors);
-    let stats = undefined;
     if (p.stats !== undefined) stats = checkStats(p.stats, errors);
   }
   if (errors.length) return { ok: false, errors: errors };

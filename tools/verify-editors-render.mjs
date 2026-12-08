@@ -1,0 +1,117 @@
+// verify-editors-render.mjs: headless DOM-stub smoke test for the FQ/JTS
+// editor stats tabs (and every other tab rendered by open*Editor).
+// The renderers only run in a browser normally; a typo inside one would
+// otherwise ship silently (node --check cannot catch undefined refs).
+// This opens both editors against stock ROMs with a permissive DOM stub,
+// asserts the stats tables populate, and fires every stats input handler
+// (valid + out-of-range) to prove the edit paths run without throwing.
+import { readFileSync } from "fs";
+let fail = 0;
+const ck = (ok, name, extra) => { console.log((ok ? "PASS " : "FAIL ") + name + (extra ? " " + extra : "")); if (!ok) fail = 1; };
+
+// ---- permissive DOM stub ----
+const allElements = [];
+function ctxStub() {
+  return new Proxy({}, {
+    get(t, k) { if (k === Symbol.toPrimitive) return () => 0; return (...a) => ctxStub(); },
+    set() { return true; },
+  });
+}
+function stubEl(tag) {
+  const el = {
+    tag, children: [], style: {}, dataset: {}, value: "", textContent: "",
+    innerHTML: "", disabled: false, width: 0, height: 0, hidden: false,
+    options: [], selectedIndex: 0, checked: false, files: [],
+    appendChild(c) { el.children.push(c); return c; },
+    removeChild(c) { const i = el.children.indexOf(c); if (i >= 0) el.children.splice(i, 1); return c; },
+    insertBefore(c) { el.children.push(c); return c; },
+    querySelector() { return stubEl("q"); },
+    querySelectorAll() { return []; },
+    addEventListener() {},
+    getContext() { return ctxStub(); },
+    getBoundingClientRect() { return { width: 0, height: 0, left: 0, top: 0 }; },
+    setPointerCapture() {},
+  };
+  allElements.push(el);
+  return el;
+}
+const byId = {};
+globalThis.document = {
+  getElementById(id) { if (!byId[id]) byId[id] = stubEl("#" + id); return byId[id]; },
+  createElement(tag) { return stubEl(tag); },
+};
+globalThis.window = globalThis;
+globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+
+function inputsUnder(root) {
+  const out = [];
+  (function walk(e) {
+    if (!e || !e.children) return;
+    if (e.tag === "input") out.push(e);
+    for (const c of e.children) walk(c);
+  })(root);
+  return out;
+}
+
+import { buildPack } from "../src/pack/builder.js";
+function stockPack(nesPath, name) {
+  const b = buildPack(new Uint8Array(readFileSync(nesPath)), name);
+  if (!b.ok) throw new Error("buildPack failed " + name);
+  return b.pack;
+}
+function stubApi(pack) {
+  return {
+    loadStock: async () => pack,
+    ensurePack: async () => null,
+    refreshPacks: async () => {},
+    setPack: () => {},
+    log: () => {},
+  };
+}
+
+// ---- FQ ----
+const fqPack = stockPack("build/fq-rom.nes", "fq-rom.nes");
+const fqEd = await import("../src/ui/fqeditor.js");
+const fqOk = await fqEd.openFQEditor(stubApi(fqPack), { game: "fq" });
+ck(fqOk === true, "fq-open");
+const fqTbl = byId["fqStatsTbl"];
+ck(fqTbl && fqTbl.children.length === 1 + 1 + 168, "fq-stats-rows", fqTbl && fqTbl.children.length);
+const fqInputs = inputsUnder(fqTbl);
+ck(fqInputs.length === 1 + 156, "fq-stats-inputs", fqInputs.length);
+let fqFired = 0;
+for (const inp of fqInputs) {
+  if (typeof inp.onchange !== "function") continue;
+  inp.value = "6";
+  inp.onchange();
+  fqFired++;
+  inp.value = "9999";
+  inp.onchange();
+  fqFired++;
+}
+ck(fqFired === fqInputs.length * 2, "fq-inputs-fire", fqFired);
+fqEd.closeFQEditor();
+
+// ---- JTS ----
+const jtsPack = stockPack("build/jts-rom.nes", "jts-rom.nes");
+const jtsEd = await import("../src/ui/jtseditor.js");
+const jtsOk = await jtsEd.openJTSEditor(stubApi(jtsPack), { game: "jts" });
+ck(jtsOk === true, "jts-open");
+const jtsTbl = byId["jtsStatsTbl"];
+ck(jtsTbl && jtsTbl.children.length === 1 + 5 + 25, "jts-stats-rows", jtsTbl && jtsTbl.children.length);
+const jtsInputs = inputsUnder(jtsTbl);
+ck(jtsInputs.length === 5, "jts-stats-inputs", jtsInputs.length);
+let jtsFired = 0;
+for (const inp of jtsInputs) {
+  if (typeof inp.onchange !== "function") continue;
+  inp.value = "7";
+  inp.onchange();
+  jtsFired++;
+  inp.value = "9999";
+  inp.onchange();
+  jtsFired++;
+}
+ck(jtsFired === jtsInputs.length * 2, "jts-inputs-fire", jtsFired);
+jtsEd.closeJTSEditor();
+
+console.log(fail ? "RESULT FAIL" : "RESULT ALL-GREEN");
+process.exit(fail);

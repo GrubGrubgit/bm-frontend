@@ -1,6 +1,7 @@
 // FQ wave-group + CHR editor (table UI over src/pack/fqwaves.js + CHR banks).
 // DOM only inside open/close; pure helpers exported for headless tests.
 import { parseWaves, serializeWaves, setGroupType, setGroupAge, parseWaveList, serializeWaveList, setListEntry, isSafeListValue, fqwRoutinePtr, FQW_BANK, FQW_GROUP_BOUNDS, FQW_LIST_BANK, FQW_LIST_OFF, FQW_LIST_COUNT } from "../pack/fqwaves.js";
+import { parsePalettes, isSafePalVal, FQPAL_BANK } from "../pack/fqpal.js";
 import { fqChrRole, fqChrBankLabel } from "../pack/fqchr.js";
 import { decodeTile, encodeTile, chrPatchDescs, TILES_PER_BANK4K } from "../pack/chr.js";
 import { chrBankBytes } from "../pack/tiles.js";
@@ -11,8 +12,8 @@ import { chrImportBankLabel } from "./editor.js";
 let api = null;
 let S = null;
 const FQ_UI_KEY = "fq-chr-ui";
-export function snapFqState(st) { return { groups: structuredClone(st.groups), list: st.list.slice(), chr: structuredClone(st.chr) }; }
-export function restoreFqState(st, snap) { st.groups = snap.groups; st.list = snap.list; st.chr = snap.chr; }
+export function snapFqState(st) { return { groups: structuredClone(st.groups), list: st.list.slice(), chr: structuredClone(st.chr), pal: structuredClone(st.pal) }; }
+export function restoreFqState(st, snap) { st.groups = snap.groups; st.list = snap.list; st.chr = snap.chr; st.pal = snap.pal; }
 function pushFqHist(label) {
   if (!S) return;
   try { S.undo.push({ label, snap: snapFqState(S) }); if (S.undo.length > 60) S.undo.shift(); S.redo.length = 0; S.chrStroke = null; } catch (e) {}
@@ -196,6 +197,7 @@ function render() {
     if (li) li.textContent = S.list.length + " wave-list entries (bank-7 D41B; 0-7 live, 8 never read; value selects bytecode routine $D613+2v; even routines 12+ and untested wild values refused)";
   }
   renderFqChr();
+  renderFqPal();
   renderFqPrev();
   updateFqHistBtns();
 }
@@ -290,7 +292,7 @@ function fqChrTilePaint(ev) {
   setFqChrPx(S.chrBank, S.chrTile, cur);
   renderFqChr();
 }
-export function buildFqDoc(stock, baseChr, groups, list, chr, name) {
+export function buildFqDoc(stock, baseChr, groups, list, chr, name, pal) {
   if (!stock) throw new Error("no stock pack (pick a ROM first)");
   const ser = serializeWaves({ groups: groups });
   const listRuns = listPatches(stock.prg[FQW_LIST_BANK], list);
@@ -298,13 +300,14 @@ export function buildFqDoc(stock, baseChr, groups, list, chr, name) {
   for (const r of listRuns) runs.push(r);
   const patches = runs.map((r) => makePatch("prg", r.bank, r.off, r.bytes));
   for (const d of chrPatchDescs(stock.chr, baseChr, chr)) patches.push(makePatch("chr", d.bank, d.offset, d.bytes));
+  if (pal) { for (const r of palPatches(stock.prg[7], pal)) patches.push(makePatch("prg", r.bank, r.off, r.bytes)); }
   const id = newCustomId();
-  return { customVersion: 1, id: id, name: name, baseCrc: stock.meta.crc32, patches: patches, editorVersion: "fqc3", builtAt: new Date().toISOString() };
+  return { customVersion: 1, id: id, name: name, baseCrc: stock.meta.crc32, patches: patches, editorVersion: "fqc4", builtAt: new Date().toISOString() };
 }
 async function saveAsPack() {
   const name = fqDocName("fq-waves-");
   try {
-    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, name);
+    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, name, S.pal);
     if (!doc.patches.length) { say("no changes to save"); return; }
     await saveCustomPack(doc);
     try { await api.refreshPacks(); } catch (e) {}
@@ -316,13 +319,14 @@ async function saveAsPack() {
 const FQ_TABS = [
   { id: "waves", label: "waves" },
   { id: "list", label: "wave list" },
-  { id: "chr", label: "CHR" }
+  { id: "chr", label: "CHR" },
+  { id: "pal", label: "Palette" }
 ];
 const FQ_TAB_KEY = "fq-editor-tab";
 function setFqTab(id) {
   if (!FQ_TABS.some(function (t) { return t.id === id; })) id = "waves";
   try { localStorage.setItem(FQ_TAB_KEY, id); } catch (e) {}
-  const secs = { waves: el("fqSecWaves"), list: el("fqSecList"), chr: el("fqSecChr") };
+  const secs = { waves: el("fqSecWaves"), list: el("fqSecList"), chr: el("fqSecChr"), pal: el("fqSecPal") };
   for (const t of FQ_TABS) { const s = secs[t.id]; if (s) s.hidden = (t.id !== id); }
   const bar = el("fqTabBar");
   if (bar) {
@@ -362,7 +366,7 @@ function fqDocName(fallback) {
 async function exportFqJson() {
   try {
     if (!S || !S.stock) throw new Error("no stock pack (pick a ROM first)");
-    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, fqDocName("fq-waves-"));
+    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, fqDocName("fq-waves-"), S.pal);
     if (!doc.patches.length) { say("no changes to export"); return; }
     await downloadPackJson(api, doc, "fq-pack");
     say("exported json " + doc.id);
@@ -371,7 +375,7 @@ async function exportFqJson() {
 async function exportFqIps() {
   try {
     if (!S || !S.stock) throw new Error("no stock pack (pick a ROM first)");
-    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, fqDocName("fq-waves-"));
+    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, fqDocName("fq-waves-"), S.pal);
     const r = await downloadPackIps(api, doc, "fq-pack");
     if (!r.ok) { say("ips export rejected: " + r.errors.join(" ")); return; }
     if (r.note) say("ips note: " + r.note);
@@ -467,7 +471,8 @@ export async function openFQEditor(a, opts) {
     }
   } catch (e) {}
   try { const cc = document.getElementById("fqEditorCtn"); if (cc) cc.hidden = false; } catch (e) {}
-  S = { stock, baseChr, groups: parsed.groups, list: parsedList.entries.slice(), chr: {}, chrBank: 0, chrTile: 0, chrInk: 3 };
+  S = { stock, baseChr, groups: parsed.groups, list: parsedList.entries.slice(), chr: {}, chrBank: 0, chrTile: 0, chrInk: 3, pal: null };
+  try { var palParsed = parsePalettes(stock.prg[7]); if (palParsed.ok) S.pal = palParsed.tables; } catch (e) {}
   S.undo = []; S.redo = []; S.chrStroke = null;
   loadFqUi();
   render();
@@ -494,7 +499,7 @@ export async function openFQEditor(a, opts) {
   if (rs) rs.onclick = () => {
     const q = parseWaves(stock.prg[FQW_BANK]);
     const ql = parseWaveList(stock.prg[FQW_LIST_BANK]);
-    if (q.ok && ql.ok) { S.groups = q.groups; S.list = ql.entries.slice(); S.chr = {}; S.undo = []; S.redo = []; S.chrStroke = null; render(); say("reset to stock"); }
+    if (q.ok && ql.ok) { S.groups = q.groups; S.list = ql.entries.slice(); S.chr = {}; S.pal = null; try { var qp2 = parsePalettes(stock.prg[7]); if (qp2.ok) S.pal = qp2.tables; } catch (e) {} S.undo = []; S.redo = []; S.chrStroke = null; render(); say("reset to stock"); }
   };
   const cbs = el("fqChrBank");
   if (cbs) cbs.onchange = () => { S.chrBank = cbs.value | 0; S.chrTile = 0; saveFqUi(); renderFqChr(); };
@@ -512,3 +517,66 @@ export async function openFQEditor(a, opts) {
   return true;
 }
 export function closeFQEditor() { try { const cc = document.getElementById("fqEditorCtn"); if (cc) cc.hidden = true; } catch (e) {} S = null; api = null; }
+export function fqPalRowDescs(pal) {
+  var rows = [];
+  var ids = ['area1', 'pre0', 'pre1', 'pre2'];
+  for (var ti = 0; ti < ids.length; ti++) {
+    var id = ids[ti];
+    var arr = pal[id];
+    for (var i = 0; i < 32; i++) rows.push({ table: id, slot: i, v: arr[i] });
+  }
+  return rows;
+}
+export function palPatches(stockBank7, pal) {
+  var out = [];
+  var ids = ['area1', 'pre0', 'pre1', 'pre2'];
+  var offs = { area1: 0x0488, pre0: 0x04A8, pre1: 0x0528, pre2: 0x0848 };
+  for (var ti = 0; ti < ids.length; ti++) {
+    var id = ids[ti];
+    var cur = pal[id];
+    var ref = stockBank7.slice(offs[id], offs[id] + 32);
+    var start = -1;
+    for (var i = 0; i <= 32; i++) {
+      var same = i < 32 && cur[i] === ref[i];
+      if (i < 32) { if (same !== true && start < 0) start = i; }
+      if ((same === true || i === 32) && start >= 0) {
+        out.push({ bank: 7, off: offs[id] + start, bytes: cur.slice(start, i) });
+        start = -1;
+      }
+    }
+  }
+  return out;
+}
+function renderFqPal() {
+  var tbl = el('fqPalTbl');
+  if (!tbl || !S || !S.pal) return;
+  while (tbl.firstChild) tbl.removeChild(tbl.firstChild);
+  var head = document.createElement('tr');
+  var hs = ['table', 'slot', 'value', 'stock'];
+  for (var hi = 0; hi < hs.length; hi++) { var th = document.createElement('th'); th.textContent = hs[hi]; head.appendChild(th); }
+  tbl.appendChild(head);
+  var rows = fqPalRowDescs(S.pal);
+  var offs = { area1: 0x0488, pre0: 0x04A8, pre1: 0x0528, pre2: 0x0848 };
+  for (var ri = 0; ri < rows.length; ri++) {
+    (function (r) {
+      var tr = document.createElement('tr');
+      var c0 = document.createElement('td'); c0.textContent = r.table; tr.appendChild(c0);
+      var c1 = document.createElement('td'); c1.textContent = String(r.slot); tr.appendChild(c1);
+      var td = document.createElement('td');
+      var inp = document.createElement('input');
+      inp.type = 'text'; inp.size = 4; inp.value = hex2(r.v); inp.style.width = '56px';
+      inp.onchange = function () {
+        var v = parseInt(inp.value, 16);
+        if (!(v >= 0 && v <= 63)) { inp.value = hex2(r.v); say('range 00-3f'); return; }
+        pushFqHist('pal');
+        S.pal[r.table][r.slot] = v;
+        renderFqPal();
+      };
+      td.appendChild(inp); tr.appendChild(td);
+      var c3 = document.createElement('td'); c3.textContent = hex2(S.stock.prg[7][offs[r.table] + r.slot]); tr.appendChild(c3);
+      tbl.appendChild(tr);
+    })(rows[ri]);
+  }
+  var info = el('fqPalInfo');
+  if (info) info.textContent = '128 palette bytes (4 tables x 32: area1 gameplay + 3 pre-game; bank-7 verbatim; values 00-3f; save writes bank-7 patches)';
+}

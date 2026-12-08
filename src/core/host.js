@@ -137,6 +137,27 @@ GameHost.prototype.spawn = async function (pack, wasmUrl) {
       }
     }
   } catch (eSite) {}
+  try {
+    var stm = (pack && pack.custom && pack.custom.stats) || null;
+    if (stm) {
+      if (this.game === "jts" && typeof ex.jts_stats_reset === "function") {
+        ex.jts_stats_reset();
+        var js = stm.jts || {};
+        ex.jts_stats_set(js.hp | 0, js.lives | 0, ("dmg" in js) ? (js.dmg | 0) : -1);
+        if (("heal" in js) && typeof ex.jts_stats_set_heal === "function") ex.jts_stats_set_heal(js.heal | 0);
+      }
+      if (this.game === "fq" && typeof ex.fq_stats_reset === "function") {
+        ex.fq_stats_reset();
+        var fs = stm.fq || {};
+        if (fs.sites) for (var fsk in fs.sites) {
+          var fsp = String(fsk).split(":");
+          ex.fq_site_set(+fsp[0], parseInt(fsp[1], 16), fs.sites[fsk] | 0);
+        }
+        if (("dmg" in fs) && typeof ex.fq_stats_set_dmg === "function") ex.fq_stats_set_dmg(fs.dmg | 0);
+      }
+    }
+  } catch (eStats) {}
+
   mem.set(new Uint8Array(chr), ex[this.fn('stage_ptr')]());
   ex[this.fn('load_chr')]();
   try { await self.batteryRestore(); } catch (eBat) {}

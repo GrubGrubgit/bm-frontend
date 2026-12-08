@@ -64,6 +64,66 @@ function checkSites(sites, errors) {
   }
   return errors.length === n0 ? out : null;
 }
+// Stats overrides (editor-driven wasm hooks; BM-sites precedent). `stats` is
+// optional: {jts:{hp,lives,dmg,heal}, fq:{dmg, sites:{"bank:relhex":hp}}}.
+// Applied to the wasm engine at spawn (host.js); mesen ignores them (ROM
+// bytes in patches govern there). Ranges match the model defs; fq site keys
+// mirror the SITES_KEY_RE shape (bank 0-7, lowercase hex rel).
+const STATS_SITE_RE = /^[0-7]:[0-9a-f]{1,4}$/;
+const STATS_SITES_MAX = 160;
+function checkStats(st, errors) {
+  if (!st || typeof st !== "object" || Array.isArray(st)) { errors.push("stats:not-object"); return null; }
+  const gkeys = Object.keys(st);
+  if (gkeys.length > 2) { errors.push("stats:too-many"); return null; }
+  for (const gk of gkeys) if (gk !== "jts" && gk !== "fq") { errors.push("stats:bad-game:" + gk); return null; }
+  const out = {};
+  if (st.jts !== undefined) {
+    const j = st.jts;
+    if (!j || typeof j !== "object" || Array.isArray(j)) { errors.push("stats:jts:not-object"); return null; }
+    for (const k of Object.keys(j)) if (k !== "hp" && k !== "lives" && k !== "dmg" && k !== "heal") { errors.push("stats:jts:bad-key:" + k); return null; }
+    const o = {};
+    for (const k of ["hp", "lives"]) {
+      if (j[k] !== undefined) {
+        if (!Number.isInteger(j[k]) || j[k] < 1 || j[k] > 255) { errors.push("stats:jts:" + k); return null; }
+        o[k] = j[k] | 0;
+      }
+    }
+    if (j.dmg !== undefined) {
+      if (!Number.isInteger(j.dmg) || j.dmg < -1 || j.dmg > 16) { errors.push("stats:jts:dmg"); return null; }
+      o.dmg = j.dmg | 0;
+    }
+    if (j.heal !== undefined) {
+      if (!Number.isInteger(j.heal) || j.heal < 0 || j.heal > 64) { errors.push("stats:jts:heal"); return null; }
+      o.heal = j.heal | 0;
+    }
+    if (Object.keys(o).length) out.jts = o;
+  }
+  if (st.fq !== undefined) {
+    const f = st.fq;
+    if (!f || typeof f !== "object" || Array.isArray(f)) { errors.push("stats:fq:not-object"); return null; }
+    for (const k of Object.keys(f)) if (k !== "dmg" && k !== "sites") { errors.push("stats:fq:bad-key:" + k); return null; }
+    const o = {};
+    if (f.dmg !== undefined) {
+      if (!Number.isInteger(f.dmg) || f.dmg < 0 || f.dmg > 16) { errors.push("stats:fq:dmg"); return null; }
+      o.dmg = f.dmg | 0;
+    }
+    if (f.sites !== undefined) {
+      const sm = f.sites;
+      if (!sm || typeof sm !== "object" || Array.isArray(sm)) { errors.push("stats:fq:sites:not-object"); return null; }
+      const sks = Object.keys(sm);
+      if (sks.length > STATS_SITES_MAX) { errors.push("stats:fq:sites:too-many"); return null; }
+      const so = {};
+      for (const k of sks) {
+        const v = sm[k];
+        if (!STATS_SITE_RE.test(k) || !Number.isInteger(v) || v < 0 || v > 255) { errors.push("stats:fq:sites:" + k); return null; }
+        so[k] = v | 0;
+      }
+      if (sks.length) o.sites = so;
+    }
+    if (Object.keys(o).length) out.fq = o;
+  }
+  return out;
+}
 export function validateCustomPack(p) {
   const errors = [];
   if (!p || typeof p !== "object") return { ok: false, errors: ["not-object"] };
@@ -82,9 +142,11 @@ export function validateCustomPack(p) {
       if (errors.length > 8) { errors.push("..."); break; }
     }
     if (p.sites !== undefined) sites = checkSites(p.sites, errors);
+    let stats = undefined;
+    if (p.stats !== undefined) stats = checkStats(p.stats, errors);
   }
   if (errors.length) return { ok: false, errors: errors };
-  return { ok: true, errors: [], clean: clean, sites: sites };
+  return { ok: true, errors: [], clean: clean, sites: sites, stats: stats };
 }
 // Byte-run diff with small-gap coalescing (<16B equal gaps fold into the
 // surrounding run to keep patch counts low). Pure; used by the editor save
@@ -137,7 +199,7 @@ export function applyOverlay(stockPack, customPack) {
     pack: {
       meta: Object.assign({}, stockPack.meta),
       prg: prg, chr: chr,
-      custom: { id: customPack.id, name: customPack.name, crc: crc, sites: cv.sites }
+      custom: { id: customPack.id, name: customPack.name, crc: crc, sites: cv.sites, stats: cv.stats }
     }
   };
 }

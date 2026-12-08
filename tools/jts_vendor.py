@@ -107,5 +107,9 @@ _pat = re.compile(r'(nmi_pc = 0xEA39;\nnmi_poll\("b7_LEA36"\);\n)\{ uint8_t _m =
 s, _n = _pat.subn(r'\1{ uint8_t _m = jts_dmg_ovr ? jts_dmg : RD(0x0000);', s)
 assert _n == 1, _n
 print('stats LEA36 damage: hooked')
+_pat = re.compile(r'(nmi_pc = 0xE852;\nnmi_poll\("b7_LE846"\);\n\{ uint8_t _m = )0x02;')
+s, _n = _pat.subn(r'\g<1>jts_heal;', s)
+assert _n == 1, _n
+print('stats heal step: hooked')
 
 open(TU, 'w').write(s)

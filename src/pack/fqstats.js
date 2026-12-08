@@ -1,6 +1,6 @@
-// src/pack/fqstats.js -- FQ enemy spawn-HP / slot-HP RESEARCH model (CODE-LOCKED v1).
+// src/pack/fqstats.js -- FQ enemy spawn-HP / slot-HP model (EDITABLE v2).
 //
-// RE ground truth (device, 2026-12-10; static census + native/FQ-TU reads):
+// RE ground truth (device, static census + native/FQ-TU reads + live probes):
 // - Enemy spawn HP is staged through zp $11: 156x `LDA #imm / STA $11`
 //   sites: b4 49x03 + 1x01, b5 8x03 + 1x01, b6 71x03 + 8xFF, b7 14x04 +
 //   3x01 + 1x00. Values read as HP classes: 1 = weak, 3 = standard,
@@ -10,20 +10,34 @@
 //   (all bank6: 1428/147E/14C8/1521/1590/1608, each reading LDA $11 just
 //   before), read back by 37x `LDA $030D,X`, and decremented by 6x
 //   `DEC $030D,X` damage sites (bank6: 0674/0878/0F43/11B8/16E0/17CD):
-//   every hit deals 1. Live FQ gameplay uses this chain (84x 0x030D refs
-//   in the shipped combined TU).
-// - ALL spawn immediates are lifted baked constants (e.g. b4_entry_813C:
-//   `A = 0x03; WR(0x11, A)`): patching ROM bytes cannot change them in the
-//   static-recomp builds, exactly like JTS HP/lives inits. So NOTHING here
-//   is ROM-overlay-editable in current builds.
+//   every hit deals 1. Live FQ gameplay uses this chain.
+// - The static recomp bakes spawn immediates into wasm, so ROM-overlay bytes
+//   alone cannot change them. The vendor rewrite (tools/fq_vendor.py) turns
+//   each LIFTED spawn LDA into A = fq_site_hp(BANK, LDAREL, STOCK) + each
+//   damage DEC into an fq_enemy_dmg loop (stock defaults => bit-identical).
+//   143/156 spawn sites are lifted (keyed by ROM LDA offset); 13 are
+//   unlifted (ROMONLY below: real bytes for Mesen/HW/future lifts, but the
+//   current TU never reads them).
+// - WHY PER-SITE (not per-class): FQ reuses HP bytes as enemy state at some
+//   sites. Class-wide changes crashed the spawn state machine at specific
+//   values on the walk-run (std HP 7 @f584, 9 @f609, 64 @f542: runaway
+//   CA2A/CA35 copy loop => wasm stack overflow), while 4/5/6/8/10/16 were
+//   fine. Per-site edits with stock defaults are safe by construction; a
+//   user editing one enemy only affects that spawn. Live-proven: site
+//   (6,0x1B0F) 3->6 diverges the $11 trace exactly at that site's fire
+//   frame, det x2, trap-free.
+// - Damage knob (fq_enemy_dmg, default 1 = stock single DEC): stock parity
+//   trap-free det x2 pinned. Live kill-timing effect OPEN (no attack input
+//   mapped on the walk/verify paths, so no combat decrements observed).
 // - Player HP/lives: OPEN. Negative hunts: full 2K iz + 8K wram decrease
 //   scans over driven 3000f combat-input runs found no health-like counter
 //   (only $11 staging 8->3, bank-state $D8/$D9, OAM $02xx motion, RNG $EA);
 //   no damage-taking path was reached. Per-area composition IS editable via
 //   fqentities ids / fqwaves (shipped); HP values are not.
-// OPEN (needs relift/rebuild track, NOT overlay): table-driving spawn HP.
-// This module verifies stock bytes and exposes read-only row descs for the
-// editor stats tab. No setters/serializers by design (see jtsstats.js).
+//
+// v2: per-site spawn setters (ROM bytes for all 156 + live table for the
+// 143 lifted) + damage knob (live-only). Save path bumps to fqc8.
+
 export const FQSPAWN03_B4 = [0x0140, 0x014B, 0x01E5, 0x01F0, 0x027F, 0x028A, 0x032F, 0x033A, 0x03D2, 0x03DD, 0x040E, 0x04FE, 0x0530, 0x05B3, 0x0621, 0x066F, 0x06E8, 0x06F3, 0x0724, 0x0840, 0x087C, 0x08FF, 0x096D, 0x09AA, 0x0AEA, 0x0B1C, 0x0BBB, 0x0C36, 0x0C43, 0x0C85, 0x0D8E, 0x0DC0, 0x0E4B, 0x0EC4, 0x0ED1, 0x0F0D, 0x0FFD, 0x102F, 0x108E, 0x10FF, 0x110C, 0x1166, 0x11B5, 0x11C0, 0x1461, 0x2A09, 0x2A36, 0x2AB7, 0x2ADE];
 export const FQSPAWN03_B5 = [0x2898, 0x28C5, 0x28EC, 0x2933, 0x2978, 0x2990, 0x29A7, 0x29BF];
 export const FQSPAWN03_B6 = [0x0053, 0x0066, 0x056B, 0x0579, 0x0607, 0x0615, 0x068F, 0x069D, 0x078C, 0x079A, 0x0867, 0x08A5, 0x08CF, 0x0967, 0x0970, 0x0A17, 0x0A20, 0x0AC4, 0x0ACD, 0x0B7A, 0x0B83, 0x0BC6, 0x0BEB, 0x0BF9, 0x0C76, 0x0CF1, 0x0CFA, 0x0D61, 0x0D9C, 0x0DA5, 0x0E27, 0x0E30, 0x0ECB, 0x0ED4, 0x0F7D, 0x0F86, 0x102E, 0x1061, 0x106A, 0x10AA, 0x10C8, 0x10D1, 0x116C, 0x1175, 0x11F3, 0x1201, 0x1284, 0x128D, 0x1315, 0x131E, 0x13C1, 0x13CA, 0x166C, 0x167A, 0x16A6, 0x16B4, 0x16F1, 0x16FF, 0x1753, 0x1761, 0x1793, 0x17A1, 0x17DE, 0x17EC, 0x18E2, 0x18F0, 0x19B7, 0x19F7, 0x1B0F, 0x1BE2, 0x1C45];
@@ -31,19 +45,59 @@ export const FQSPAWN_FF_B6 = [0x0530, 0x064B, 0x06EF, 0x07CC, 0x08FC, 0x09A2, 0x
 export const FQSPAWN_04_B7 = [0x0B2D, 0x0C8B, 0x0CA5, 0x0CCE, 0x0E55, 0x0EB3, 0x0FAC, 0x112D, 0x12A3, 0x2877, 0x293A, 0x29DA, 0x2AE8, 0x2BEC];
 export const FQSPAWN_01 = [{ bank: 4, rel: 0x2717 }, { bank: 5, rel: 0x03B2 }, { bank: 7, rel: 0x22A1 }, { bank: 7, rel: 0x22D0 }, { bank: 7, rel: 0x2A61 }];
 export const FQSPAWN_00 = [{ bank: 7, rel: 0x1EC0, note: "inert single site" }];
+// Liferom-only (unlifted: ROM bytes only). Derived by diffing the 156-site
+// census against the 143 vendor-hooked sites (pinned by verify-pack-fqstats).
+export const FQSPAWN_ROMONLY = [
+  { bank: 4, rel: 0x040E }, { bank: 4, rel: 0x066F }, { bank: 4, rel: 0x0724 },
+  { bank: 4, rel: 0x09AA }, { bank: 4, rel: 0x0C85 }, { bank: 4, rel: 0x0F0D },
+  { bank: 6, rel: 0x0053 }, { bank: 6, rel: 0x0066 }, { bank: 6, rel: 0x056B },
+  { bank: 6, rel: 0x0579 }, { bank: 6, rel: 0x0A17 }, { bank: 6, rel: 0x0A20 },
+  { bank: 7, rel: 0x2A61 },
+];
 export const FQSLOTS = [0x1428, 0x147E, 0x14C8, 0x1521, 0x1590, 0x1608].map(function (rel) {
   return { bank: 6, rel: rel, note: "STA $030D,Y slot fill (reads $11)" };
 });
 export const FQDMG = [0x0674, 0x0878, 0x0F43, 0x11B8, 0x16E0, 0x17CD].map(function (rel) {
-  return { bank: 6, rel: rel, note: "DEC $030D,X (1/hit)" };
+  return { bank: 6, rel: rel, note: "DEC $030D,X (lifted, hooked: count = fq_enemy_dmg)" };
 });
+
+export const FQ_STATS_DEF = { dmg: 1 };
+
 function byteAt(banks, bank, rel) { return banks[bank][rel]; }
-// banks: array of 8x 16K PRG banks (file order). Verifies every stock byte.
+function isBanks(banks) {
+  return Array.isArray(banks) && banks.length === 8 && banks.every(function (b) { return b instanceof Uint8Array && b.length === 16384; });
+}
+function allSpawnSites() {
+  var out = [];
+  FQSPAWN03_B4.forEach(function (r) { out.push({ bank: 4, rel: r, stock: 3, cls: "std" }); });
+  FQSPAWN03_B5.forEach(function (r) { out.push({ bank: 5, rel: r, stock: 3, cls: "std" }); });
+  FQSPAWN03_B6.forEach(function (r) { out.push({ bank: 6, rel: r, stock: 3, cls: "std" }); });
+  FQSPAWN_FF_B6.forEach(function (r) { out.push({ bank: 6, rel: r, stock: 255, cls: "boss" }); });
+  FQSPAWN_04_B7.forEach(function (r) { out.push({ bank: 7, rel: r, stock: 4, cls: "tough" }); });
+  FQSPAWN_01.forEach(function (s) { out.push({ bank: s.bank, rel: s.rel, stock: 1, cls: "weak" }); });
+  out.push({ bank: 7, rel: 0x1EC0, stock: 0, cls: "inert" });
+  return out;
+}
+export function fqSpawnSites() { return allSpawnSites(); }
+function romOnlyKey(bank, rel) {
+  for (var i = 0; i < FQSPAWN_ROMONLY.length; i++) {
+    if (FQSPAWN_ROMONLY[i].bank === bank && FQSPAWN_ROMONLY[i].rel === rel) return true;
+  }
+  return false;
+}
+export function fqSiteKey(bank, rel) { return bank + ":" + rel.toString(16); }
+export function fqParseSiteKey(k) {
+  var p = String(k).split(":");
+  if (p.length !== 2) return null;
+  var b = +p[0], r = parseInt(p[1], 16);
+  if (!(b >= 0 && b <= 7 && r >= 0 && r <= 0x3FFF)) return null;
+  return { bank: b, rel: r };
+}
+
+// Verifies every stock byte (unchanged from v1).
 export function parseFqStats(banks) {
   var errors = [];
-  if (!Array.isArray(banks) || banks.length !== 8 || banks.some(function (b) { return !(b instanceof Uint8Array) || b.length !== 16384; })) {
-    return { ok: false, errors: ["banks:need-8x16K"] };
-  }
+  if (!isBanks(banks)) return { ok: false, errors: ["banks:need-8x16K"] };
   function needLda(sites, bank, val) {
     sites.forEach(function (rel, i) {
       var b = banks[bank];
@@ -70,20 +124,77 @@ export function parseFqStats(banks) {
   if (errors.length) return { ok: false, errors: errors };
   return { ok: true, errors: [] };
 }
-// Read-only row descs for the editor stats tab. No setters exist by design.
+
+// ROM-byte writer (all 156 sites incl. unlifted: keeps the ROM image
+// consistent for Mesen/HW/IPS/future lifts).
+export function setFqSiteByte(banks, bank, rel, v) {
+  if (!isBanks(banks)) return false;
+  if (!(v >= 0 && v <= 255 && bank >= 0 && bank <= 7 && rel >= 0 && rel + 3 < 16384)) return false;
+  var b = banks[bank];
+  if (b[rel] !== 0xA9 || b[rel + 2] !== 0x85 || b[rel + 3] !== 0x11) return false;
+  b[rel + 1] = v & 255;
+  return true;
+}
+
+// Knob descriptors for the editor.
+export function fqStatKnobs() {
+  return [
+    { key: "dmg", label: "enemy damage (per hit)", def: 1, min: 0, max: 16, effect: "live", note: "6x DEC $030D,X loops (wasm fq_enemy_dmg); kill-timing OPEN" },
+  ];
+}
+
+// editedSites: {"bank:relhex": val} with val != stock. Returns ROM patches
+// for changed bytes only (caller diffs against stock via site stock map).
+export function fqStatsPatches(stockBanks, editedSites) {
+  var out = [];
+  var stockByKey = {};
+  allSpawnSites().forEach(function (s) { stockByKey[fqSiteKey(s.bank, s.rel)] = s.stock; });
+  Object.keys(editedSites || {}).forEach(function (k) {
+    var sk = fqParseSiteKey(k);
+    var v = editedSites[k] | 0;
+    if (!sk || !(v >= 0 && v <= 255)) return;
+    if (!(k in stockByKey) || stockByKey[k] === v) return;
+    var b = stockBanks[sk.bank];
+    if (b[sk.rel] === 0xA9 && b[sk.rel + 2] === 0x85 && b[sk.rel + 3] === 0x11) {
+      out.push({ bank: sk.bank, off: sk.rel + 1, bytes: Uint8Array.from([v & 255]) });
+    }
+  });
+  return out;
+}
+
+// doc.stats payload: sparse site map (non-stock only) + non-default dmg.
+export function fqStatsDocVals(editedSites, dmg) {
+  var o = {};
+  var stockByKey = {};
+  allSpawnSites().forEach(function (s) { stockByKey[fqSiteKey(s.bank, s.rel)] = s.stock; });
+  var sites = {};
+  Object.keys(editedSites || {}).forEach(function (k) {
+    var sk = fqParseSiteKey(k);
+    var v = editedSites[k] | 0;
+    if (!sk || !(v >= 0 && v <= 255)) return;
+    if (stockByKey[k] === undefined || stockByKey[k] === v) return;
+    sites[k] = v;
+  });
+  if (Object.keys(sites).length) o.sites = sites;
+  if (dmg !== undefined && (dmg | 0) !== FQ_STATS_DEF.dmg) o.dmg = dmg | 0;
+  return o;
+}
+
+// Census rows for the editor (effect: live for the 143 lifted, rom-only
+// for the 13 unlifted, none for structural damage/slots).
 export function fqStatRowDescs() {
   var rows = [];
   function push(bank, rel, cls, val, note) {
-    rows.push({ bank: bank, rel: rel, cls: cls, val: val, note: note, lock: "code" });
+    rows.push({ bank: bank, rel: rel, cls: cls, val: val, note: note, effect: romOnlyKey(bank, rel) ? "rom-only" : "live", key: fqSiteKey(bank, rel) });
   }
-  FQSPAWN03_B4.forEach(function (r) { push(4, r, "spawn3", 3, "LDA #03 STA $11 (standard)"); });
-  FQSPAWN03_B5.forEach(function (r) { push(5, r, "spawn3", 3, "LDA #03 STA $11 (standard)"); });
-  FQSPAWN03_B6.forEach(function (r) { push(6, r, "spawn3", 3, "LDA #03 STA $11 (standard)"); });
-  FQSPAWN_FF_B6.forEach(function (r) { push(6, r, "spawnFF", 255, "LDA #FF STA $11 (boss-tier)"); });
-  FQSPAWN_04_B7.forEach(function (r) { push(7, r, "spawn4", 4, "LDA #04 STA $11 (tough, fixed-bank)"); });
-  FQSPAWN_01.forEach(function (s) { push(s.bank, s.rel, "spawn1", 1, "LDA #01 STA $11 (weak)"); });
-  push(7, 0x1EC0, "spawn0", 0, "LDA #00 STA $11 (single inert site)");
-  FQSLOTS.forEach(function (s) { push(s.bank, s.rel, "slot", null, s.note); });
-  FQDMG.forEach(function (s) { push(s.bank, s.rel, "dmg1", null, s.note); });
+  FQSPAWN03_B4.forEach(function (r) { push(4, r, "std", 3, "LDA #03 STA $11 (standard)"); });
+  FQSPAWN03_B5.forEach(function (r) { push(5, r, "std", 3, "LDA #03 STA $11 (standard)"); });
+  FQSPAWN03_B6.forEach(function (r) { push(6, r, "std", 3, "LDA #03 STA $11 (standard)"); });
+  FQSPAWN_FF_B6.forEach(function (r) { push(6, r, "boss", 255, "LDA #FF STA $11 (boss-tier)"); });
+  FQSPAWN_04_B7.forEach(function (r) { push(7, r, "tough", 4, "LDA #04 STA $11 (tough, fixed-bank)"); });
+  FQSPAWN_01.forEach(function (s) { push(s.bank, s.rel, "weak", 1, "LDA #01 STA $11 (weak)"); });
+  push(7, 0x1EC0, "inert", 0, "LDA #00 STA $11 (single inert site)");
+  FQSLOTS.forEach(function (s) { rows.push({ bank: s.bank, rel: s.rel, cls: "slot", val: null, note: s.note, effect: "none" }); });
+  FQDMG.forEach(function (s) { rows.push({ bank: s.bank, rel: s.rel, cls: "dmg1", val: null, note: s.note + " [dmg knob]", effect: "live" }); });
   return rows;
 }

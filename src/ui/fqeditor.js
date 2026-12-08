@@ -4,6 +4,7 @@ import { parseWaves, serializeWaves, setGroupType, setGroupAge, parseWaveList, s
 import { parsePalettes, isSafePalVal, FQPAL_BANK } from "../pack/fqpal.js";
 import { parseEntities, setEntityId, layoutBytes, FQENT_BANK } from "../pack/fqentities.js";
 import { parseMaps, setMapByte, isSafeMapByte, FQMAP_BANKS, FQMAP_BANK_LEN, FQMAP_FILL } from "../pack/fqmaps.js";
+import { parseFqStats, fqStatRowDescs } from "../pack/fqstats.js";
 import { parseSongs, songBytes, setSongByte, songsPatches, dmcPtr, dmcRecord, referencedSongIds, FQSONG_BANK, FQSONG_COUNT, FQDMC_COUNT, FQSONG_SITES } from "../pack/fqsongs.js";
 import { fqChrRole, fqChrBankLabel } from "../pack/fqchr.js";
 import { decodeTile, encodeTile, chrPatchDescs, TILES_PER_BANK4K } from "../pack/chr.js";
@@ -224,6 +225,7 @@ function render() {
   renderFqPal();
   renderFqEntities();
   renderFqMaps();
+  renderFqStats();
   renderFqSongs();
   renderFqPrev();
   updateFqHistBtns();
@@ -351,6 +353,7 @@ const FQ_TABS = [
   { id: "list", label: "wave list" },
   { id: "entities", label: "entities" },
   { id: "maps", label: "maps" },
+  { id: "stats", label: "stats (locked)" },
   { id: "sound", label: "sound" },
   { id: "chr", label: "CHR" },
   { id: "pal", label: "Palette" }
@@ -359,7 +362,7 @@ const FQ_TAB_KEY = "fq-editor-tab";
 function setFqTab(id) {
   if (!FQ_TABS.some(function (t) { return t.id === id; })) id = "waves";
   try { localStorage.setItem(FQ_TAB_KEY, id); } catch (e) {}
-  const secs = { waves: el("fqSecWaves"), list: el("fqSecList"), entities: el("fqSecEntities"), maps: el("fqSecMaps"), chr: el("fqSecChr"), pal: el("fqSecPal"), sound: el("fqSecSound") };
+  const secs = { waves: el("fqSecWaves"), list: el("fqSecList"), entities: el("fqSecEntities"), maps: el("fqSecMaps"), stats: el("fqSecStats"), chr: el("fqSecChr"), pal: el("fqSecPal"), sound: el("fqSecSound") };
   for (const t of FQ_TABS) { const s = secs[t.id]; if (s) s.hidden = (t.id !== id); }
   const bar = el("fqTabBar");
   if (bar) {
@@ -711,6 +714,30 @@ function renderFqMaps() {
   }
   var info = el("fqMapsInfo");
   if (info) info.textContent = "maze banks 0-2 opaque (R2 decode open; canvas deferred): b0 0x2000 live (diff 6), b2 fill inert; any byte 00-ff data-safe; save writes prg patches";
+}
+function renderFqStats() {
+  var tbl = el("fqStatsTbl");
+  if (!tbl || !S || !S.stock) return;
+  while (tbl.firstChild) tbl.removeChild(tbl.firstChild);
+  var head = document.createElement("tr");
+  for (var hi = 0; hi < 5; hi++) { var th = document.createElement("th"); th.textContent = ["bank", "off", "cls", "val", "note"][hi]; head.appendChild(th); }
+  tbl.appendChild(head);
+  var q = null;
+  try { q = parseFqStats(S.stock.prg); } catch (e) { q = { ok: false, errors: [String((e && e.message) || e)] }; }
+  var rows = fqStatRowDescs();
+  for (var ri = 0; ri < rows.length; ri++) {
+    (function (r) {
+      var tr = document.createElement("tr");
+      var c0 = document.createElement("td"); c0.textContent = "b" + r.bank; tr.appendChild(c0);
+      var c1 = document.createElement("td"); c1.textContent = "0x" + r.rel.toString(16); tr.appendChild(c1);
+      var c2 = document.createElement("td"); c2.textContent = r.cls; tr.appendChild(c2);
+      var c3 = document.createElement("td"); c3.textContent = (r.val === null || r.val === undefined) ? "-" : ("$" + r.val.toString(16)); tr.appendChild(c3);
+      var c4 = document.createElement("td"); c4.textContent = r.note + " [code-locked]"; tr.appendChild(c4);
+      tbl.appendChild(tr);
+    })(rows[ri]);
+  }
+  var info = el("fqStatsInfo");
+  if (info) info.textContent = rows.length + " rows (" + (q && q.ok ? "verified vs loaded ROM" : "MISMATCH " + ((q && q.errors.join(" ")) || "?")) + "; read-only: spawn-HP/damage immediates are baked into the wasm TU; player HP/lives open)";
 }
 export function songRowDescs(P) {
   var rows = [];

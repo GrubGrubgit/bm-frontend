@@ -2,6 +2,7 @@
 // DOM only inside open/close; pure helpers exported for headless tests.
 import { parseScreens, serializeScreens, setScreenField, JTSS_B7, JTSS_B2, JTSS_B3, JTSS_B7_TABLES, JTSS_B2_OFF, JTSS_B2_COUNT, JTSS_B2F_OFF, JTSS_B2F_COUNT, JTSS_B3_OFF, JTSS_B3_COUNT, JTSS_KEYS } from "../pack/jtsscreens.js";
 import { parseMapTable, serializeMapTable, setMapPtr, isSafeMapPtr, JTSMAP_BANK, JTSMAP_TBL_OFF, JTSMAP_COUNT, JTSMAP_STOCK } from "../pack/jtsmaps.js";
+import { parseJtsStats, jtsStatRowDescs } from "../pack/jtsstats.js";
 import { jtsChrRole, jtsChrBankLabel } from "../pack/jtschr.js";
 import { decodeTile, encodeTile, chrPatchDescs, TILES_PER_BANK4K } from "../pack/chr.js";
 import { chrBankBytes } from "../pack/tiles.js";
@@ -136,6 +137,7 @@ function render() {
     if (info) info.textContent = S.entries.length + " entries (bank7/2/3; bank2 off-10+ untouched)";
   }
   renderJtsMaps();
+  renderJtsStats();
   renderJtsChr();
   renderJtsPal();
   renderJtsSongs();
@@ -170,6 +172,30 @@ function renderJtsMaps() {
   }
   var info = el("jtsMapsInfo");
   if (info) info.textContent = "L8AD9 9 stream bases (8000-bfff): entry2 925B boot-A live (diff 2), entry0 inert; tile commands after palette section OPEN, canvas deferred";
+}
+function renderJtsStats() {
+  var tbl = el("jtsStatsTbl");
+  if (!tbl || !S || !S.stock) return;
+  while (tbl.firstChild) tbl.removeChild(tbl.firstChild);
+  var head = document.createElement("tr");
+  for (var hi = 0; hi < 5; hi++) { var th = document.createElement("th"); th.textContent = ["bank", "off", "cls", "val", "note"][hi]; head.appendChild(th); }
+  tbl.appendChild(head);
+  var q = null;
+  try { q = parseJtsStats(S.stock.prg); } catch (e) { q = { ok: false, errors: [String((e && e.message) || e)] }; }
+  var rows = jtsStatRowDescs();
+  for (var ri = 0; ri < rows.length; ri++) {
+    (function (r) {
+      var tr = document.createElement("tr");
+      var c0 = document.createElement("td"); c0.textContent = "b" + r.bank; tr.appendChild(c0);
+      var c1 = document.createElement("td"); c1.textContent = "0x" + r.rel.toString(16); tr.appendChild(c1);
+      var c2 = document.createElement("td"); c2.textContent = r.cls; tr.appendChild(c2);
+      var c3 = document.createElement("td"); c3.textContent = (r.val === null || r.val === undefined) ? "-" : ("$" + r.val.toString(16)); tr.appendChild(c3);
+      var c4 = document.createElement("td"); c4.textContent = r.note + " [code-locked]"; tr.appendChild(c4);
+      tbl.appendChild(tr);
+    })(rows[ri]);
+  }
+  var info = el("jtsStatsInfo");
+  if (info) info.textContent = rows.length + " rows (" + (q && q.ok ? "verified vs loaded ROM" : "MISMATCH " + ((q && q.errors.join(" ")) || "?")) + "; read-only: HP/lives/damage immediates are baked into the wasm TU (GDB-proven); bank2/0 tables inert in current builds)";
 }
 function renderJtsChr() {
   if (!S) return;
@@ -293,6 +319,7 @@ async function saveAsPack() {
 const JTS_TABS = [
   { id: "screens", label: "screens" },
   { id: "maps", label: "maps" },
+  { id: "stats", label: "stats (locked)" },
   { id: "chr", label: "CHR" },
   { id: "pal", label: "Palette" },
   { id: "sound", label: "Sound" }
@@ -301,7 +328,7 @@ const JTS_TAB_KEY = "jts-editor-tab";
 function setJtsTab(id) {
   if (!JTS_TABS.some(function (t) { return t.id === id; })) id = "screens";
   try { localStorage.setItem(JTS_TAB_KEY, id); } catch (e) {}
-  const secs = { screens: el("jtsSecScreens"), maps: el("jtsSecMaps"), chr: el("jtsSecChr"), pal: el("jtsSecPal"), sound: el("jtsSecSound") };
+  const secs = { screens: el("jtsSecScreens"), maps: el("jtsSecMaps"), stats: el("jtsSecStats"), chr: el("jtsSecChr"), pal: el("jtsSecPal"), sound: el("jtsSecSound") };
   for (const t of JTS_TABS) { const s = secs[t.id]; if (s) s.hidden = (t.id !== id); }
   const bar = el("jtsTabBar");
   if (bar) {

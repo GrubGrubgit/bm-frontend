@@ -10,7 +10,7 @@ import { GameHost } from '../src/core/host.js';
 let pass = 0, fail = 0;
 const ok = (n, c, x) => { if (c) { pass++; console.log('PASS ' + n); } else { fail++; console.log('FAIL ' + n + (x ? ' :: ' + x : '')); } };
 const cnt = (s, t) => s.split(t).length - 1;
-ok('games order', JSON.stringify(GAME_ORDER) === JSON.stringify(['bm', 'fq', 'jts']));
+ok('games order', JSON.stringify(GAME_ORDER) === JSON.stringify(['bm', 'fq', 'jts', 'ng']));
 ok('bm def', GAMES.bm.prefix === 'bm' && GAMES.bm.wasm === 'build/game.wasm' && GAMES.bm.engines.length === 2 && GAMES.bm.editor === true);
 ok('fq def', GAMES.fq.prefix === 'fq' && GAMES.fq.wasm === 'build/fq.wasm' && GAMES.fq.engines.length === 2 && GAMES.fq.engines.indexOf('mesen') >= 0 && GAMES.fq.editor === true);
 ok('jts def', GAMES.jts.prefix === 'jts' && GAMES.jts.wasm === 'build/jts.wasm' && GAMES.jts.engines.length === 2 && GAMES.jts.engines.indexOf('mesen') >= 0 && GAMES.jts.editor === true);

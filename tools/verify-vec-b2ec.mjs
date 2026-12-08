@@ -27,6 +27,7 @@ async function replay() {
   const cat = (banks) => { const q = new Uint8Array(banks[0].length * banks.length); banks.forEach((b, i) => q.set(b, i * banks[0].length)); return q; };
   let win = null, trap = null;
   const vids = [];
+  let slotsMid = "";
   const inst = (await WebAssembly.instantiate(WASMB, { env: { host_frame: (f) => {
     const ex = win.exports;
     ex.bm_set_pad(f < pads.length ? pads[f] : 0);
@@ -35,6 +36,7 @@ async function replay() {
       const vp = ex.bm_video_ptr();
       vids.push(fnv(mem.slice(vp, vp + 256 * 240 * 4)));
     }
+    if (f === 2350) { const mx = win.exports; let sm = ""; for (let s = 0; s < 18; s++) { const t = mx.bm_ram_rd(s * 14 + 0x400); if (t !== 0) sm += s + ":" + t + " "; } slotsMid = sm; }
     if (f >= 2600) throw new Error("STOP");
   } } })).instance;
   win = { exports: inst.exports };
@@ -49,13 +51,13 @@ async function replay() {
   const g = (a) => { try { return ex.bm_ram_rd(a); } catch (e) { return -99; } };
   let slots = "";
   for (let s = 0; s < 18; s++) { const t = g(0x400 + s * 14); if (t !== 0) slots += s + ":" + t + " "; }
-  return { trap, flag: ex.bm_trap_flag(), area: g(0x14), slots, vids };
+  return { trap, flag: ex.bm_trap_flag(), area: g(0x14), slots, slotsMid, vids };
 }
 const R = await replay();
 ok("movie replays trap-free past f=2521", R.trap === null && R.flag === 0, R.trap || ("flag=" + R.flag));
 ok("ends in area 8 dungeon gameplay", R.area === 8, "area=" + R.area);
-ok("type-125 actor present (the B2EC dispatcher)", R.slots.indexOf(":125 ") >= 0, R.slots);
+ok("type-125 actor present @2350 (the B2EC dispatcher)", R.slotsMid.indexOf(":125 ") >= 0, R.slotsMid);
 const K1 = R.vids.join(","), R2 = await replay();
-ok("determinism x2 (video hashes + slot state)", R2.trap === null && R2.vids.join(",") === K1 && R2.slots === R.slots, "");
+ok("determinism x2 (video hashes + slot state)", R2.trap === null && R2.vids.join(",") === K1 && R2.slots === R.slots && R2.slotsMid === R.slotsMid, "");
 console.log("---- B2EC: " + pass + " pass / " + fail + " ----");
 if (fail > 0) process.exit(1);

@@ -15,6 +15,7 @@ import { parseWaves, serializeWaves, wavesRegionBytes, setGroupType, setGroupAge
   FQW_BANK, FQW_TABLE_OFF, FQW_GROUP_BOUNDS, FQW_ROUTINE_TABLE_OFF, FQW_ROUTINE_COUNT,
   FQW_LIST_BANK, FQW_LIST_OFF, FQW_LIST_COUNT } from '../src/pack/fqwaves.js';
 import { validateCustomPack, applyOverlay, makePatch } from '../src/pack/overlay.js';
+import { parsePalettes, serializePalettes, isSafePalVal, FQPAL_BANK, FQPAL_LEN, FQPAL_AREA1_OFF } from '../src/pack/fqpal.js';
 const FE = process.cwd();
 const rom = new Uint8Array(readFileSync(FE + '/build/fq-rom.nes'));
 const prg0 = rom.slice(16, 16 + 131072), chr = rom.slice(16 + 131072, 16 + 262144);
@@ -260,4 +261,15 @@ const flat = new Uint8Array(131072);
 for (let i = 0; i < 8; i++) flat.set(applied.pack.prg[i], i * 16384);
 const rD = await run(flat);
 ck('pack e2e odd 7D', [1, 3, 5, 7].every(i => rD.t1[i * 4] === 0x7D) && rD.trap === 0);
+const fqpal = parsePalettes(b7);
+ck('fqpal parse ok', fqpal.ok);
+ck('fqpal area1 head', fqpal.tables.area1.slice(0,4).join(',') === '15,7,23,55');
+ck('fqpal 4 tables x32', Object.keys(fqpal.tables).length === 4);
+ck('fqpal pre2 len32', fqpal.tables.pre2.length === 32);
+ck('fqpal safe63', isSafePalVal(63));
+ck('fqpal unsafe64', !isSafePalVal(64));
+ck('fqpal bank7', FQPAL_BANK === 7);
+ck('fqpal off488', FQPAL_AREA1_OFF === 0x0488);
+ck('fqpal len32', FQPAL_LEN === 32);
+try { serializePalettes({ area1: fqpal.tables.area1, pre0: fqpal.tables.pre0, pre1: fqpal.tables.pre1, pre2: fqpal.tables.pre2 }); ck('fqpal round-trip', true); } catch (e) { ck('fqpal round-trip', false); }
 console.log(fail ? 'RESULT FAIL' : 'RESULT ALL-GREEN');

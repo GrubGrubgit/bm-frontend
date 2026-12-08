@@ -5,6 +5,7 @@ import { jtsChrRole, jtsChrBankLabel } from "../pack/jtschr.js";
 import { decodeTile, encodeTile, chrPatchDescs, TILES_PER_BANK4K } from "../pack/chr.js";
 import { chrBankBytes } from "../pack/tiles.js";
 import { parseJtPal, serializeJtPal, setJtPalColor, jtPalRole, jtPalGet, jtPalSlotCount, jtPalStockByte, JTPAL_ORDER, JTPAL_B7, JTPAL_B1, JTPAL_B4, JTPAL_B7_OFF, JTPAL_STORY2_OFF, JTPAL_TITLE_BG1_OFF, JTPAL_TITLE_ROW0_OFF, JTPAL_TITLE_ROW1_OFF, JTPAL_SPARSE } from "../pack/jtspal.js";
+import { parseSongs, songsPatches, setSongPtr, sharedGroups, JTSSONG_BANK, JTSSONG_COUNT } from "../pack/jtssongs.js";
 import { makePatch, newCustomId, diffRuns } from "../pack/overlay.js";
 import { saveCustomPack } from "../pack/store.js";
 import { packIpsResult, downloadPackJson, downloadPackIps } from "../pack/exportdl.js";
@@ -12,8 +13,8 @@ import { chrImportBankLabel } from "./editor.js";
 let api = null;
 let S = null;
 const JTS_UI_KEY = "jts-chr-ui";
-export function snapJtsState(st) { return { entries: structuredClone(st.entries), chr: structuredClone(st.chr), pal: structuredClone(st.pal) }; }
-export function restoreJtsState(st, snap) { st.entries = snap.entries; st.chr = snap.chr; st.pal = snap.pal; }
+export function snapJtsState(st) { return { entries: structuredClone(st.entries), chr: structuredClone(st.chr), pal: structuredClone(st.pal), songs: structuredClone(st.songs) }; }
+export function restoreJtsState(st, snap) { st.entries = snap.entries; st.chr = snap.chr; st.pal = snap.pal; st.songs = snap.songs; }
 function pushJtsHist(label) {
   if (!S) return;
   try { S.undo.push({ label, snap: snapJtsState(S) }); if (S.undo.length > 60) S.undo.shift(); S.redo.length = 0; S.chrStroke = null; } catch (e) {}
@@ -125,6 +126,7 @@ function render() {
   }
   renderJtsChr();
   renderJtsPal();
+  renderJtsSongs();
   updateJtsHistBtns();
 }
 function renderJtsChr() {
@@ -220,7 +222,7 @@ function jtsChrTilePaint(ev) {
   renderJtsChr();
   updateJtsHistBtns();
 }
-export function buildJtsDoc(stock, entries, chr, baseChr, name, pal) {
+export function buildJtsDoc(stock, entries, chr, baseChr, name, pal, songs) {
   if (!stock) throw new Error("no stock pack (pick a ROM first)");
   const ser = serializeScreens({ entries: entries });
   const b7 = stock.prg[JTSS_B7], b2 = stock.prg[JTSS_B2], b3 = stock.prg[JTSS_B3];
@@ -228,14 +230,15 @@ export function buildJtsDoc(stock, entries, chr, baseChr, name, pal) {
   const patches = runs.map((r) => makePatch("prg", r.bank, r.off, r.bytes));
   for (const d of chrPatchDescs(stock.chr, baseChr, chr)) patches.push(makePatch("chr", d.bank, d.offset, d.bytes));
   if (pal) { for (const r of jtsPalPatches({ b1: stock.prg[JTPAL_B1], b4: stock.prg[JTPAL_B4], b7: stock.prg[JTPAL_B7] }, pal)) patches.push(makePatch("prg", r.bank, r.off, r.bytes)); }
+  if (songs && songs.ok) { for (const r of songsPatches(stock.prg[JTSSONG_BANK], songs)) patches.push(makePatch("prg", r.bank, r.off, r.bytes)); }
   const id = newCustomId();
-  return { customVersion: 1, id: id, name: name, baseCrc: stock.meta.crc32, patches: patches, editorVersion: "jtsc3", builtAt: new Date().toISOString() };
+  return { customVersion: 1, id: id, name: name, baseCrc: stock.meta.crc32, patches: patches, editorVersion: "jtsc4", builtAt: new Date().toISOString() };
 }
 async function saveAsPack() {
   const nameEl = el("jtsPackName");
   const name = ((nameEl && nameEl.value) || "").trim().slice(0, 80) || ("jts-screens-" + Date.now().toString(36));
   try {
-    const doc = buildJtsDoc(S.stock, S.entries, S.chr, S.baseChr, name, S.pal);
+    const doc = buildJtsDoc(S.stock, S.entries, S.chr, S.baseChr, name, S.pal, S.songs);
     if (!doc.patches.length) { say("no changes to save"); return; }
     await saveCustomPack(doc);
     try { await api.refreshPacks(); } catch (e) {}
@@ -247,13 +250,14 @@ async function saveAsPack() {
 const JTS_TABS = [
   { id: "screens", label: "screens" },
   { id: "chr", label: "CHR" },
-  { id: "pal", label: "Palette" }
+  { id: "pal", label: "Palette" },
+  { id: "sound", label: "Sound" }
 ];
 const JTS_TAB_KEY = "jts-editor-tab";
 function setJtsTab(id) {
   if (!JTS_TABS.some(function (t) { return t.id === id; })) id = "screens";
   try { localStorage.setItem(JTS_TAB_KEY, id); } catch (e) {}
-  const secs = { screens: el("jtsSecScreens"), chr: el("jtsSecChr"), pal: el("jtsSecPal") };
+  const secs = { screens: el("jtsSecScreens"), chr: el("jtsSecChr"), pal: el("jtsSecPal"), sound: el("jtsSecSound") };
   for (const t of JTS_TABS) { const s = secs[t.id]; if (s) s.hidden = (t.id !== id); }
   const bar = el("jtsTabBar");
   if (bar) {
@@ -293,7 +297,7 @@ function jtsDocName() {
 async function exportJtsJson() {
   try {
     if (!S || !S.stock) throw new Error("no stock pack (pick a ROM first)");
-    const doc = buildJtsDoc(S.stock, S.entries, S.chr, S.baseChr, jtsDocName(), S.pal);
+    const doc = buildJtsDoc(S.stock, S.entries, S.chr, S.baseChr, jtsDocName(), S.pal, S.songs);
     if (!doc.patches.length) { say("no changes to export"); return; }
     await downloadPackJson(api, doc, "jts-pack");
     say("exported json " + doc.id);
@@ -302,7 +306,7 @@ async function exportJtsJson() {
 async function exportJtsIps() {
   try {
     if (!S || !S.stock) throw new Error("no stock pack (pick a ROM first)");
-    const doc = buildJtsDoc(S.stock, S.entries, S.chr, S.baseChr, jtsDocName(), S.pal);
+    const doc = buildJtsDoc(S.stock, S.entries, S.chr, S.baseChr, jtsDocName(), S.pal, S.songs);
     const r = await downloadPackIps(api, doc, "jts-pack");
     if (!r.ok) { say("ips export rejected: " + r.errors.join(" ")); return; }
     if (r.note) say("ips note: " + r.note);
@@ -395,8 +399,9 @@ export async function openJTSEditor(a, opts) {
     }
   } catch (e) {}
   try { const cc = document.getElementById("jtsEditorCtn"); if (cc) cc.hidden = false; } catch (e) {}
-  S = { stock, baseChr, entries: parsed.entries, chr: {}, chrBank: 0, chrTile: 0, chrInk: 3, pal: null };
+  S = { stock, baseChr, entries: parsed.entries, chr: {}, chrBank: 0, chrTile: 0, chrInk: 3, pal: null, songs: null };
   try { const palParsed = parseJtPal(stock.prg[JTPAL_B1], stock.prg[JTPAL_B4], stock.prg[JTPAL_B7]); if (palParsed.ok) S.pal = palParsed.tables; } catch (e) {}
+  try { const sngParsed = parseSongs(stock.prg[JTSSONG_BANK]); if (sngParsed.ok) S.songs = sngParsed; } catch (e) {}
   S.undo = []; S.redo = []; S.chrStroke = null;
   loadJtsUi();
   render();
@@ -422,7 +427,7 @@ export async function openJTSEditor(a, opts) {
   const rs = el("jtsResetBtn");
   if (rs) rs.onclick = () => {
     const q = parseScreens(stock.prg[JTSS_B2], stock.prg[JTSS_B3], stock.prg[JTSS_B7]);
-    if (q.ok) { S.entries = q.entries; S.chr = {}; S.pal = null; try { const qp = parseJtPal(stock.prg[JTPAL_B1], stock.prg[JTPAL_B4], stock.prg[JTPAL_B7]); if (qp.ok) S.pal = qp.tables; } catch (e) {} S.undo = []; S.redo = []; S.chrStroke = null; render(); say("reset to stock"); }
+    if (q.ok) { S.entries = q.entries; S.chr = {}; S.pal = null; try { const qp = parseJtPal(stock.prg[JTPAL_B1], stock.prg[JTPAL_B4], stock.prg[JTPAL_B7]); if (qp.ok) S.pal = qp.tables; } catch (e) {} S.songs = null; try { const qs = parseSongs(stock.prg[JTSSONG_BANK]); if (qs.ok) S.songs = qs; } catch (e) {} S.undo = []; S.redo = []; S.chrStroke = null; render(); say("reset to stock"); }
   };
   const cbs = el("jtsChrBank");
   if (cbs) cbs.onchange = () => { S.chrBank = cbs.value | 0; S.chrTile = 0; saveJtsUi(); renderJtsChr(); };
@@ -487,6 +492,7 @@ function renderJtsPal() {
       pushJtsHist("pal");
       if (!setJtPalColor(S.pal, r.section, r.slot, v)) { try { S.undo.pop(); } catch (e2) {} updateJtsHistBtns(); inp.value = jtHex2(r.v); say("refused"); return; }
       renderJtsPal();
+  renderJtsSongs();
     };
     td.appendChild(inp); tr.appendChild(td);
     const c3 = document.createElement("td"); c3.textContent = jtHex2(jtPalStockByte(stockBanks, r.section, r.slot)); tr.appendChild(c3);
@@ -494,4 +500,53 @@ function renderJtsPal() {
   }
   const info = el("jtsPalInfo");
   if (info) info.textContent = "481 palette color bytes: 11 bank7 rows x32 (rec0 story1 live; rec1-10 open) + story2 32 (live + blink) + title 22 (bg1 4 + rows 2x9) + 6 sparse sections (area1/bootA/bootB live + 3 open); values 00-3f; save writes bank1/4/7 patches";
+}
+export function jtsSongRowDescs(P) {
+  const rows = [];
+  if (!P || !P.ok) return rows;
+  const groups = sharedGroups(P);
+  const sharedOf = {};
+  for (const k in groups) for (const id of groups[k]) sharedOf[id] = groups[k].slice();
+  for (const sn of P.songs) rows.push({ id: sn.id, ptr: sn.ptr, len: sn.len, nv: sn.voices.length, shared: sharedOf[sn.id] || [sn.id] });
+  return rows;
+}
+function jtHex4(v) {
+  return ("000" + (v & 65535).toString(16)).slice(-4);
+}
+function renderJtsSongs() {
+  const tbl = el("jtsSongTbl");
+  if (!tbl || !S || !S.songs || !S.songs.ok) return;
+  while (tbl.firstChild) tbl.removeChild(tbl.firstChild);
+  const head = document.createElement("tr");
+  for (const h of ["song", "ptr", "voices", "len", "remap to", "shared"]) { const th = document.createElement("th"); th.textContent = h; head.appendChild(th); }
+  tbl.appendChild(head);
+  const rows = jtsSongRowDescs(S.songs);
+  for (const r of rows) {
+    const tr = document.createElement("tr");
+    const c0 = document.createElement("td"); c0.textContent = String(r.id); tr.appendChild(c0);
+    const c1 = document.createElement("td"); c1.textContent = "$" + jtHex4(r.ptr); tr.appendChild(c1);
+    const sn = S.songs.songs[r.id];
+    const c2 = document.createElement("td"); c2.textContent = sn.voices.map(function (v) { return v.id + "->$" + jtHex4(v.stream); }).join(" "); c2.title = "header voices id->stream ptr (streams opaque in v1)"; tr.appendChild(c2);
+    const c3 = document.createElement("td"); c3.textContent = String(r.len) + "B"; tr.appendChild(c3);
+    const td = document.createElement("td");
+    const sel = document.createElement("select");
+    const cur = document.createElement("option"); cur.value = String(r.ptr); cur.textContent = "keep $" + jtHex4(r.ptr); sel.appendChild(cur);
+    for (const o of rows) {
+      if (o.ptr === r.ptr) continue;
+      const op = document.createElement("option"); op.value = String(o.ptr); op.textContent = "song " + o.id + " $" + jtHex4(o.ptr); sel.appendChild(op);
+    }
+    sel.value = String(r.ptr);
+    sel.onchange = () => {
+      const v = parseInt(sel.value, 10);
+      pushJtsHist("song");
+      if (!setSongPtr(S.songs, r.id, v)) { try { S.undo.pop(); } catch (e2) {} updateJtsHistBtns(); sel.value = String(r.ptr); say("refused"); return; }
+      renderJtsSongs();
+    };
+    td.appendChild(sel); tr.appendChild(td);
+    const c5 = document.createElement("td"); c5.textContent = r.shared.length > 1 ? r.shared.join(",") : "-"; c5.title = "songs sharing this header (pointer-word copy)"; tr.appendChild(c5);
+    tbl.appendChild(tr);
+  }
+  const info = el("jtsSongInfo");
+  if (info) info.textContent = "43 songs bank5 $BEFB (headers 5/9/20B + FF; streams opaque v1; DMC 28x4B read-only below; sites OPEN) - remap copies header ptr (BM parity); save writes bank5 patches";
+
 }

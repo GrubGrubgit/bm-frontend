@@ -13,6 +13,7 @@ import { packIpsResult, downloadPackJson, downloadPackIps } from "../pack/export
 import { decodeTile, encodeTile, chrPatchDescs, TILES_PER_BANK4K } from "../pack/chr.js";
 import { chrBankBytes } from "../pack/tiles.js";
 import { chrImportBankLabel } from "./editor.js";
+import { ngChrRole, ngChrBankLabel as ngChrRoleLabel } from "../pack/ngchr.js";
 var api = null;
 var S = null;
 var NG_TABS = ["stats", "rooms", "spawns", "timelines", "songs", "chr"];
@@ -377,7 +378,7 @@ function renderSongs() {
   var tinf = el("ngTriInfo");
   if (tinf) tinf.textContent = "23 second track ptrs (descending runs at +0x05DF)";
 }
-function ngChrBankLabel(b) { return "bank " + (b | 0); }
+function ngChrBankLabel(b) { try { return ngChrRoleLabel(b | 0); } catch (e) { return "bank " + (b | 0); } }
 function ngChrBankView(b4) {
   var bytes = chrBankBytes(S.baseChr, b4);
   var ov = S.chr[b4];

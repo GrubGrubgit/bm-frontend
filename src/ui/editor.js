@@ -8,6 +8,7 @@ import { decodeTile, encodeTile, chrPatchDescs, TILES_PER_BANK4K } from "../pack
 import { SPR_PAL, SPR_CYCLE, spriteBanksFor, isPureSpriteBank } from "../pack/sprites.js";
 import { fqChrRole, fqChrBankLabel } from "../pack/fqchr.js";
 import { jtsChrRole, jtsChrBankLabel } from "../pack/jtschr.js";
+import { ngChrRole, ngChrBankLabel } from "../pack/ngchr.js";
 import { makePatch, newCustomId, diffRuns } from "../pack/overlay.js";
 import { parseSpawns, serializeSpawns, rebuildSpawns, spawnBudget, actorSpriteFor, liveSpriteSummary, SPAWN_BANK, serializeStats, getStatEntry, STAT_BANK, statIdxFor, INVALID_TYPES, TYPE_ACTOR, BOSS_TYPE, BOSS_REC, keyForLevel, serializeTankStats, getTankStatEntry, TANK_STAT_BANK, tankStatIdxFor, TANK_TRAP_TYPES, TANK_TYPE_ACTOR, spawnTypeAllowed } from "../pack/enemies.js";
 import { behaviorFor, behaviorText, doorsForLevel, physicsText, slotText, areaSongText, soundText, soundSitesLine, aiLabelFor, enemyTypeOptions } from "../pack/gaps.js";
@@ -817,6 +818,7 @@ export function chrImportBankLabel(game, bank) {
   bank |= 0;
   if (game === "fq") return "FQ " + fqChrBankLabel(bank);
   if (game === "jts") return "JTS " + jtsChrBankLabel(bank);
+  if (game === "ng") return "NG " + ngChrBankLabel(bank);
   const users = BANK_USERS[bank];
   return "BM bank " + bank + (users ? " (L" + users.join(",L") + ")" : " (unused)");
 }

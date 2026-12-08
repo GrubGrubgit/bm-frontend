@@ -3,11 +3,12 @@ import { readFileSync } from "fs";
 function fakeEl() {
   return { children: [], textContent: "", value: "", disabled: false, hidden: true,
     style: {}, dataset: {}, listeners: {},
+    get firstChild() { return this.children.length ? this.children[0] : null; },
     appendChild(c) { this.children.push(c); return c; },
     removeChild(c) { this.children = this.children.filter(x => x !== c); },
     addEventListener(t, fn) { this.listeners[t] = fn; } };
 }
-const ids = ["ngDmgTbl", "ngDmgInfo", "ngEdStatus", "ngPackName", "ngSaveBtn", "ngExportBtn", "ngIpsBtn", "ngResetBtn", "ngUndoBtn", "ngRedoBtn", "ngEditorCtn", "ngTabStats", "ngTabRooms", "ngTabSpawns", "ngTabTimelines", "ngTabSongs", "ngTabChr", "ngSecStats", "ngSecRooms", "ngSecSpawns", "ngSecTimelines", "ngSecSongs", "ngSecChr", "ngRoomInfo", "ngRoomTbl", "ngRoom1Info", "ngRoom1Tbl", "ngSpawnInfo", "ngSpawnTbl", "ngTimelineId", "ngTimelineInfo", "ngTimelineTbl", "ngSongInfo", "ngSongTbl", "ngPulseInfo", "ngPulseTbl", "ngTriInfo", "ngTriTbl", "ngChrBank", "ngChrInfo", "ngChrGrid", "ngChrTile", "ngChrInk", "ngImpGame", "ngImpBank", "ngChrImpBtn", "ngChrImpInfo", "ngChrImpPrev"];
+const ids = ["ngDmgTbl", "ngDmgInfo", "ngEdStatus", "ngPackName", "ngSaveBtn", "ngExportBtn", "ngIpsBtn", "ngResetBtn", "ngUndoBtn", "ngRedoBtn", "ngEditorCtn", "ngTabStats", "ngTabRooms", "ngTabSpawns", "ngTabTimelines", "ngTabSongs", "ngTabChr", "ngSecStats", "ngSecRooms", "ngSecSpawns", "ngSecTimelines", "ngSecSongs", "ngSecChr", "ngRoomInfo", "ngRoomTbl", "ngRoom1Info", "ngRoom1Tbl", "ngSpawnInfo", "ngSpawnTbl", "ngTimelineId", "ngTimelineInfo", "ngTimelineTbl", "ngSongInfo", "ngSongTbl", "ngPulseInfo", "ngPulseTbl", "ngTriInfo", "ngTriTbl", "ngChrBank", "ngChrInfo", "ngChrGrid", "ngChrTile", "ngChrInk", "ngImpGame", "ngImpBank", "ngChrImpBtn", "ngChrImpInfo", "ngChrImpPrev", "ngTabPal", "ngSecPal", "ngPalTbl", "ngPalInfo"];
 const byId = {};
 for (const id of ids) byId[id] = fakeEl();
 globalThis.document = {
@@ -95,6 +96,36 @@ ck("ngchr boot", ngLabelPin(0).indexOf("boot") >= 0);
 ck("ngchr title16", ngLabelPin(16).indexOf("stage 1-1") >= 0);
 ck("ngchr game27", ngRolePin(27).indexOf("chr0") >= 0);
 ck("ngchr open5", ngRolePin(5).indexOf("OPEN") >= 0);
+import { parsePalettes as ngParsePal, isSafePalVal as ngSafePalVal, NGPAL_BANK as NGPALB, NGPAL_BG_OFF as NGPALBGO, NGPAL_BG_ROWS as NGPALBGR, NGPAL_SP_OFF as NGPALSPO, NGPAL_SP_ROWS as NGPALSPR, NGPAL_ROW as NGPALR } from "../src/pack/ngpal.js";
+const ngB0 = rom.slice(16 + 0 * 16384, 16 + 1 * 16384);
+const ngPalParsed = ngParsePal(ngB0);
+ck("ngpal parse ok", ngPalParsed.ok);
+ck("ngpal consts", NGPALB === 0 && NGPALBGO === 0x3000 && NGPALBGR === 12 && NGPALSPO === 0x3100 && NGPALSPR === 5 && NGPALR === 12);
+ck("ngpal title bg row0", ngPalParsed.tables.bg[0].map(v => v.toString(16).padStart(2, "0")).join("") === "25300f001032172636151030");
+ck("ngpal title sp row0", ngPalParsed.tables.sp[0].map(v => v.toString(16).padStart(2, "0")).join("") === "0722351626300f37170f2636");
+ck("ngpal safe63", ngSafePalVal(63));
+ck("ngpal unsafe64", !ngSafePalVal(64));
+ck("ngpal bad-bank", !ngParsePal(ngB0.slice(0, 100)).ok);
+const ngPalRows = ed.ngPalRowDescs(ngPalParsed.tables);
+ck("ngpal 204 rows", ngPalRows.length === 204);
+ck("ngpal row0 bg r0 s0", ngPalRows[0].table === "bg" && ngPalRows[0].row === 0 && ngPalRows[0].slot === 0 && ngPalRows[0].v === 0x25);
+ck("ngpal no-change no patches", ed.ngPalPatches(ngB0, ngPalParsed.tables).length === 0);
+const ngPalEdit = { bg: ngPalParsed.tables.bg.map(r => r.slice()), sp: ngPalParsed.tables.sp.map(r => r.slice()) };
+ngPalEdit.bg[0][0] = 0x00;
+const ngPalRuns = ed.ngPalPatches(ngB0, ngPalEdit);
+ck("ngpal edit one run", ngPalRuns.length === 1 && ngPalRuns[0].bank === 0 && ngPalRuns[0].off === 0x3000 && ngPalRuns[0].bytes[0] === 0x00);
+const ngPalTbl = byId.ngPalTbl;
+ck("ngpal table rendered", ngPalTbl.children.length === 205, "got=" + ngPalTbl.children.length);
+const ngPalInp = ngPalTbl.children[1].children[3].children[0];
+ngPalInp.value = "00";
+ngPalInp.onchange();
+ck("ngpal stock col", ngPalTbl.children[1].children[4].textContent === "25");
+ck("ngpal title role col", ngPalTbl.children[1].children[5].textContent === "title");
+byId.ngSaveBtn.onclick();
+await new Promise(r => setTimeout(r, 50));
+ck("ngpal saved bank0 patch", saved && saved.patches.length === 1 && saved.patches[0].bank === 0 && saved.patches[0].offset === 0x3000, JSON.stringify(saved && saved.patches.map(p => [p.area, p.bank, p.offset])));
+ck("ngpal doc version", saved && saved.editorVersion === "nge4");
+ck("ngpal undo", ed.undoNg() === true);
 ed.closeNGEditor();
 console.log(fail ? "RESULT FAIL" : "RESULT ALL-GREEN");
 process.exit(fail ? 1 : 0);

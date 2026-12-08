@@ -2,6 +2,7 @@
 // DOM only inside open/close; pure helpers exported for headless tests.
 import { parseWaves, serializeWaves, setGroupType, setGroupAge, parseWaveList, serializeWaveList, setListEntry, isSafeListValue, fqwRoutinePtr, FQW_BANK, FQW_GROUP_BOUNDS, FQW_LIST_BANK, FQW_LIST_OFF, FQW_LIST_COUNT } from "../pack/fqwaves.js";
 import { parsePalettes, isSafePalVal, FQPAL_BANK } from "../pack/fqpal.js";
+import { parseEntities, setEntityId, layoutBytes, FQENT_BANK } from "../pack/fqentities.js";
 import { fqChrRole, fqChrBankLabel } from "../pack/fqchr.js";
 import { decodeTile, encodeTile, chrPatchDescs, TILES_PER_BANK4K } from "../pack/chr.js";
 import { chrBankBytes } from "../pack/tiles.js";
@@ -12,8 +13,8 @@ import { chrImportBankLabel } from "./editor.js";
 let api = null;
 let S = null;
 const FQ_UI_KEY = "fq-chr-ui";
-export function snapFqState(st) { return { groups: structuredClone(st.groups), list: st.list.slice(), chr: structuredClone(st.chr), pal: structuredClone(st.pal) }; }
-export function restoreFqState(st, snap) { st.groups = snap.groups; st.list = snap.list; st.chr = snap.chr; st.pal = snap.pal; }
+export function snapFqState(st) { return { groups: structuredClone(st.groups), list: st.list.slice(), chr: structuredClone(st.chr), pal: structuredClone(st.pal), entities: structuredClone(st.entities) }; }
+export function restoreFqState(st, snap) { st.groups = snap.groups; st.list = snap.list; st.chr = snap.chr; st.pal = snap.pal; st.entities = snap.entities; }
 function pushFqHist(label) {
   if (!S) return;
   try { S.undo.push({ label, snap: snapFqState(S) }); if (S.undo.length > 60) S.undo.shift(); S.redo.length = 0; S.chrStroke = null; } catch (e) {}
@@ -198,6 +199,7 @@ function render() {
   }
   renderFqChr();
   renderFqPal();
+  renderFqEntities();
   renderFqPrev();
   updateFqHistBtns();
 }
@@ -292,7 +294,7 @@ function fqChrTilePaint(ev) {
   setFqChrPx(S.chrBank, S.chrTile, cur);
   renderFqChr();
 }
-export function buildFqDoc(stock, baseChr, groups, list, chr, name, pal) {
+export function buildFqDoc(stock, baseChr, groups, list, chr, name, pal, entities) {
   if (!stock) throw new Error("no stock pack (pick a ROM first)");
   const ser = serializeWaves({ groups: groups });
   const listRuns = listPatches(stock.prg[FQW_LIST_BANK], list);
@@ -301,13 +303,14 @@ export function buildFqDoc(stock, baseChr, groups, list, chr, name, pal) {
   const patches = runs.map((r) => makePatch("prg", r.bank, r.off, r.bytes));
   for (const d of chrPatchDescs(stock.chr, baseChr, chr)) patches.push(makePatch("chr", d.bank, d.offset, d.bytes));
   if (pal) { for (const r of palPatches(stock.prg[7], pal)) patches.push(makePatch("prg", r.bank, r.off, r.bytes)); }
+  if (entities) { for (const r of entityPatches(stock.prg[FQENT_BANK], entities)) patches.push(makePatch("prg", r.bank, r.off, r.bytes)); }
   const id = newCustomId();
-  return { customVersion: 1, id: id, name: name, baseCrc: stock.meta.crc32, patches: patches, editorVersion: "fqc4", builtAt: new Date().toISOString() };
+  return { customVersion: 1, id: id, name: name, baseCrc: stock.meta.crc32, patches: patches, editorVersion: "fqc5", builtAt: new Date().toISOString() };
 }
 async function saveAsPack() {
   const name = fqDocName("fq-waves-");
   try {
-    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, name, S.pal);
+    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, name, S.pal, S.entities);
     if (!doc.patches.length) { say("no changes to save"); return; }
     await saveCustomPack(doc);
     try { await api.refreshPacks(); } catch (e) {}
@@ -319,6 +322,7 @@ async function saveAsPack() {
 const FQ_TABS = [
   { id: "waves", label: "waves" },
   { id: "list", label: "wave list" },
+  { id: "entities", label: "entities" },
   { id: "chr", label: "CHR" },
   { id: "pal", label: "Palette" }
 ];
@@ -326,7 +330,7 @@ const FQ_TAB_KEY = "fq-editor-tab";
 function setFqTab(id) {
   if (!FQ_TABS.some(function (t) { return t.id === id; })) id = "waves";
   try { localStorage.setItem(FQ_TAB_KEY, id); } catch (e) {}
-  const secs = { waves: el("fqSecWaves"), list: el("fqSecList"), chr: el("fqSecChr"), pal: el("fqSecPal") };
+  const secs = { waves: el("fqSecWaves"), list: el("fqSecList"), entities: el("fqSecEntities"), chr: el("fqSecChr"), pal: el("fqSecPal") };
   for (const t of FQ_TABS) { const s = secs[t.id]; if (s) s.hidden = (t.id !== id); }
   const bar = el("fqTabBar");
   if (bar) {
@@ -366,7 +370,7 @@ function fqDocName(fallback) {
 async function exportFqJson() {
   try {
     if (!S || !S.stock) throw new Error("no stock pack (pick a ROM first)");
-    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, fqDocName("fq-waves-"), S.pal);
+    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, fqDocName("fq-waves-"), S.pal, S.entities);
     if (!doc.patches.length) { say("no changes to export"); return; }
     await downloadPackJson(api, doc, "fq-pack");
     say("exported json " + doc.id);
@@ -375,7 +379,7 @@ async function exportFqJson() {
 async function exportFqIps() {
   try {
     if (!S || !S.stock) throw new Error("no stock pack (pick a ROM first)");
-    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, fqDocName("fq-waves-"), S.pal);
+    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, fqDocName("fq-waves-"), S.pal, S.entities);
     const r = await downloadPackIps(api, doc, "fq-pack");
     if (!r.ok) { say("ips export rejected: " + r.errors.join(" ")); return; }
     if (r.note) say("ips note: " + r.note);
@@ -471,7 +475,9 @@ export async function openFQEditor(a, opts) {
     }
   } catch (e) {}
   try { const cc = document.getElementById("fqEditorCtn"); if (cc) cc.hidden = false; } catch (e) {}
-  S = { stock, baseChr, groups: parsed.groups, list: parsedList.entries.slice(), chr: {}, chrBank: 0, chrTile: 0, chrInk: 3, pal: null };
+  const parsedEnt = parseEntities(stock.prg[FQENT_BANK]);
+  if (!parsedEnt.ok) { say("entity parse failed: " + parsedEnt.errors.join(" ")); return false; }
+  S = { stock, baseChr, groups: parsed.groups, list: parsedList.entries.slice(), chr: {}, chrBank: 0, chrTile: 0, chrInk: 3, pal: null, entities: parsedEnt.areas };
   try { var palParsed = parsePalettes(stock.prg[7]); if (palParsed.ok) S.pal = palParsed.tables; } catch (e) {}
   S.undo = []; S.redo = []; S.chrStroke = null;
   loadFqUi();
@@ -499,7 +505,8 @@ export async function openFQEditor(a, opts) {
   if (rs) rs.onclick = () => {
     const q = parseWaves(stock.prg[FQW_BANK]);
     const ql = parseWaveList(stock.prg[FQW_LIST_BANK]);
-    if (q.ok && ql.ok) { S.groups = q.groups; S.list = ql.entries.slice(); S.chr = {}; S.pal = null; try { var qp2 = parsePalettes(stock.prg[7]); if (qp2.ok) S.pal = qp2.tables; } catch (e) {} S.undo = []; S.redo = []; S.chrStroke = null; render(); say("reset to stock"); }
+    const qe = parseEntities(stock.prg[FQENT_BANK]);
+    if (q.ok && ql.ok && qe.ok) { S.groups = q.groups; S.list = ql.entries.slice(); S.chr = {}; S.entities = qe.areas; S.pal = null; try { var qp2 = parsePalettes(stock.prg[7]); if (qp2.ok) S.pal = qp2.tables; } catch (e) {} S.undo = []; S.redo = []; S.chrStroke = null; render(); say("reset to stock"); }
   };
   const cbs = el("fqChrBank");
   if (cbs) cbs.onchange = () => { S.chrBank = cbs.value | 0; S.chrTile = 0; saveFqUi(); renderFqChr(); };
@@ -579,4 +586,65 @@ function renderFqPal() {
   }
   var info = el('fqPalInfo');
   if (info) info.textContent = '128 palette bytes (4 tables x 32: area1 gameplay + 3 pre-game; bank-7 verbatim; values 00-3f; save writes bank-7 patches)';
+}
+export function entityRowDescs(areas) {
+  var rows = [];
+  for (var ai = 0; ai < areas.length; ai++) {
+    var a = areas[ai];
+    var shared = areas.some(function (b, bi) { return bi !== ai && b.target === a.target; });
+    for (var ri = 0; ri < a.rows.length; ri++) {
+      var r = a.rows[ri];
+      rows.push({ ai: ai, ri: ri, x: r.x, id: r.id, target: a.target, shared: shared });
+    }
+  }
+  return rows;
+}
+export function entityPatches(stockBank5, editedAreas) {
+  var out = [];
+  var seen = {};
+  for (var i = 0; i < editedAreas.length; i++) {
+    var a = editedAreas[i];
+    if (seen[a.target]) continue;
+    seen[a.target] = true;
+    var ref = stockBank5.slice(a.fo, a.fo + 48);
+    var cur = layoutBytes(a);
+    for (var run of diffRuns(ref, cur)) out.push({ bank: FQENT_BANK, off: a.fo + run.off, bytes: run.bytes });
+  }
+  return out;
+}
+function renderFqEntities() {
+  var tbl = el('fqEntitiesTbl');
+  if (!tbl || !S || !S.entities) return;
+  while (tbl.firstChild) tbl.removeChild(tbl.firstChild);
+  var head = document.createElement('tr');
+  var hs = ['area', 'slot', 'x', 'id', 'stock', 'share'];
+  for (var hi = 0; hi < hs.length; hi++) { var th = document.createElement('th'); th.textContent = hs[hi]; head.appendChild(th); }
+  tbl.appendChild(head);
+  var rows = entityRowDescs(S.entities);
+  for (var ri = 0; ri < rows.length; ri++) {
+    (function (r) {
+      var tr = document.createElement('tr');
+      var c0 = document.createElement('td'); c0.textContent = 'a' + r.ai; tr.appendChild(c0);
+      var c1 = document.createElement('td'); c1.textContent = 's' + r.ri; tr.appendChild(c1);
+      var c2 = document.createElement('td'); c2.textContent = String(r.x); tr.appendChild(c2);
+      var td = document.createElement('td');
+      var inp = document.createElement('input');
+      inp.type = 'text'; inp.size = 4; inp.value = hex2(r.id); inp.style.width = '56px';
+      inp.onchange = function () {
+        var v = parseInt(inp.value, 16);
+        if (!(v >= 0 && v <= 255)) { inp.value = hex2(r.id); say('range 00-ff'); return; }
+        pushFqHist('entity');
+        setEntityId(S.entities, r.ai, r.ri, v);
+        renderFqEntities();
+      };
+      td.appendChild(inp); tr.appendChild(td);
+      var area = S.entities[r.ai];
+      var stockId = S.stock.prg[FQENT_BANK][area.fo + 16 + r.ri * 4 + 1];
+      var c4 = document.createElement('td'); c4.textContent = hex2(stockId); tr.appendChild(c4);
+      var c5 = document.createElement('td'); c5.textContent = r.shared ? 'shared' : ''; tr.appendChild(c5);
+      tbl.appendChild(tr);
+    })(rows[ri]);
+  }
+  var info = el('fqEntitiesInfo');
+  if (info) info.textContent = '56 entity slots (7 areas x 8: x fixed 8..64; id 00-ff; areas 4-6 share one layout; save writes bank-5 patches)';
 }

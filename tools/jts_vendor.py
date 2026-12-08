@@ -68,4 +68,44 @@ for ln in s.split('\n'):
     out.append(ln)
 s = '\n'.join(out)
 print('blanket checks:', nblank)
+# ---- stats hook payload (jts_stats_hook_applied) ----
+# Editor-driven stats (same hook idea as BM patch_hook7): lifted HP/lives
+# immediates + all three lifted damage paths become sticky-global reads with
+# stock defaults / passthrough (bit-identical with no pack). nmi_pc-anchored:
+# unrelated 0x0F/0x03 uses are untouched. Counts asserted; relift coverage
+# changes fail loudly.
+hp_anchors = ['0xC093', '0xDE14', '0x8093', '0xE858']
+n_hp = 0
+for _a in hp_anchors:
+    _pat = re.compile(r'(nmi_pc = ' + _a + r';\nnmi_poll\("[^"]+"\);\n)A = 0x0F; setZN\(A\);')
+    s, _n = _pat.subn(r'\1A = jts_hp_max; setZN(A);', s)
+    assert _n == 1, (_a, _n)
+    n_hp += _n
+print('stats hp inits:', n_hp)
+_pat = re.compile(r'(nmi_pc = 0xE854;\nnmi_poll\("[^"]+"\);\n)\{ uint8_t _m = 0x0F;')
+s, _n = _pat.subn(r'\1{ uint8_t _m = jts_hp_max;', s)
+assert _n == 1, _n
+print('stats hp clamp cmp: 1')
+lv_anchors = ['0xDBCA', '0xDBE2', '0xDE18']
+n_lv = 0
+for _a in lv_anchors:
+    _pat = re.compile(r'(nmi_pc = ' + _a + r';\nnmi_poll\("[^"]+"\);\n)A = 0x03; setZN\(A\);')
+    s, _n = _pat.subn(r'\1A = jts_lives_init; setZN(A);', s)
+    assert _n == 1, (_a, _n)
+    n_lv += _n
+print('stats lives inits:', n_lv)
+_old_dec = '{ uint8_t _v = (uint8_t)(RD(0xB0) - 1); WR(0xB0, _v); setZN(_v); }\ncycles += 5;\nnmi_pc = 0x9E6F;\nnmi_poll("b6_entry_9E4D");\n{ uint8_t _v = (uint8_t)(RD(0xB0) - 1); WR(0xB0, _v); setZN(_v); }'
+_new_dec = '{ uint8_t _k; uint8_t _nd = jts_dmg_ovr ? jts_dmg : 2; for (_k = 0; _k < _nd; _k++) { uint8_t _v = (uint8_t)(RD(0xB0) - 1); WR(0xB0, _v); } setZN(RD(0xB0)); }'
+assert s.count(_old_dec) == 1, s.count(_old_dec)
+s = s.replace(_old_dec, _new_dec)
+print('stats stage-1 damage: hooked')
+_pat = re.compile(r'(nmi_pc = 0xAD38;\nnmi_poll\("b6_LAD35"\);\n)\{ uint8_t _m = RD\(0x03\);')
+s, _n = _pat.subn(r'\1{ uint8_t _m = jts_dmg_ovr ? jts_dmg : RD(0x03);', s)
+assert _n == 1, _n
+print('stats LAD35 damage: hooked')
+_pat = re.compile(r'(nmi_pc = 0xEA39;\nnmi_poll\("b7_LEA36"\);\n)\{ uint8_t _m = RD\(0x0000\);')
+s, _n = _pat.subn(r'\1{ uint8_t _m = jts_dmg_ovr ? jts_dmg : RD(0x0000);', s)
+assert _n == 1, _n
+print('stats LEA36 damage: hooked')
+
 open(TU, 'w').write(s)

@@ -43,6 +43,25 @@ void jts_trap(const char *name) {
 }
 int jts_trap_flag(void) { return jts_trap_seen; }
 int jts_trap_namep(void) { return (int)(intptr_t)jts_trap_name; }
+// ---- JTS stats override (editor-driven; hook pattern like BM siteovr) ----
+// The static recomp bakes HP/lives immediates + the stage-1 DEC-pair into
+// wasm, so staged prg patches cannot change them. The vendor rewrite
+// (tools/jts_vendor.py) turns each lifted HP/lives LDA + the stage-1 damage
+// pair into reads of these sticky globals (stock defaults => bit-identical
+// with no pack). Applied at spawn from the pack stats map (host.js);
+// excluded from freeze/thaw blobs. Sticky like BM saving_on: NOT reset in
+// jts_boot (host calls jts_stats_reset at spawn; headless scripts call it).
+static uint8_t jts_hp_max = 15;
+static uint8_t jts_lives_init = 3;
+static uint8_t jts_dmg_ovr = 0;
+static uint8_t jts_dmg = 2;
+void jts_stats_reset(void) { jts_hp_max = 15; jts_lives_init = 3; jts_dmg_ovr = 0; jts_dmg = 2; }
+void jts_stats_set(int hp, int lives, int dmg) {
+  if (hp >= 1 && hp <= 255) jts_hp_max = (uint8_t)hp;
+  if (lives >= 1 && lives <= 255) jts_lives_init = (uint8_t)lives;
+  if (dmg < 0) jts_dmg_ovr = 0;
+  else { jts_dmg_ovr = 1; jts_dmg = (uint8_t)(dmg > 16 ? 16 : dmg); }
+}
 #include "combined_jts.c"
 // ---- harness state (same pattern as bm_api.c / fq_api.c) ----
 static uint8_t stage[131072];

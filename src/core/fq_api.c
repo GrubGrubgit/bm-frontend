@@ -41,6 +41,51 @@ void fq_trap(const char *name) {
 }
 int fq_trap_flag(void) { return fq_trap_seen; }
 int fq_trap_namep(void) { return (int)(intptr_t)fq_trap_name; }
+// ---- FQ stats override (editor-driven; hook pattern like BM siteovr) ----
+// Static recomp bakes spawn-HP immediates (LDA #imm -> STA $11) + the 6x
+// DEC $030D,X damage sites into wasm. The vendor rewrite
+// (tools/fq_vendor.py) turns each lifted spawn LDA into
+// fq_site_hp(BANK, REL, STOCK) + each damage DEC into an fq_enemy_dmg loop
+// (stock defaults => bit-identical with no pack). Applied at spawn from the
+// pack stats map (host.js); sticky config, NOT reset in fq_boot.
+// Per-site keyed by ROM (bank, file offset): FQ reuses HP bytes as enemy
+// state at some sites, so class-wide changes can destabilize gameplay;
+// unedited sites always read stock, so stock behavior is preserved exactly.
+#define FQ_SITE_MAX 160
+static uint8_t fq_site_bank[FQ_SITE_MAX];
+static uint16_t fq_site_rel[FQ_SITE_MAX];
+static uint8_t fq_site_val[FQ_SITE_MAX];
+static uint8_t fq_site_has[FQ_SITE_MAX];
+static uint8_t fq_site_n = 0;
+static uint8_t fq_enemy_dmg = 1;
+static uint8_t fq_site_hp(int bank, int rel, uint8_t stock) {
+  uint8_t i;
+  for (i = 0; i < fq_site_n; i++) {
+    if (fq_site_bank[i] == bank && fq_site_rel[i] == rel) return fq_site_val[i];
+  }
+  return stock;
+}
+void fq_stats_reset(void) { fq_site_n = 0; fq_enemy_dmg = 1; }
+void fq_site_set(int bank, int rel, int val) {
+  uint8_t i;
+  if (bank < 0 || bank > 7 || rel < 0 || rel > 0x3FFF) return;
+  for (i = 0; i < fq_site_n; i++) {
+    if (fq_site_bank[i] == bank && fq_site_rel[i] == rel) {
+      if (val < 0 || val > 255) { fq_site_n--; fq_site_bank[i] = fq_site_bank[fq_site_n]; fq_site_rel[i] = fq_site_rel[fq_site_n]; fq_site_val[i] = fq_site_val[fq_site_n]; fq_site_has[i] = fq_site_has[fq_site_n]; }
+      else fq_site_val[i] = (uint8_t)val;
+      return;
+    }
+  }
+  if (val < 0 || val > 255 || fq_site_n >= FQ_SITE_MAX) return;
+  fq_site_bank[fq_site_n] = (uint8_t)bank;
+  fq_site_rel[fq_site_n] = (uint16_t)rel;
+  fq_site_val[fq_site_n] = (uint8_t)val;
+  fq_site_has[fq_site_n] = 1;
+  fq_site_n++;
+}
+void fq_stats_set_dmg(int dmg) {
+  if (dmg >= 0 && dmg <= 16) fq_enemy_dmg = (uint8_t)dmg;
+}
 #include "combined_fq.c"
 // ---- harness state (same pattern as bm_api.c) ----
 static uint8_t stage[131072];

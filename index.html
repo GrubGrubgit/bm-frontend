@@ -222,9 +222,43 @@ a{color:#8cf}
 </div>
 <div id="ngEditorCtn" hidden>
 <hr>
-<h3>NG enemy damage (D1: bank-0 table, kind-indexed)</h3>
+<h3>NG editors (stats/rooms/spawns/timelines/songs/chr)</h3>
+<div class="shellRow" id="ngTabBar"><button id="ngTabStats">stats</button><button id="ngTabRooms">rooms</button><button id="ngTabSpawns">spawns</button><button id="ngTabTimelines">timelines</button><button id="ngTabSongs">songs</button><button id="ngTabChr">chr</button></div>
+<div id="ngSecStats">
 <div class="shellRow"><span id="ngDmgInfo"></span></div>
 <div style="overflow:auto;max-height:50vh;border:1px solid #444"><table id="ngDmgTbl" style="font-size:12px;margin:0 auto"></table></div>
+</div>
+<div id="ngSecRooms" hidden>
+<div class="shellRow"><span id="ngRoomInfo"></span></div>
+<div style="overflow:auto;max-height:50vh;border:1px solid #444"><table id="ngRoomTbl" style="font-size:12px;margin:0 auto"></table></div>
+<div class="shellRow"><span id="ngRoom1Info"></span></div>
+<div style="overflow:auto;max-height:30vh;border:1px solid #444"><table id="ngRoom1Tbl" style="font-size:12px;margin:0 auto"></table></div>
+</div>
+<div id="ngSecSpawns" hidden>
+<div class="shellRow"><span id="ngSpawnInfo"></span></div>
+<div style="overflow:auto;max-height:50vh;border:1px solid #444"><table id="ngSpawnTbl" style="font-size:12px;margin:0 auto"></table></div>
+</div>
+<div id="ngSecTimelines" hidden>
+<div class="shellRow"><label>timeline <select id="ngTimelineId"></select></label><span id="ngTimelineInfo"></span></div>
+<div style="overflow:auto;max-height:50vh;border:1px solid #444"><table id="ngTimelineTbl" style="font-size:12px;margin:0 auto"></table></div>
+</div>
+<div id="ngSecSongs" hidden>
+<div class="shellRow"><span id="ngSongInfo"></span></div>
+<div style="overflow:auto;max-height:22vh;border:1px solid #444"><table id="ngSongTbl" style="font-size:12px;margin:0 auto"></table></div>
+<div class="shellRow"><span id="ngPulseInfo"></span></div>
+<div style="overflow:auto;max-height:22vh;border:1px solid #444"><table id="ngPulseTbl" style="font-size:12px;margin:0 auto"></table></div>
+<div class="shellRow"><span id="ngTriInfo"></span></div>
+<div style="overflow:auto;max-height:22vh;border:1px solid #444"><table id="ngTriTbl" style="font-size:12px;margin:0 auto"></table></div>
+</div>
+<div id="ngSecChr" hidden>
+<div class="shellRow"><span>CHR tiles (grayscale)</span></div>
+<div class="shellRow"><label>CHR bank <select id="ngChrBank"></select></label><span id="ngChrInfo"></span></div>
+<div style="overflow:auto;max-height:40vh;border:1px solid #444"><canvas id="ngChrGrid" style="image-rendering:pixelated"></canvas></div>
+<div class="shellRow"><span>tile</span><canvas id="ngChrTile" width="128" height="128" style="image-rendering:pixelated"></canvas></div>
+<div class="shellRow"><span>ink</span><span id="ngChrInk"></span></div>
+<div class="shellRow"><span>import CHR</span><label>game <select id="ngImpGame"><option value="bm">BM</option><option value="fq">FQ</option><option value="jts">JTS</option><option value="ng">NG</option></select></label><label>bank <select id="ngImpBank"></select></label><button id="ngChrImpBtn" title="Copy source bank tiles into current CHR bank (undoable)">Import -&gt; current bank</button><span id="ngChrImpInfo"></span></div>
+<div class="shellRow"><canvas id="ngChrImpPrev" width="128" height="128" style="image-rendering:pixelated;width:256px;height:256px;border:1px solid #444"></canvas></div>
+</div>
 <div class="shellRow"><label>pack name <input id="ngPackName" type="text" size="24" placeholder="my damage edit"></label><button id="ngSaveBtn">Save as pack</button><button id="ngExportBtn">Export</button><button id="ngIpsBtn" title="IPS patch for real hardware/emulators">IPS</button><button id="ngResetBtn">Reset</button><button id="ngUndoBtn">Undo</button><button id="ngRedoBtn">Redo</button><span id="ngEdStatus"></span></div>
 </div>
 <script>

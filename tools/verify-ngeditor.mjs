@@ -7,7 +7,7 @@ function fakeEl() {
     removeChild(c) { this.children = this.children.filter(x => x !== c); },
     addEventListener(t, fn) { this.listeners[t] = fn; } };
 }
-const ids = ["ngDmgTbl", "ngDmgInfo", "ngEdStatus", "ngPackName", "ngSaveBtn", "ngResetBtn", "ngUndoBtn", "ngRedoBtn", "ngEditorCtn"];
+const ids = ["ngDmgTbl", "ngDmgInfo", "ngEdStatus", "ngPackName", "ngSaveBtn", "ngExportBtn", "ngIpsBtn", "ngResetBtn", "ngUndoBtn", "ngRedoBtn", "ngEditorCtn", "ngTabStats", "ngTabRooms", "ngTabSpawns", "ngTabTimelines", "ngTabSongs", "ngTabChr", "ngSecStats", "ngSecRooms", "ngSecSpawns", "ngSecTimelines", "ngSecSongs", "ngSecChr", "ngRoomInfo", "ngRoomTbl", "ngRoom1Info", "ngRoom1Tbl", "ngSpawnInfo", "ngSpawnTbl", "ngTimelineId", "ngTimelineInfo", "ngTimelineTbl", "ngSongInfo", "ngSongTbl", "ngPulseInfo", "ngPulseTbl", "ngTriInfo", "ngTriTbl", "ngChrBank", "ngChrInfo", "ngChrGrid", "ngChrTile", "ngChrInk", "ngImpGame", "ngImpBank", "ngChrImpBtn", "ngChrImpInfo", "ngChrImpPrev"];
 const byId = {};
 for (const id of ids) byId[id] = fakeEl();
 globalThis.document = {
@@ -34,6 +34,13 @@ ck("open", await ed.openNGEditor(api, { game: "ng" }));
 const tbl = byId.ngDmgTbl;
 ck("51 rows (head+50)", tbl.children.length === 51, "got=" + tbl.children.length);
 ck("head cols kind/enemy/dmg/hp/def/stock", tbl.children[0].children.length === 6);
+ck("room rows sum-tags", byId.ngRoomTbl.children.length > 81, "got=" + byId.ngRoomTbl.children.length);
+ck("room1 16+1 rows", byId.ngRoom1Tbl.children.length === 17, "got=" + byId.ngRoom1Tbl.children.length);
+ck("spawn 27+1 rows", byId.ngSpawnTbl.children.length === 28, "got=" + byId.ngSpawnTbl.children.length);
+ck("timeline id1A 5+1 rows", byId.ngTimelineTbl.children.length === 6, "got=" + byId.ngTimelineTbl.children.length);
+ck("song 32+1 rows", byId.ngSongTbl.children.length === 33, "got=" + byId.ngSongTbl.children.length);
+ck("pulse 109+1 rows", byId.ngPulseTbl.children.length === 110, "got=" + byId.ngPulseTbl.children.length);
+ck("tri 23+1 rows", byId.ngTriTbl.children.length === 24, "got=" + byId.ngTriTbl.children.length);
 const row11 = tbl.children[1 + 11].children;
 ck("row11 dmg input", row11[2].children[0].value === "3");
 ck("row11 hp input", row11[3].children[0].value === "0");
@@ -56,8 +63,18 @@ ck("saved 2 patches", saved && saved.patches.length === 2, "got=" + (saved && sa
 ck("patch areas", saved.patches[0].area === "prg" && saved.patches[1].area === "prg");
 ck("dmg patch off", saved.patches[0].bank === 0 && saved.patches[0].offset === 0x3560);
 ck("hp patch off", saved.patches[1].bank === 0 && saved.patches[1].offset === 0x3530);
+// spawn kind edit (bound pre-undo, same S.b2) then second save covers bank2
+const spRow = byId.ngSpawnTbl.children[1].children;
+spRow[3].children[0].listeners.focus();
+spRow[3].children[0].value = "5";
+spRow[3].children[0].listeners.change();
+byId.ngSaveBtn.onclick();
+await new Promise(r => setTimeout(r, 50));
+ck("saved 3 patches (dmg+hp+bank2)", saved && saved.patches.length === 3, "got=" + (saved && saved.patches.length));
+ck("bank2 patch present", saved.patches.some(p => p.bank === 2 && p.area === "prg"), JSON.stringify(saved.patches.map(p => [p.area, p.bank, p.offset])));
+ck("undo spawn", ed.undoNg() === true);
 ck("undo", ed.undoNg() === true);
-ck("clean after undox2", ed.undoNg() === true && byId.ngDmgInfo.textContent.startsWith("stock tables"));
+ck("clean after undox3", ed.undoNg() === true && byId.ngDmgInfo.textContent.startsWith("stock tables"));
 import { packIpsResult } from "../src/pack/exportdl.js";
 import { parseDamage, parseHp, parseDefense } from "../src/pack/ngstats.js";
 const ngStock = { prg: [], meta: { crc32: "00000003" } };

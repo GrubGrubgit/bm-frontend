@@ -1,21 +1,41 @@
-// NG enemy damage+HP editor (table UI over src/pack/ngstats.js D1/D2).
-// Kind-indexed damage bytes (bank 0 +0x3560, 50 kinds) and HP bytes
-// (bank 0 +0x3530, 48 kinds 00-47); Save-as-pack writes one prg overlay
-// patch per changed table, active immediately via the pack selector.
-// DOM: static ngEditorCtn block in index.html, rows rendered dynamically.
+// NG editors: stats (D1/D2/D5) + rooms (D3/D4) + spawns + timelines (D7) + songs + CHR.
+// Value-edits only (fixed lengths, no add/remove): room tags, pair counts and
+// table lengths never change, so every patch is an in-place byte diff over
+// stock banks (same discipline as the JTS screen field edits). Save-as-pack
+// writes prg overlay patches (bank 0 stats, bank 2 rooms/spawns/timelines,
+// bank 3 songs) + chr patches, active immediately via the pack selector.
 import { parseDamage, serializeDamage, isSafeDamageValue, ngKindLabel, NGDMG_COUNT, NGDMG_BANK, NGDMG_OFF, parseHp, serializeHp, isSafeHpValue, NGHP_COUNT, NGHP_BANK, NGHP_OFF, parseDefense, serializeDefense, isSafeDefenseValue, NGDEF_COUNT, NGDEF_BANK, NGDEF_OFF } from "../pack/ngstats.js";
-import { makePatch, newCustomId } from "../pack/overlay.js";
+import { roomTable, room0Records, isSafeRoomByte, isSafeSpawnKind, spawnTablePtr, parseSpawnTriples, followerEntry, isSafeTableIdx, NGROOM_BANK, NGROOM_STAGE11_N, NGROOM1_POOL, NGROOM1_POOL_LEN, NGTHR_TBL, NGPOS_TBL, NGKIND_TBL, NGFOLLOW_MAX_ID, NGSENT_SCORE, NGSENT_BR0, NGSENT_BR1 } from "../pack/ngrooms.js";
+import { songTable, pulseTable, triTable, NGSONG_BANK, NGPULSE_BANK, NGSONG_N, NGPULSE_N, NGTRI_N } from "../pack/ngsongs.js";
+import { makePatch, newCustomId, diffRuns } from "../pack/overlay.js";
 import { saveCustomPack } from "../pack/store.js";
 import { packIpsResult, downloadPackJson, downloadPackIps } from "../pack/exportdl.js";
-let api = null;
-let S = null;
+import { decodeTile, encodeTile, chrPatchDescs, TILES_PER_BANK4K } from "../pack/chr.js";
+import { chrBankBytes } from "../pack/tiles.js";
+import { chrImportBankLabel } from "./editor.js";
+var api = null;
+var S = null;
+var NG_TABS = ["stats", "rooms", "spawns", "timelines", "songs", "chr"];
+var NG_SPAWN_LEN = 27;
+var NG_TAB_KEY = "ng-editor-tab";
 function el(id) { return document.getElementById(id); }
 function say(m) {
-  const s = el("ngEdStatus");
+  var s = el("ngEdStatus");
   if (s) s.textContent = String(m);
   try { if (api) api.log("ngeditor: " + m); } catch (e) {}
 }
-function snapState() { return { dmg: S.dmg.slice(), hp: S.hp.slice(), def: S.def.slice() }; }
+function cloneChr(c) {
+  try { return structuredClone(c); } catch (e) {
+    try { return JSON.parse(JSON.stringify(c)); } catch (e2) { return {}; }
+  }
+}
+function snapState() {
+  return { dmg: S.dmg.slice(), hp: S.hp.slice(), def: S.def.slice(), b2: S.b2.slice(), b3: S.b3.slice(), chr: cloneChr(S.chr) };
+}
+function restoreState(snap) {
+  S.dmg = snap.dmg.slice(); S.hp = snap.hp.slice(); S.def = snap.def.slice();
+  S.b2 = snap.b2.slice(); S.b3 = snap.b3.slice(); S.chr = cloneChr(snap.chr); S.chrStroke = null;
+}
 function pushHist(label) {
   if (!S) return;
   try {
@@ -27,125 +47,506 @@ function pushHist(label) {
 }
 function updateHistBtns() {
   try {
-    const u = el("ngUndoBtn"); if (u) u.disabled = !(S && S.undo && S.undo.length);
-    const r = el("ngRedoBtn"); if (r) r.disabled = !(S && S.redo && S.redo.length);
+    var u = el("ngUndoBtn"); if (u) u.disabled = !(S && S.undo && S.undo.length);
+    var r = el("ngRedoBtn"); if (r) r.disabled = !(S && S.redo && S.redo.length);
   } catch (e) {}
 }
 export function undoNg() {
   if (!S || !S.undo.length) return false;
-  try {
-    S.redo.push(snapState());
-    const h = S.undo.pop();
-    S.dmg = h.snap.dmg.slice(); S.hp = h.snap.hp.slice(); S.def = h.snap.def.slice();
-  } catch (e) { return false; }
+  try { S.redo.push({ label: "undo", snap: snapState() }); var h = S.undo.pop(); restoreState(h.snap); } catch (e) { return false; }
   updateHistBtns(); render(); return true;
 }
 export function redoNg() {
-  if (!S || !S.undo.length) return false;
-  try {
-    S.undo.push(snapState());
-    const h = S.redo.pop();
-    S.dmg = h.snap.dmg.slice(); S.hp = h.snap.hp.slice(); S.def = h.snap.def.slice();
-  } catch (e) { return false; }
+  if (!S || !S.redo.length) return false;
+  try { S.undo.push({ label: "redo", snap: snapState() }); var h = S.redo.pop(); restoreState(h.snap); } catch (e) { return false; }
   updateHistBtns(); render(); return true;
 }
-function dirty() {
-  return S.dmg.some((x, j) => x !== S.dmgBase[j]) || S.hp.some((x, j) => x !== S.hpBase[j]) || S.def.some((x, j) => x !== S.defBase[j]);
+function banksDirty() {
+  if (!S || !S.stock) return false;
+  var p2 = S.stock.prg[NGROOM_BANK], p3 = S.stock.prg[NGSONG_BANK];
+  var i;
+  for (i = 0; i < S.b2.length; i++) if (S.b2[i] !== p2[i]) return true;
+  for (i = 0; i < S.b3.length; i++) if (S.b3[i] !== p3[i]) return true;
+  for (var k in S.chr) return true;
+  return false;
 }
-function numInput(row, kind, arr, base, safe, tag) {
-  const inp = document.createElement("input");
+function statsDirty() {
+  return S.dmg.some(function (x, j) { return x !== S.dmgBase[j]; }) || S.hp.some(function (x, j) { return x !== S.hpBase[j]; }) || S.def.some(function (x, j) { return x !== S.defBase[j]; });
+}
+function dirty() { return statsDirty() || banksDirty(); }
+function hex4(v) { v = v & 65535; var s = v.toString(16); while (s.length < 4) s = "0" + s; return s; }
+function grayCss(v) { var g = [0, 85, 170, 255][v & 3]; return "rgb(" + g + "," + g + "," + g + ")"; }
+function setNgTab(id) {
+  if (NG_TABS.indexOf(id) < 0) id = "stats";
+  try { localStorage.setItem(NG_TAB_KEY, id); } catch (e) {}
+  var secs = { stats: el("ngSecStats"), rooms: el("ngSecRooms"), spawns: el("ngSecSpawns"), timelines: el("ngSecTimelines"), songs: el("ngSecSongs"), chr: el("ngSecChr") };
+  for (var i = 0; i < NG_TABS.length; i++) { var s = secs[NG_TABS[i]]; if (s) s.hidden = (NG_TABS[i] !== id); }
+  var btns = { stats: el("ngTabStats"), rooms: el("ngTabRooms"), spawns: el("ngTabSpawns"), timelines: el("ngTabTimelines"), songs: el("ngTabSongs"), chr: el("ngTabChr") };
+  for (var j = 0; j < NG_TABS.length; j++) {
+    var b = btns[NG_TABS[j]];
+    if (!b) continue;
+    var on = NG_TABS[j] === id;
+    try { b.style.fontWeight = on ? "bold" : ""; b.style.background = on ? "#246" : ""; } catch (e2) {}
+  }
+}
+function loadNgTab() {
+  var v = null;
+  try { v = localStorage.getItem(NG_TAB_KEY); } catch (e) {}
+  setNgTab(v || "stats");
+}
+function numInput(kind, arr, base, safe, tag) {
+  var inp = document.createElement("input");
   inp.type = "number"; inp.min = "0"; inp.max = "255";
   inp.value = String(arr[kind]);
   inp.style.cssText = "width:56px";
   inp.dataset.kind = String(kind);
-  let pendSnap = null;
-  inp.addEventListener("focus", () => { pendSnap = snapState(); });
-  inp.addEventListener("change", () => {
-    const k = parseInt(inp.dataset.kind, 10);
-    let v = Math.round(Number(inp.value));
+  var pendSnap = null;
+  inp.addEventListener("focus", function () { pendSnap = snapState(); });
+  inp.addEventListener("change", function () {
+    var k = parseInt(inp.dataset.kind, 10);
+    var v = Math.round(Number(inp.value));
     if (!Number.isFinite(v)) v = base[k];
     v = Math.max(0, Math.min(255, v | 0));
     if (!safe(v)) v = base[k];
     if (pendSnap) { S.undo.push({ label: tag + k, snap: pendSnap }); if (S.undo.length > 60) S.undo.shift(); S.redo.length = 0; pendSnap = null; }
     arr[k] = v;
     inp.value = String(v);
-    updateHistBtns();
-    const inf = el("ngDmgInfo");
-    if (inf) inf.textContent = dirty() ? "modified (unsaved)" : "stock tables (dmg 50 + hp 48 + def 48 kinds)";
+    updateHistBtns(); refreshInfos();
   });
   return inp;
 }
-function render() {
-  const t = el("ngDmgTbl");
+function byteInput(pos, bank, safe, tag) {
+  var inp = document.createElement("input");
+  inp.type = "number"; inp.min = "0"; inp.max = "255";
+  inp.value = String(bank[pos]);
+  inp.style.cssText = "width:56px";
+  inp.dataset.pos = String(pos);
+  var pendSnap = null;
+  inp.addEventListener("focus", function () { pendSnap = snapState(); });
+  inp.addEventListener("change", function () {
+    var p = parseInt(inp.dataset.pos, 10);
+    var v = Math.round(Number(inp.value));
+    if (!Number.isFinite(v)) v = bank[p];
+    v = Math.max(0, Math.min(255, v | 0));
+    if (!safe(v)) v = bank[p];
+    if (pendSnap) { S.undo.push({ label: tag + p, snap: pendSnap }); if (S.undo.length > 60) S.undo.shift(); S.redo.length = 0; pendSnap = null; }
+    bank[p] = v;
+    inp.value = String(v);
+    updateHistBtns(); refreshInfos();
+  });
+  return inp;
+}
+function hexInput(pos, bank, lo, hi, tag) {
+  var inp = document.createElement("input");
+  inp.type = "text"; inp.size = 4;
+  var cur = bank[pos] | (bank[pos + 1] << 8);
+  inp.value = hex4(cur);
+  inp.style.cssText = "width:56px";
+  inp.dataset.pos = String(pos);
+  var pendSnap = null;
+  inp.addEventListener("focus", function () { pendSnap = snapState(); });
+  inp.addEventListener("change", function () {
+    var p = parseInt(inp.dataset.pos, 10);
+    var v = parseInt(inp.value, 16);
+    if (!(v >= lo && v <= hi)) { inp.value = hex4(bank[p] | (bank[p + 1] << 8)); say("range " + hex4(lo) + "-" + hex4(hi)); return; }
+    if (pendSnap) { S.undo.push({ label: tag + p, snap: pendSnap }); if (S.undo.length > 60) S.undo.shift(); S.redo.length = 0; pendSnap = null; }
+    bank[p] = v & 255; bank[p + 1] = (v >> 8) & 255;
+    inp.value = hex4(v);
+    updateHistBtns(); refreshInfos();
+  });
+  return inp;
+}
+function refreshInfos() {
+  var inf = el("ngDmgInfo");
+  if (inf) inf.textContent = dirty() ? "modified (unsaved)" : "stock tables (dmg 50 + hp 48 + def 48 kinds)";
+}
+function renderStats() {
+  var t = el("ngDmgTbl");
   if (!t || !S) return;
   while (t.firstChild) t.removeChild(t.firstChild);
-  const head = document.createElement("tr");
-  for (const h of ["kind", "enemy", "dmg", "hp", "def", "stock"]) {
-    const th = document.createElement("th");
-    th.textContent = h;
+  var head = document.createElement("tr");
+  var hs = ["kind", "enemy", "dmg", "hp", "def", "stock"];
+  for (var hi = 0; hi < hs.length; hi++) {
+    var th = document.createElement("th");
+    th.textContent = hs[hi];
     th.style.cssText = "padding:2px 8px";
     head.appendChild(th);
   }
   t.appendChild(head);
-  for (let i = 0; i < NGDMG_COUNT; i++) {
-    const tr = document.createElement("tr");
-    const tdK = document.createElement("td");
+  for (var i = 0; i < NGDMG_COUNT; i++) {
+    var tr = document.createElement("tr");
+    var tdK = document.createElement("td");
     tdK.textContent = ("0" + i.toString(16)).slice(-2);
     tdK.style.cssText = "padding:2px 8px;color:#8cf";
     tr.appendChild(tdK);
-    const tdN = document.createElement("td");
+    var tdN = document.createElement("td");
     tdN.textContent = ngKindLabel(i);
     tdN.style.cssText = "padding:2px 8px;text-align:left";
     tr.appendChild(tdN);
-    const tdD = document.createElement("td");
-    tdD.appendChild(numInput(tr, i, S.dmg, S.dmgBase, isSafeDamageValue, "dmg "));
+    var tdD = document.createElement("td");
+    tdD.appendChild(numInput(i, S.dmg, S.dmgBase, isSafeDamageValue, "dmg "));
     tr.appendChild(tdD);
-    const tdH = document.createElement("td");
-    if (i < NGHP_COUNT) tdH.appendChild(numInput(tr, i, S.hp, S.hpBase, isSafeHpValue, "hp "));
+    var tdH = document.createElement("td");
+    if (i < NGHP_COUNT) tdH.appendChild(numInput(i, S.hp, S.hpBase, isSafeHpValue, "hp "));
     else tdH.textContent = "-";
     tr.appendChild(tdH);
-    const tdF = document.createElement("td");
-    if (i < NGDEF_COUNT) tdF.appendChild(numInput(tr, i, S.def, S.defBase, isSafeDefenseValue, "def "));
+    var tdF = document.createElement("td");
+    if (i < NGDEF_COUNT) tdF.appendChild(numInput(i, S.def, S.defBase, isSafeDefenseValue, "def "));
     else tdF.textContent = "-";
     tr.appendChild(tdF);
-    const tdS = document.createElement("td");
+    var tdS = document.createElement("td");
     tdS.textContent = String(S.dmgBase[i]) + (i < NGHP_COUNT ? "/" + S.hpBase[i] : "") + (i < NGDEF_COUNT ? "/" + S.defBase[i] : "");
     tdS.style.cssText = "padding:2px 8px;color:#9c9";
     tr.appendChild(tdS);
     t.appendChild(tr);
   }
-  const inf = el("ngDmgInfo");
-  if (inf) inf.textContent = dirty() ? "modified (unsaved)" : "stock tables (dmg 50 + hp 48 + def 48 kinds)";
+  refreshInfos();
+}
+function renderRooms() {
+  var t = el("ngRoomTbl");
+  if (!t || !S) return;
+  while (t.firstChild) t.removeChild(t.firstChild);
+  var rt = roomTable(S.b2, 0);
+  var rec = room0Records(S.b2, rt.ok ? rt.entries : [], NGROOM_STAGE11_N);
+  var head = document.createElement("tr");
+  var hs = ["entry", "ptr", "tag", "grp", "b0", "b1", "b2"];
+  for (var hi = 0; hi < hs.length; hi++) { var th = document.createElement("th"); th.textContent = hs[hi]; head.appendChild(th); }
+  t.appendChild(head);
+  if (!rec.ok && rec.records) { /* fall through with partial records */ }
+  var rows = rec.records || [];
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    for (var g = 0; g < r.tag; g++) {
+      var tr = document.createElement("tr");
+      var c0 = document.createElement("td"); c0.textContent = String(r.i); tr.appendChild(c0);
+      var c1 = document.createElement("td"); c1.textContent = hex4(r.off + 0x8000); c1.style.cssText = "color:#8cf"; tr.appendChild(c1);
+      var c2 = document.createElement("td"); c2.textContent = g === 0 ? String(r.tag) : ""; tr.appendChild(c2);
+      var c3 = document.createElement("td"); c3.textContent = String(g); tr.appendChild(c3);
+      for (var k = 0; k < 3; k++) {
+        var td = document.createElement("td");
+        td.appendChild(byteInput(r.off + 1 + g * 3 + k, S.b2, isSafeRoomByte, "room "));
+        tr.appendChild(td);
+      }
+      t.appendChild(tr);
+    }
+  }
+  var inf = el("ngRoomInfo");
+  if (inf) inf.textContent = rows.length + " room0 records (stage 1-1 entries 0-79, tags fixed: value-edits only)";
+  var t1 = el("ngRoom1Tbl");
+  if (t1) {
+    while (t1.firstChild) t1.removeChild(t1.firstChild);
+    var h1 = document.createElement("tr");
+    var hh = document.createElement("th"); hh.textContent = "off"; h1.appendChild(hh);
+    for (var b = 0; b < 16; b++) { var hb = document.createElement("th"); hb.textContent = (b).toString(16); h1.appendChild(hb); }
+    t1.appendChild(h1);
+    for (var row = 0; row < NGROOM1_POOL_LEN / 16; row++) {
+      var tr1 = document.createElement("tr");
+      var oc = document.createElement("td"); oc.textContent = hex4(NGROOM1_POOL + row * 16); oc.style.cssText = "color:#8cf"; tr1.appendChild(oc);
+      for (var c = 0; c < 16; c++) {
+        var td1 = document.createElement("td");
+        td1.appendChild(byteInput(NGROOM1_POOL + row * 16 + c, S.b2, isSafeRoomByte, "room1 "));
+        tr1.appendChild(td1);
+      }
+      t1.appendChild(tr1);
+    }
+  }
+  var inf1 = el("ngRoom1Info");
+  if (inf1) inf1.textContent = "room1 pool (opaque tile/collision bytes, value-edits only)";
+}
+function renderSpawns() {
+  var t = el("ngSpawnTbl");
+  if (!t || !S) return;
+  while (t.firstChild) t.removeChild(t.firstChild);
+  var th = spawnTablePtr(S.b2, NGTHR_TBL, 0), ps = spawnTablePtr(S.b2, NGPOS_TBL, 0), kd = spawnTablePtr(S.b2, NGKIND_TBL, 0);
+  var head = document.createElement("tr");
+  var hs = ["#", "thr", "pos", "kind", "note"];
+  for (var hi = 0; hi < hs.length; hi++) { var thc = document.createElement("th"); thc.textContent = hs[hi]; head.appendChild(thc); }
+  t.appendChild(head);
+  var st = (th.off !== null && ps.off !== null && kd.off !== null) ? parseSpawnTriples(S.b2, th.off, ps.off, kd.off, NG_SPAWN_LEN) : null;
+  var rows = (st && st.triples) || [];
+  for (var i = 0; i < rows.length; i++) {
+    var tr = document.createElement("tr");
+    var c0 = document.createElement("td"); c0.textContent = String(i); tr.appendChild(c0);
+    var c1 = document.createElement("td"); c1.appendChild(byteInput(th.off + i, S.b2, isSafeRoomByte, "thr ")); tr.appendChild(c1);
+    var c2 = document.createElement("td"); c2.appendChild(byteInput(ps.off + i, S.b2, isSafeRoomByte, "pos ")); tr.appendChild(c2);
+    var c3 = document.createElement("td"); c3.appendChild(byteInput(kd.off + i, S.b2, isSafeSpawnKind, "kind ")); tr.appendChild(c3);
+    var c4 = document.createElement("td");
+    c4.textContent = rows[i].kindUnsafe ? "unsafe kind (>43)" : ngKindLabel(rows[i].kind);
+    c4.style.cssText = "text-align:left";
+    tr.appendChild(c4);
+    t.appendChild(tr);
+  }
+  var inf = el("ngSpawnInfo");
+  if (inf) inf.textContent = rows.length + " area-0 spawn triples (kind safe 0-43; thr fires when scroll-cursor matches)";
+}
+function renderTimelines() {
+  var sel = el("ngTimelineId");
+  if (sel && !sel.options) { /* plain select without options helper */ }
+  if (sel && sel.children.length === 0) {
+    for (var id = 0; id <= NGFOLLOW_MAX_ID; id++) {
+      var o = document.createElement("option");
+      o.value = String(id);
+      o.textContent = "0x" + ("0" + id.toString(16)).slice(-2);
+      sel.appendChild(o);
+    }
+    sel.value = String(S.timelineId);
+  }
+  if (sel) sel.value = String(S.timelineId);
+  var t = el("ngTimelineTbl");
+  if (!t || !S) return;
+  while (t.firstChild) t.removeChild(t.firstChild);
+  var e = followerEntry(S.b2, S.timelineId);
+  var head = document.createElement("tr");
+  var hs = ["step", "delay", "tableIdx", "note"];
+  for (var hi = 0; hi < hs.length; hi++) { var th = document.createElement("th"); th.textContent = hs[hi]; head.appendChild(th); }
+  t.appendChild(head);
+  var pairs = (e && e.pairs) || [];
+  for (var i = 0; i < pairs.length; i++) {
+    var tr = document.createElement("tr");
+    var c0 = document.createElement("td"); c0.textContent = String(i); tr.appendChild(c0);
+    var c1 = document.createElement("td"); c1.appendChild(byteInput(e.off + i * 2, S.b2, isSafeRoomByte, "fdelay ")); tr.appendChild(c1);
+    var c2 = document.createElement("td"); c2.appendChild(byteInput(e.off + i * 2 + 1, S.b2, isSafeTableIdx, "fidx ")); tr.appendChild(c2);
+    var c3 = document.createElement("td");
+    var note = "";
+    if (pairs[i][0] === 0) note = "loop marker";
+    else if (pairs[i][1] === NGSENT_SCORE) note = "score/collect sentinel";
+    else if (pairs[i][1] === NGSENT_BR0 || pairs[i][1] === NGSENT_BR1) note = "branch sentinel";
+    else if (pairs[i][0] === 255) note = "long delay (area view)";
+    c3.textContent = note;
+    c3.style.cssText = "text-align:left;color:#9c9";
+    tr.appendChild(c3);
+    t.appendChild(tr);
+  }
+  var inf = el("ngTimelineInfo");
+  if (inf) inf.textContent = "id 0x" + ("0" + S.timelineId.toString(16)).slice(-2) + (e.ok ? " ptr " + hex4(e.ptr) + " loop " + (e.loop ? "yes" : "no") : " parse failed") + " (same bytes drive areas + followers + channel C)";
+}
+function renderSongs() {
+  if (!S) return;
+  var st = songTable(S.b3);
+  var t = el("ngSongTbl");
+  if (t) {
+    while (t.firstChild) t.removeChild(t.firstChild);
+    var head = document.createElement("tr");
+    var h0 = document.createElement("th"); h0.textContent = "song"; head.appendChild(h0);
+    var h1 = document.createElement("th"); h1.textContent = "header ptr"; head.appendChild(h1);
+    t.appendChild(head);
+    var rows = (st && st.entries) || [];
+    for (var i = 0; i < rows.length; i++) {
+      var tr = document.createElement("tr");
+      var c0 = document.createElement("td"); c0.textContent = String(i + 1); tr.appendChild(c0);
+      var c1 = document.createElement("td"); c1.appendChild(hexInput(0x077D + i * 2, S.b3, 0x8000, 0xBFFF, "song ")); tr.appendChild(c1);
+      t.appendChild(tr);
+    }
+  }
+  var inf = el("ngSongInfo");
+  if (inf) inf.textContent = "32 song header ptrs (song 2 = stage 1-1; track bytes opaque, ptrs only)";
+  var pt = pulseTable(S.b2);
+  var tp = el("ngPulseTbl");
+  if (tp) {
+    while (tp.firstChild) tp.removeChild(tp.firstChild);
+    var hp = document.createElement("tr");
+    var p0 = document.createElement("th"); p0.textContent = "#"; hp.appendChild(p0);
+    var p1 = document.createElement("th"); p1.textContent = "track ptr"; hp.appendChild(p1);
+    tp.appendChild(hp);
+    var pr = (pt && pt.entries) || [];
+    for (var j = 0; j < pr.length; j++) {
+      var trp = document.createElement("tr");
+      var d0 = document.createElement("td"); d0.textContent = String(j); trp.appendChild(d0);
+      var d1 = document.createElement("td"); d1.appendChild(hexInput(0x0600 + j * 2, S.b2, 0x8800, 0x93FF, "pulse ")); trp.appendChild(d1);
+      tp.appendChild(trp);
+    }
+  }
+  var pinf = el("ngPulseInfo");
+  if (pinf) pinf.textContent = "109 pulse track ptrs ([13] = stage lead lick)";
+  var tt = triTable(S.b3);
+  var trt = el("ngTriTbl");
+  if (trt) {
+    while (trt.firstChild) trt.removeChild(trt.firstChild);
+    var ht = document.createElement("tr");
+    var t0 = document.createElement("th"); t0.textContent = "#"; ht.appendChild(t0);
+    var t1h = document.createElement("th"); t1h.textContent = "track ptr"; ht.appendChild(t1h);
+    trt.appendChild(ht);
+    var trr = (tt && tt.entries) || [];
+    for (var k = 0; k < trr.length; k++) {
+      var trk = document.createElement("tr");
+      var e0 = document.createElement("td"); e0.textContent = String(k); trk.appendChild(e0);
+      var e1 = document.createElement("td"); e1.appendChild(hexInput(0x05B1 + k * 2, S.b3, 0x8500, 0x9000, "tri ")); trk.appendChild(e1);
+      trt.appendChild(trk);
+    }
+  }
+  var tinf = el("ngTriInfo");
+  if (tinf) tinf.textContent = "23 second track ptrs (descending runs at +0x05DF)";
+}
+function ngChrBankLabel(b) { return "bank " + (b | 0); }
+function ngChrBankView(b4) {
+  var bytes = chrBankBytes(S.baseChr, b4);
+  var ov = S.chr[b4];
+  if (ov) {
+    bytes = bytes.slice();
+    for (var t in ov) bytes.set(encodeTile(ov[t]), (t | 0) * 16);
+  }
+  return bytes;
+}
+function ngChrTilePx(b4, tile) {
+  var ov = S.chr[b4];
+  if (ov && ov[tile]) return ov[tile];
+  return decodeTile(chrBankBytes(S.baseChr, b4), tile * 16);
+}
+function setNgChrPx(b4, tile, px) {
+  if (!S.chr[b4]) S.chr[b4] = {};
+  S.chr[b4][tile] = px;
+}
+function ngStroke(b, t) { if (!S) return; var k = b + ":" + t; if (S.chrStroke !== k) { pushHist("chr"); S.chrStroke = k; } }
+function renderChr() {
+  if (!S || !S.baseChr) return;
+  var sel = el("ngChrBank");
+  if (sel) {
+    if (sel.children.length !== 32) {
+      while (sel.firstChild) sel.removeChild(sel.firstChild);
+      for (var b = 0; b < 32; b++) {
+        var o = document.createElement("option");
+        o.value = String(b);
+        o.textContent = ngChrBankLabel(b);
+        sel.appendChild(o);
+      }
+    }
+    sel.value = String(S.chrBank);
+  }
+  var info = el("ngChrInfo");
+  if (info) {
+    var n = S.chr[S.chrBank] ? Object.keys(S.chr[S.chrBank]).length : 0;
+    info.textContent = "editing tile " + S.chrTile + (n ? " (" + n + " tile(s) edited)" : "");
+  }
+  var grid = el("ngChrGrid");
+  if (grid && grid.getContext) {
+    grid.width = 128; grid.height = 128;
+    grid.style.width = "512px"; grid.style.height = "512px";
+    var ctx = grid.getContext("2d");
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 128, 128);
+    for (var t = 0; t < TILES_PER_BANK4K; t++) {
+      var px = ngChrTilePx(S.chrBank, t);
+      var tx = (t % 16) * 8, ty = Math.floor(t / 16) * 8;
+      for (var y = 0; y < 8; y++) for (var x = 0; x < 8; x++) {
+        ctx.fillStyle = grayCss(px[y * 8 + x]);
+        ctx.fillRect(tx + x, ty + y, 1, 1);
+      }
+    }
+    ctx.strokeStyle = "#ff0"; ctx.lineWidth = 2;
+    ctx.strokeRect((S.chrTile % 16) * 8 + 1, Math.floor(S.chrTile / 16) * 8 + 1, 6, 6);
+  }
+  var big = el("ngChrTile");
+  if (big && big.getContext) {
+    var bctx = big.getContext("2d");
+    var bp = ngChrTilePx(S.chrBank, S.chrTile);
+    for (var yy = 0; yy < 8; yy++) for (var xx = 0; xx < 8; xx++) {
+      bctx.fillStyle = grayCss(bp[yy * 8 + xx]);
+      bctx.fillRect(xx * 16, yy * 16, 16, 16);
+    }
+  }
+  var inks = el("ngChrInk");
+  if (inks) {
+    while (inks.firstChild) inks.removeChild(inks.firstChild);
+    for (var v = 0; v < 4; v++) {
+      var ib = document.createElement("button");
+      ib.textContent = String(v);
+      ib.title = "ink " + v;
+      ib.style.cssText = "width:36px;height:28px;margin:1px;background:" + grayCss(v) + ";color:#fff;border:" + (S.chrInk === v ? "3px solid #ff0" : "1px solid #666");
+      ib.addEventListener("click", function () { S.chrInk = v; renderChr(); });
+      inks.appendChild(ib);
+    }
+  }
+}
+function ngChrGridPick(ev) {
+  var grid = el("ngChrGrid");
+  if (!grid || !S) return;
+  var r = grid.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  var tx = Math.floor((ev.clientX - r.left) / r.width * 16);
+  var ty = Math.floor((ev.clientY - r.top) / r.height * 16);
+  if (tx < 0 || ty < 0 || tx > 15 || ty > 15) return;
+  S.chrTile = ty * 16 + tx;
+  say("chr bank " + S.chrBank + " tile " + S.chrTile);
+  renderChr();
+  updateHistBtns();
+}
+function ngChrTilePaint(ev) {
+  var big = el("ngChrTile");
+  if (!big || !S) return;
+  var r = big.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  var px = Math.floor((ev.clientX - r.left) / r.width * 8);
+  var py = Math.floor((ev.clientY - r.top) / r.height * 8);
+  if (px < 0 || py < 0 || px > 7 || py > 7) return;
+  ngStroke(S.chrBank, S.chrTile);
+  var cur = ngChrTilePx(S.chrBank, S.chrTile).slice();
+  cur[py * 8 + px] = S.chrInk;
+  setNgChrPx(S.chrBank, S.chrTile, cur);
+  renderChr();
+  updateHistBtns();
+}
+function render() {
+  renderStats();
+  renderRooms();
+  renderSpawns();
+  renderTimelines();
+  renderSongs();
+  renderChr();
+  updateHistBtns();
 }
 export function buildNgDoc(stock, dmg, hp, def, name) {
   if (!stock) throw new Error("no stock pack (pick a ROM first)");
-  const patches = [];
-  const dBytes = serializeDamage(dmg);
-  const dBase = stock.prg[NGDMG_BANK].slice(NGDMG_OFF, NGDMG_OFF + NGDMG_COUNT);
-  let dSame = true;
-  for (let i = 0; i < dBytes.length; i++) if (dBytes[i] !== dBase[i]) { dSame = false; break; }
+  var patches = [];
+  var dBytes = serializeDamage(dmg);
+  var dBase = stock.prg[NGDMG_BANK].slice(NGDMG_OFF, NGDMG_OFF + NGDMG_COUNT);
+  var dSame = true;
+  for (var i = 0; i < dBytes.length; i++) if (dBytes[i] !== dBase[i]) { dSame = false; break; }
   if (!dSame) patches.push(makePatch("prg", NGDMG_BANK, NGDMG_OFF, dBytes));
-  const hBytes = serializeHp(hp);
-  const hBase = stock.prg[NGHP_BANK].slice(NGHP_OFF, NGHP_OFF + NGHP_COUNT);
-  let hSame = true;
-  for (let i = 0; i < hBytes.length; i++) if (hBytes[i] !== hBase[i]) { hSame = false; break; }
+  var hBytes = serializeHp(hp);
+  var hBase = stock.prg[NGHP_BANK].slice(NGHP_OFF, NGHP_OFF + NGHP_COUNT);
+  var hSame = true;
+  for (var j = 0; j < hBytes.length; j++) if (hBytes[j] !== hBase[j]) { hSame = false; break; }
   if (!hSame) patches.push(makePatch("prg", NGHP_BANK, NGHP_OFF, hBytes));
-  const fBytes = serializeDefense(def);
-  const fBase = stock.prg[NGDEF_BANK].slice(NGDEF_OFF, NGDEF_OFF + NGDEF_COUNT);
-  let fSame = true;
-  for (let i = 0; i < fBytes.length; i++) if (fBytes[i] !== fBase[i]) { fSame = false; break; }
+  var fBytes = serializeDefense(def);
+  var fBase = stock.prg[NGDEF_BANK].slice(NGDEF_OFF, NGDEF_OFF + NGDEF_COUNT);
+  var fSame = true;
+  for (var k = 0; k < fBytes.length; k++) if (fBytes[k] !== fBase[k]) { fSame = false; break; }
   if (!fSame) patches.push(makePatch("prg", NGDEF_BANK, NGDEF_OFF, fBytes));
-  const id = newCustomId();
+  var id = newCustomId();
   return { customVersion: 1, id: id, name: name, baseCrc: stock.meta.crc32, patches: patches, editorVersion: "nge2", builtAt: new Date().toISOString() };
 }
+export function ngBankPatches(stock, b2, b3) {
+  var out = [];
+  var r2 = diffRuns(stock.prg[NGROOM_BANK], b2);
+  for (var i = 0; i < r2.length; i++) out.push({ bank: NGROOM_BANK, off: r2[i].off, bytes: r2[i].bytes });
+  var r3 = diffRuns(stock.prg[NGSONG_BANK], b3);
+  for (var j = 0; j < r3.length; j++) out.push({ bank: NGSONG_BANK, off: r3[j].off, bytes: r3[j].bytes });
+  return out;
+}
+export function ngChrPatches(stockChr, baseChr, chrEdits) {
+  var out = [];
+  var ds = chrPatchDescs(stockChr, baseChr, chrEdits);
+  for (var i = 0; i < ds.length; i++) out.push({ bank: ds[i].bank, off: ds[i].offset, bytes: ds[i].bytes });
+  return out;
+}
+function fullDoc(name) {
+  var doc = buildNgDoc(S.stock, S.dmg, S.hp, S.def, name);
+  var runs = ngBankPatches(S.stock, S.b2, S.b3);
+  for (var i = 0; i < runs.length; i++) doc.patches.push(makePatch("prg", runs[i].bank, runs[i].off, runs[i].bytes));
+  if (S.baseChr) {
+    var cds = ngChrPatches(S.stock.chr, S.baseChr, S.chr);
+    for (var j = 0; j < cds.length; j++) doc.patches.push(makePatch("chr", cds[j].bank, cds[j].off, cds[j].bytes));
+  }
+  doc.editorVersion = "nge3";
+  return doc;
+}
 function ngDocName() {
-  const nameEl = el("ngPackName");
-  return ((nameEl && nameEl.value) || "").trim().slice(0, 80) || ("ng-stats-" + Date.now().toString(36));
+  var nameEl = el("ngPackName");
+  return ((nameEl && nameEl.value) || "").trim().slice(0, 80) || ("ng-pack-" + Date.now().toString(36));
 }
 async function exportNgJson() {
   try {
     if (!S || !S.stock) throw new Error("no stock pack (pick a ROM first)");
-    const doc = buildNgDoc(S.stock, S.dmg, S.hp, S.def, ngDocName());
+    var doc = fullDoc(ngDocName());
     if (!doc.patches.length) { say("no changes to export"); return; }
     await downloadPackJson(api, doc, "ng-pack");
     say("exported json " + doc.id);
@@ -154,59 +555,162 @@ async function exportNgJson() {
 async function exportNgIps() {
   try {
     if (!S || !S.stock) throw new Error("no stock pack (pick a ROM first)");
-    const doc = buildNgDoc(S.stock, S.dmg, S.hp, S.def, ngDocName());
-    const r = await downloadPackIps(api, doc, "ng-pack");
+    var doc = fullDoc(ngDocName());
+    var r = await downloadPackIps(api, doc, "ng-pack");
     if (!r.ok) { say("ips export rejected: " + r.errors.join(" ")); return; }
     if (r.note) say("ips note: " + r.note);
     else say("ips exported (" + r.count + " patches, " + r.bytes.length + "B)");
   } catch (e) { say("ips export failed: " + String((e && e.message) || e).slice(0, 120)); }
 }
 async function saveAsPack() {
-  const name = ngDocName();
+  var name = ngDocName();
   try {
-    const doc = buildNgDoc(S.stock, S.dmg, S.hp, S.def, name);
+    var doc = fullDoc(name);
     if (!doc.patches.length) { say("no changes to save"); return; }
     if (api.saveCustomPack) await api.saveCustomPack(doc);
     else await saveCustomPack(doc);
     try { await api.refreshPacks(); } catch (e) {}
     try { if (api.setPack) api.setPack(doc.id); } catch (e2) {}
-    say("saved pack " + name + " [" + doc.id + "] (now active)");
+    say("saved pack " + name + " [" + doc.id + "] (" + doc.patches.length + " patches, now active)");
   } catch (e) { say("save failed: " + String((e && e.message) || e).slice(0, 120)); }
 }
 function resetToStock() {
   if (!S) return;
   pushHist("reset");
   S.dmg = S.dmgBase.slice(); S.hp = S.hpBase.slice(); S.def = S.defBase.slice();
+  S.b2 = S.stock.prg[NGROOM_BANK].slice(); S.b3 = S.stock.prg[NGSONG_BANK].slice();
+  S.chr = {}; S.chrStroke = null;
   render();
   say("reset to stock");
 }
+async function ngImpSourceChr(game) {
+  if (game === "ng") return S ? S.baseChr : null;
+  try {
+    if (!api || !api.loadStock) return null;
+    var p = await api.loadStock(game);
+    return (p && p.chr) ? p.chr : null;
+  } catch (e) { return null; }
+}
+async function renderNgImpPrev() {
+  var pv = el("ngChrImpPrev"), info = el("ngChrImpInfo");
+  var gs = el("ngImpGame"), bs = el("ngImpBank");
+  if (!pv) return;
+  if (bs && bs.children.length !== 32) {
+    while (bs.firstChild) bs.removeChild(bs.firstChild);
+    for (var b = 0; b < 32; b++) {
+      var o = document.createElement("option");
+      o.value = String(b);
+      o.textContent = "bank " + b;
+      bs.appendChild(o);
+    }
+  }
+  var g = gs ? (gs.value || "bm") : "bm";
+  var sb = bs ? (bs.value | 0) : 0;
+  var srcBytes = null;
+  try { srcBytes = await ngImpSourceChr(g); } catch (e) { srcBytes = null; }
+  if (!pv.getContext) return;
+  var ctx = pv.getContext("2d");
+  if (!srcBytes) {
+    if (info) info.textContent = g === "ng" ? "no active pack" : ("no " + g.toUpperCase() + " ROM: pick it on the play page first");
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 128, 128);
+    return;
+  }
+  var bytes = chrBankBytes(srcBytes, sb);
+  if (!bytes) { if (info) info.textContent = "no bank bytes"; return; }
+  pv.width = 128; pv.height = 128;
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 128, 128);
+  for (var ti = 0; ti < TILES_PER_BANK4K; ti++) {
+    var px = decodeTile(bytes, ti * 16);
+    var tx = (ti % 16) * 8, ty = Math.floor(ti / 16) * 8;
+    for (var y = 0; y < 8; y++) for (var x = 0; x < 8; x++) {
+      ctx.fillStyle = grayCss(px[y * 8 + x]);
+      ctx.fillRect(tx + x, ty + y, 1, 1);
+    }
+  }
+  if (info) info.textContent = chrImportBankLabel(g, sb) + " preview";
+}
+function jtsChrEditsFromBank(srcBankBytes) {
+  var out = {};
+  for (var t = 0; t < TILES_PER_BANK4K; t++) out[t] = decodeTile(srcBankBytes, t * 16);
+  return out;
+}
+async function doNgChrImport() {
+  var gs = el("ngImpGame"), bs = el("ngImpBank");
+  var info = el("ngChrImpInfo");
+  var g = gs ? (gs.value || "bm") : "bm";
+  var sb = bs ? (bs.value | 0) : 0;
+  var dest = S ? (S.chrBank | 0) : 0;
+  var srcBytes = null;
+  try { srcBytes = await ngImpSourceChr(g); } catch (e) { srcBytes = null; }
+  if (!srcBytes) { if (info) info.textContent = "import failed: no source (" + g + ")"; return; }
+  var bytes = chrBankBytes(srcBytes, sb);
+  if (!bytes) { if (info) info.textContent = "import failed: no bank bytes"; return; }
+  pushHist("chr import " + g + " " + sb + "->" + dest);
+  S.chr[dest] = jtsChrEditsFromBank(bytes);
+  render();
+  renderNgImpPrev();
+  if (info) info.textContent = "imported " + g.toUpperCase() + " bank " + sb + " -> bank " + dest;
+}
+function wireTabs() {
+  var map = { stats: "ngTabStats", rooms: "ngTabRooms", spawns: "ngTabSpawns", timelines: "ngTabTimelines", songs: "ngTabSongs", chr: "ngTabChr" };
+  for (var i = 0; i < NG_TABS.length; i++) {
+    (function (id) {
+      var b = el(map[id]);
+      if (b) b.onclick = function () { setNgTab(id); };
+    })(NG_TABS[i]);
+  }
+}
 export async function openNGEditor(a, opts) {
   api = a;
-  const game = (opts && opts.game) || "ng";
-  const stock = await api.loadStock(game);
+  var game = (opts && opts.game) || "ng";
+  var stock = await api.loadStock(game);
   if (!stock) { say("Pick a ROM on the play page first - the editor needs the stock pack."); return false; }
-  const parsed = parseDamage(stock.prg[NGDMG_BANK]);
+  var parsed = parseDamage(stock.prg[NGDMG_BANK]);
   if (!parsed.ok) { say("damage parse failed: " + parsed.errors.join(" ")); return false; }
-  const parsedH = parseHp(stock.prg[NGHP_BANK]);
+  var parsedH = parseHp(stock.prg[NGHP_BANK]);
   if (!parsedH.ok) { say("hp parse failed: " + parsedH.errors.join(" ")); return false; }
-  const parsedF = parseDefense(stock.prg[NGDEF_BANK]);
+  var parsedF = parseDefense(stock.prg[NGDEF_BANK]);
   if (!parsedF.ok) { say("def parse failed: " + parsedF.errors.join(" ")); return false; }
-  try { const cc = document.getElementById("ngEditorCtn"); if (cc) cc.hidden = false; } catch (e) {}
-  S = { stock, dmgBase: parsed.values.slice(), dmg: parsed.values.slice(), hpBase: parsedH.values.slice(), hp: parsedH.values.slice(), defBase: parsedF.values.slice(), def: parsedF.values.slice(), undo: [], redo: [] };
-  render();
-  updateHistBtns();
+  var baseChr = stock.chr || null;
   try {
-    const sv = el("ngSaveBtn"); if (sv) sv.onclick = () => { saveAsPack().catch((e) => say("save err " + String((e && e.message) || e).slice(0, 80))); };
-    const nx = el("ngExportBtn"); if (nx) nx.onclick = () => { exportNgJson(); };
-    const ni = el("ngIpsBtn"); if (ni) ni.onclick = () => { exportNgIps(); };
-    const rs = el("ngResetBtn"); if (rs) rs.onclick = () => { try { resetToStock(); } catch (e) {} };
-    const un = el("ngUndoBtn"); if (un) un.onclick = () => { undoNg(); };
-    const rd = el("ngRedoBtn"); if (rd) rd.onclick = () => { redoNg(); };
+    if (api.ensurePack) {
+      var act = await api.ensurePack();
+      if (act && act.meta && stock.meta && act.meta.crc32 === stock.meta.crc32 && act.chr) baseChr = act.chr;
+    }
   } catch (e) {}
-  say("stats loaded (dmg kinds 00-43 deal 1-3; hp 0 = 1-hit kill, barbarian 16; def per-kind threshold)");
+  try { var cc = document.getElementById("ngEditorCtn"); if (cc) cc.hidden = false; } catch (e2) {}
+  S = { stock: stock, baseChr: baseChr, dmgBase: parsed.values.slice(), dmg: parsed.values.slice(), hpBase: parsedH.values.slice(), hp: parsedH.values.slice(), defBase: parsedF.values.slice(), def: parsedF.values.slice(), b2: stock.prg[NGROOM_BANK].slice(), b3: stock.prg[NGSONG_BANK].slice(), timelineId: 0x1A, chr: {}, chrBank: 0, chrTile: 0, chrInk: 3, chrStroke: null, undo: [], redo: [] };
+  wireTabs();
+  loadNgTab();
+  render();
+  try {
+    var sv = el("ngSaveBtn"); if (sv) sv.onclick = function () { saveAsPack().catch(function (e) { say("save err " + String((e && e.message) || e).slice(0, 80)); }); };
+    var nx = el("ngExportBtn"); if (nx) nx.onclick = function () { exportNgJson(); };
+    var ni = el("ngIpsBtn"); if (ni) ni.onclick = function () { exportNgIps(); };
+    var rs = el("ngResetBtn"); if (rs) rs.onclick = function () { try { resetToStock(); } catch (e) {} };
+    var un = el("ngUndoBtn"); if (un) un.onclick = function () { undoNg(); };
+    var rd = el("ngRedoBtn"); if (rd) rd.onclick = function () { redoNg(); };
+    var tl = el("ngTimelineId"); if (tl) tl.onchange = function () { S.timelineId = tl.value | 0; if (S.timelineId < 0) S.timelineId = 0; if (S.timelineId > NGFOLLOW_MAX_ID) S.timelineId = NGFOLLOW_MAX_ID; renderTimelines(); };
+    var cb = el("ngChrBank"); if (cb) cb.onchange = function () { S.chrBank = cb.value | 0; S.chrTile = 0; renderChr(); };
+    var grid = el("ngChrGrid");
+    if (grid) { grid.onpointerdown = ngChrGridPick; try { grid.style.touchAction = "none"; } catch (e) {} }
+    var big = el("ngChrTile");
+    if (big) {
+      big.onpointerdown = function (ev) { if (ev.cancelable) ev.preventDefault(); ngChrTilePaint(ev); };
+      big.onpointerup = function () { if (S) S.chrStroke = null; };
+      big.onpointercancel = function () { if (S) S.chrStroke = null; };
+      big.onpointerleave = function () { if (S) S.chrStroke = null; };
+      try { big.style.touchAction = "none"; } catch (e) {}
+    }
+    var ig = el("ngImpGame"); if (ig) ig.onchange = function () { renderNgImpPrev(); };
+    var ib = el("ngImpBank"); if (ib) ib.onchange = function () { renderNgImpPrev(); };
+    var ic = el("ngChrImpBtn"); if (ic) ic.onclick = function () { doNgChrImport(); };
+  } catch (e) {}
+  renderNgImpPrev();
+  say("stats + rooms + spawns + timelines + songs + chr loaded (value-edits only; tags/lengths fixed)");
   return true;
 }
 export function closeNGEditor() {
-  try { const cc = document.getElementById("ngEditorCtn"); if (cc) cc.hidden = true; } catch (e) {}
+  try { var cc = document.getElementById("ngEditorCtn"); if (cc) cc.hidden = true; } catch (e) {}
   S = null; api = null;
 }

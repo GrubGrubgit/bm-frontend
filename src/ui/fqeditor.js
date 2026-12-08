@@ -3,6 +3,7 @@
 import { parseWaves, serializeWaves, setGroupType, setGroupAge, parseWaveList, serializeWaveList, setListEntry, isSafeListValue, fqwRoutinePtr, FQW_BANK, FQW_GROUP_BOUNDS, FQW_LIST_BANK, FQW_LIST_OFF, FQW_LIST_COUNT } from "../pack/fqwaves.js";
 import { parsePalettes, isSafePalVal, FQPAL_BANK } from "../pack/fqpal.js";
 import { parseEntities, setEntityId, layoutBytes, FQENT_BANK } from "../pack/fqentities.js";
+import { parseMaps, setMapByte, isSafeMapByte, FQMAP_BANKS, FQMAP_BANK_LEN, FQMAP_FILL } from "../pack/fqmaps.js";
 import { parseSongs, songBytes, setSongByte, songsPatches, dmcPtr, dmcRecord, referencedSongIds, FQSONG_BANK, FQSONG_COUNT, FQDMC_COUNT, FQSONG_SITES } from "../pack/fqsongs.js";
 import { fqChrRole, fqChrBankLabel } from "../pack/fqchr.js";
 import { decodeTile, encodeTile, chrPatchDescs, TILES_PER_BANK4K } from "../pack/chr.js";
@@ -14,8 +15,8 @@ import { chrImportBankLabel } from "./editor.js";
 let api = null;
 let S = null;
 const FQ_UI_KEY = "fq-chr-ui";
-export function snapFqState(st) { return { groups: structuredClone(st.groups), list: st.list.slice(), chr: structuredClone(st.chr), pal: structuredClone(st.pal), entities: structuredClone(st.entities), songs: structuredClone(st.songs) }; }
-export function restoreFqState(st, snap) { st.groups = snap.groups; st.list = snap.list; st.chr = snap.chr; st.pal = snap.pal; st.entities = snap.entities; st.songs = snap.songs; }
+export function snapFqState(st) { return { groups: structuredClone(st.groups), list: st.list.slice(), chr: structuredClone(st.chr), pal: structuredClone(st.pal), entities: structuredClone(st.entities), songs: structuredClone(st.songs), maps: st.maps ? st.maps.map(function(b){return b.slice();}) : st.maps }; }
+export function restoreFqState(st, snap) { st.groups = snap.groups; st.list = snap.list; st.chr = snap.chr; st.pal = snap.pal; st.entities = snap.entities; st.songs = snap.songs; st.maps = snap.maps; }
 function pushFqHist(label) {
   if (!S) return;
   try { S.undo.push({ label, snap: snapFqState(S) }); if (S.undo.length > 60) S.undo.shift(); S.redo.length = 0; S.chrStroke = null; } catch (e) {}
@@ -103,6 +104,27 @@ export function wavesPatches(stockBank, baseOff, editedRegion) {
 export function fqChrPatches(stockChr, baseChr, chrEdits) {
   const out = [];
   for (const d of chrPatchDescs(stockChr, baseChr, chrEdits)) out.push({ bank: d.bank, off: d.offset, bytes: d.bytes });
+  return out;
+}
+export function fqMapRowDescs(mapBanks) {
+  var rows = [];
+  for (var b = 0; b < 3; b++) {
+    var bank = mapBanks[b];
+    rows.push({ bank: b, off: 0x2000, val: bank[0x2000], note: b === 0 ? "live b0-2000 (diff 6)" : "bank" + b + " +2000" });
+  }
+  var fb = mapBanks[2];
+  var fo = -1;
+  for (var i = 0x100; i < 0x400; i++) if (fb[i] === 0x26) { fo = i; break; }
+  if (fo >= 0) rows.push({ bank: 2, off: fo, val: fb[fo], note: "fill-inert proof" });
+  return rows;
+}
+export function mapsPatches(stockPrg, editedBanks) {
+  var out = [];
+  for (var b = 0; b < 3; b++) {
+    var ref = stockPrg[b];
+    var cur = editedBanks[b];
+    for (var run of diffRuns(ref, cur)) out.push({ bank: b, off: run.off, bytes: run.bytes });
+  }
   return out;
 }
 export function fqChrEditsFromBank(srcBankBytes) {
@@ -201,6 +223,7 @@ function render() {
   renderFqChr();
   renderFqPal();
   renderFqEntities();
+  renderFqMaps();
   renderFqSongs();
   renderFqPrev();
   updateFqHistBtns();
@@ -296,7 +319,7 @@ function fqChrTilePaint(ev) {
   setFqChrPx(S.chrBank, S.chrTile, cur);
   renderFqChr();
 }
-export function buildFqDoc(stock, baseChr, groups, list, chr, name, pal, entities, songs) {
+export function buildFqDoc(stock, baseChr, groups, list, chr, name, pal, entities, songs, maps) {
   if (!stock) throw new Error("no stock pack (pick a ROM first)");
   const ser = serializeWaves({ groups: groups });
   const listRuns = listPatches(stock.prg[FQW_LIST_BANK], list);
@@ -307,13 +330,14 @@ export function buildFqDoc(stock, baseChr, groups, list, chr, name, pal, entitie
   if (pal) { for (const r of palPatches(stock.prg[7], pal)) patches.push(makePatch("prg", r.bank, r.off, r.bytes)); }
   if (entities) { for (const r of entityPatches(stock.prg[FQENT_BANK], entities)) patches.push(makePatch("prg", r.bank, r.off, r.bytes)); }
   if (songs && songs.ok) { for (const r of songsPatches(stock.prg[FQSONG_BANK], songs)) patches.push(makePatch("prg", r.bank, r.off, r.bytes)); }
+  if (maps) { for (const r of mapsPatches(stock.prg, maps)) patches.push(makePatch("prg", r.bank, r.off, r.bytes)); }
   const id = newCustomId();
-  return { customVersion: 1, id: id, name: name, baseCrc: stock.meta.crc32, patches: patches, editorVersion: "fqc6", builtAt: new Date().toISOString() };
+  return { customVersion: 1, id: id, name: name, baseCrc: stock.meta.crc32, patches: patches, editorVersion: "fqc7", builtAt: new Date().toISOString() };
 }
 async function saveAsPack() {
   const name = fqDocName("fq-waves-");
   try {
-    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, name, S.pal, S.entities, S.songs);
+    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, name, S.pal, S.entities, S.songs, S.maps);
     if (!doc.patches.length) { say("no changes to save"); return; }
     await saveCustomPack(doc);
     try { await api.refreshPacks(); } catch (e) {}
@@ -326,6 +350,7 @@ const FQ_TABS = [
   { id: "waves", label: "waves" },
   { id: "list", label: "wave list" },
   { id: "entities", label: "entities" },
+  { id: "maps", label: "maps" },
   { id: "sound", label: "sound" },
   { id: "chr", label: "CHR" },
   { id: "pal", label: "Palette" }
@@ -334,7 +359,7 @@ const FQ_TAB_KEY = "fq-editor-tab";
 function setFqTab(id) {
   if (!FQ_TABS.some(function (t) { return t.id === id; })) id = "waves";
   try { localStorage.setItem(FQ_TAB_KEY, id); } catch (e) {}
-  const secs = { waves: el("fqSecWaves"), list: el("fqSecList"), entities: el("fqSecEntities"), chr: el("fqSecChr"), pal: el("fqSecPal"), sound: el("fqSecSound") };
+  const secs = { waves: el("fqSecWaves"), list: el("fqSecList"), entities: el("fqSecEntities"), maps: el("fqSecMaps"), chr: el("fqSecChr"), pal: el("fqSecPal"), sound: el("fqSecSound") };
   for (const t of FQ_TABS) { const s = secs[t.id]; if (s) s.hidden = (t.id !== id); }
   const bar = el("fqTabBar");
   if (bar) {
@@ -374,7 +399,7 @@ function fqDocName(fallback) {
 async function exportFqJson() {
   try {
     if (!S || !S.stock) throw new Error("no stock pack (pick a ROM first)");
-    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, fqDocName("fq-waves-"), S.pal, S.entities, S.songs);
+    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, fqDocName("fq-waves-"), S.pal, S.entities, S.songs, S.maps);
     if (!doc.patches.length) { say("no changes to export"); return; }
     await downloadPackJson(api, doc, "fq-pack");
     say("exported json " + doc.id);
@@ -383,7 +408,7 @@ async function exportFqJson() {
 async function exportFqIps() {
   try {
     if (!S || !S.stock) throw new Error("no stock pack (pick a ROM first)");
-    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, fqDocName("fq-waves-"), S.pal, S.entities, S.songs);
+    const doc = buildFqDoc(S.stock, S.baseChr, S.groups, S.list, S.chr, fqDocName("fq-waves-"), S.pal, S.entities, S.songs, S.maps);
     const r = await downloadPackIps(api, doc, "fq-pack");
     if (!r.ok) { say("ips export rejected: " + r.errors.join(" ")); return; }
     if (r.note) say("ips note: " + r.note);
@@ -483,7 +508,7 @@ export async function openFQEditor(a, opts) {
   if (!parsedSongs.ok) { say("song parse failed"); return false; }
   const parsedEnt = parseEntities(stock.prg[FQENT_BANK]);
   if (!parsedEnt.ok) { say("entity parse failed: " + parsedEnt.errors.join(" ")); return false; }
-  S = { stock, baseChr, groups: parsed.groups, list: parsedList.entries.slice(), chr: {}, chrBank: 0, chrTile: 0, chrInk: 3, pal: null, entities: parsedEnt.areas, songs: parsedSongs, songId: 0 };
+  S = { stock, baseChr, groups: parsed.groups, list: parsedList.entries.slice(), chr: {}, chrBank: 0, chrTile: 0, chrInk: 3, pal: null, entities: parsedEnt.areas, songs: parsedSongs, songId: 0, maps: [stock.prg[0].slice(), stock.prg[1].slice(), stock.prg[2].slice()] };
   try { var palParsed = parsePalettes(stock.prg[7]); if (palParsed.ok) S.pal = palParsed.tables; } catch (e) {}
   S.undo = []; S.redo = []; S.chrStroke = null;
   loadFqUi();
@@ -512,7 +537,8 @@ export async function openFQEditor(a, opts) {
     const q = parseWaves(stock.prg[FQW_BANK]);
     const ql = parseWaveList(stock.prg[FQW_LIST_BANK]);
     const qs = parseSongs(stock.prg[FQSONG_BANK]);
-    if (q.ok && ql.ok && qe.ok && qs.ok) { S.groups = q.groups; S.list = ql.entries.slice(); S.chr = {}; S.entities = qe.areas; S.songs = qs; S.pal = null; try { var qp2 = parsePalettes(stock.prg[7]); if (qp2.ok) S.pal = qp2.tables; } catch (e) {} S.undo = []; S.redo = []; S.chrStroke = null; render(); say("reset to stock"); }
+    const qe = parseEntities(stock.prg[FQENT_BANK]);
+    if (q.ok && ql.ok && qe.ok && qs.ok) { S.groups = q.groups; S.list = ql.entries.slice(); S.chr = {}; S.entities = qe.areas; S.songs = qs; S.maps = [stock.prg[0].slice(), stock.prg[1].slice(), stock.prg[2].slice()]; S.pal = null; try { var qp2 = parsePalettes(stock.prg[7]); if (qp2.ok) S.pal = qp2.tables; } catch (e) {} S.undo = []; S.redo = []; S.chrStroke = null; render(); say("reset to stock"); }
   };
   const cbs = el("fqChrBank");
   if (cbs) cbs.onchange = () => { S.chrBank = cbs.value | 0; S.chrTile = 0; saveFqUi(); renderFqChr(); };
@@ -655,6 +681,37 @@ function renderFqEntities() {
   if (info) info.textContent = '56 entity slots (7 areas x 8: x fixed 8..64; id 00-ff; areas 4-6 share one layout; save writes bank-5 patches)';
 }
 
+function renderFqMaps() {
+  var tbl = el("fqMapsTbl");
+  if (!tbl || !S || !S.maps) return;
+  while (tbl.firstChild) tbl.removeChild(tbl.firstChild);
+  var head = document.createElement("tr");
+  for (var hi = 0; hi < 4; hi++) { var th = document.createElement("th"); th.textContent = ["bank", "off", "val", "note"][hi]; head.appendChild(th); }
+  tbl.appendChild(head);
+  var rows = fqMapRowDescs(S.maps);
+  for (var ri = 0; ri < rows.length; ri++) {
+    (function (r) {
+      var tr = document.createElement("tr");
+      var c0 = document.createElement("td"); c0.textContent = "b" + r.bank; tr.appendChild(c0);
+      var c1 = document.createElement("td"); c1.textContent = "0x" + r.off.toString(16); tr.appendChild(c1);
+      var td = document.createElement("td");
+      var inp = document.createElement("input");
+      inp.type = "text"; inp.size = 4; inp.value = hex2(r.val); inp.style.width = "56px";
+      inp.onchange = function () {
+        var v = parseInt(inp.value, 16);
+        if (!(v >= 0 && v <= 255)) { inp.value = hex2(r.val); say("range 00-ff"); return; }
+        pushFqHist("maps");
+        setMapByte(S.maps[r.bank], r.off, v);
+        renderFqMaps();
+      };
+      td.appendChild(inp); tr.appendChild(td);
+      var c3 = document.createElement("td"); c3.textContent = r.note; tr.appendChild(c3);
+      tbl.appendChild(tr);
+    })(rows[ri]);
+  }
+  var info = el("fqMapsInfo");
+  if (info) info.textContent = "maze banks 0-2 opaque (R2 decode open; canvas deferred): b0 0x2000 live (diff 6), b2 fill inert; any byte 00-ff data-safe; save writes prg patches";
+}
 export function songRowDescs(P) {
   var rows = [];
   var ref = referencedSongIds();

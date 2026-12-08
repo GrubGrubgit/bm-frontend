@@ -178,7 +178,7 @@ const fqDocP = buildFqDoc(fqStockDoc, fqChr, fq.groups, fql.entries, {}, 't', fq
 ck('fqpal doc one pal patch', fqDocP.patches.length === 1);
 ck('fqpal doc pal bank7', fqDocP.patches[0].bank === 7);
 ck('fqpal doc pal off', fqDocP.patches[0].offset === 0x0488);
-ck('fqpal doc version', fqDocP.editorVersion === 'fqc6');
+ck('fqpal doc version fqc7', fqDocP.editorVersion === 'fqc7');
 const fqEnt = parseEntities(fqB5);
 ck('fqent parse ok', fqEnt.ok);
 ck('fqent 56 rows', entityRowDescs(fqEnt.areas).length === 56);
@@ -197,7 +197,7 @@ ck('fqent doc empty no patches', fqDocN.patches.length === 0);
 const fqDocEn = buildFqDoc(fqStockDoc, fqChr, fq.groups, fql.entries, {}, 't', fqPalParsed.tables, fqEnt2);
 ck('fqent doc one ent patch', fqDocEn.patches.length === 1 && fqDocEn.patches[0].bank === 5);
 ck('fqent doc ent off', fqDocEn.patches[0].offset === 0x0993);
-ck('fqent doc version', fqDocEn.editorVersion === 'fqc6');
+ck('fqent doc version fqc7', fqDocEn.editorVersion === 'fqc7');
 const fqSng = parseSongs(fqB3);
 ck('fqsng parse ok', fqSng.ok && fqSng.songs.length === 73);
 ck('fqsng 73 rows', songRowDescs(fqSng).length === 73);
@@ -211,7 +211,7 @@ ck('fqsng edit one run', fqSngRuns.length === 1 && fqSngRuns[0].bank === 3 && fq
 const fqDocSn = buildFqDoc(fqStockDoc, fqChr, fq.groups, fql.entries, {}, 't', fqPalParsed.tables, fqEnt.areas, fqSng2);
 ck('fqsng doc one song patch', fqDocSn.patches.length === 1 && fqDocSn.patches[0].bank === 3);
 ck('fqsng doc song off', fqDocSn.patches[0].offset === (0x9452 - 0x8000 + 10));
-ck('fqsng doc version', fqDocSn.editorVersion === 'fqc6');
+ck('fqsng doc version fqc7', fqDocSn.editorVersion === 'fqc7');
 const fqDocN2 = buildFqDoc(fqStockDoc, fqChr, fq.groups, fql.entries, {}, 't', fqPalParsed.tables, fqEnt.areas, fqSng);
 ck('fqsng doc empty no song patch', fqDocN2.patches.every((pt) => pt.bank !== 3));
 const jtPack = { prg: {}, chr: jtsChr, meta: { crc32: "00000002" } };
@@ -244,7 +244,7 @@ ck('jtpal sparse edit one run', jtPalRunsS.length === 1 && jtPalRunsS[0].bank ==
 const jtDocPal = buildJtsDoc(jtPack, jt.entries, {}, jtsChr, 't', jtPalEditS);
 ck('jtpal doc one pal patch', jtDocPal.patches.length === 1 && jtDocPal.patches[0].bank === 4);
 ck('jtpal doc pal off', jtDocPal.patches[0].offset === 0x0B4E);
-ck('jtpal doc version jtsc4', jtDocPal.editorVersion === 'jtsc4');
+ck('jtpal doc version jtsc5', jtDocPal.editorVersion === 'jtsc5');
 
 const jtSngBase = parseJtSongs(jb5);
 ck('jtsng parse ok', jtSngBase.ok && jtSngBase.songs.length === 43);
@@ -257,6 +257,6 @@ setJtSongPtr(jtSngEdit, 2, 0xAA08);
 const jtDocSng = buildJtsDoc(jtPack, jt.entries, {}, jtsChr, 't', parseJtPal(jb1, jb4, jb7).tables, jtSngEdit);
 ck('jtsng doc one song patch', jtDocSng.patches.length === 1 && jtDocSng.patches[0].bank === 5);
 ck('jtsng doc song off', jtDocSng.patches[0].offset === JTSSONG_TABLE_OFF + 4);
-ck('jtsng doc version jtsc4', jtDocSng.editorVersion === 'jtsc4');
+ck('jtsng doc version jtsc5', jtDocSng.editorVersion === 'jtsc5');
 console.log(fail ? 'RESULT FAIL' : 'RESULT ALL-GREEN');
 if (fail) process.exitCode = 1;

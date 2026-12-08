@@ -158,7 +158,7 @@ function entryOn(ex, f) { if (f === 500) ENHS(ex); if (f === 800) ex.bm_warp_raw
 }
 // ---- Run L: saved slot roundtrips through the load path ----
 {
-  const R = await drive({ span: 1900, rec: true, taps: ENTRY_TAPS.concat([{ at: 1400, pad: 1 }, { at: 1750, pad: 8 }]),
+  const R = await drive({ span: 1900, rec: true, taps: ENTRY_TAPS.concat([{ at: 1400, pad: 1 }, { at: 1750, pad: 8 }, { at: 1810, pad: 8 }]), // double-Start: slot snapshot holds Start-held prev-pad (injected resume tap at A-close), so first press-release clears the edge, second press toggles stock resume
     onFrame: (ex, f) => {
       entryOn(ex, f);
       if (f === 1600) { ex.bm_sram_load(0, ex.bm_sram_info(0, 5)); }

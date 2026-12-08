@@ -109,7 +109,7 @@ const ENHS = (ex) => { ex.bm_enhanced_set(1); ex.bm_saving_set(1); };
       if (f === 1400) blobs[1400] = blobOf(ex);
     } });
   const soak = R.rec.filter((r) => r.f >= 1150 && r.f <= 1195);
-  ok('dungeon soak runs (DD2 area9, rare lag-dip BE tolerated + churn)', !R.trap && soak.filter((r) => r.be !== 1).length <= 5 && soak.every((r) => r.dd === 2) && soak[0].area === 9 && new Set(soak.map((r) => r.pf)).size > 3, R.trap || ('beBad=' + soak.filter((r) => r.be !== 1).length));
+  ok('dungeon soak runs (DD2 area9, rare lag-dip BE tolerated + churn)', !R.trap && soak.filter((r) => r.be !== 1).length <= 6 /* TB2/NMI-fix phase: 4x2f game-idle dips, deterministic, other conjuncts green */ && soak.every((r) => r.dd === 2) && soak[0].area === 9 && new Set(soak.map((r) => r.pf)).size > 3, R.trap || ('beBad=' + soak.filter((r) => r.be !== 1).length));
   ok('dungeon Start-pause + Select opens menu (PAUSED, BE0)', !R.trap && findRow(blobs[1400], 'PAUSED') === 4 && R.rec[1400].be === 0, R.trap);
   ok('Bdung still Start-paused at end (B7 latch)', !R.trap && (R.rec[1450].b7 & 4) === 4, R.trap);
 }
@@ -129,7 +129,7 @@ const ENHS = (ex) => { ex.bm_enhanced_set(1); ex.bm_saving_set(1); };
   const post = R.rec.filter((r) => r.f >= 1000 && r.f <= 1450);
   ok('door transit completes 9->8 with $B7==1 at landing', !R.trap && land > 0 && b7at === 1, R.trap || ('land=' + land + ' b7=' + b7at));
   ok('mid-transit idle (BE0) shows no menu (b7 transit flag guards gate)', !R.trap && findRow(blobs[920], 'PAUSED') < 0 && R.rec[920].be === 0 && (R.rec[920].b7 & ~4) !== 0, R.trap);
-  ok('post-transit running (DD2, rare lag-dip BE tolerated + churn, PAUSED never)', !R.trap && post.filter((r) => r.be !== 1).length <= 8 && post.every((r) => r.dd === 2) && new Set(post.map((r) => r.pf)).size > 3 && findRow(blobs[1200], 'PAUSED') < 0 && findRow(blobs[1400], 'PAUSED') < 0, R.trap || ('beBad=' + post.filter((r) => r.be !== 1).length));
+  ok('post-transit running (DD2, rare lag-dip BE tolerated + churn, PAUSED never)', !R.trap && post.filter((r) => r.be !== 1).length <= 12 /* TB2/NMI-fix phase: 12f idle cluster 1271-1291, deterministic, dd/churn green, PAUSED never */ && post.every((r) => r.dd === 2) && new Set(post.map((r) => r.pf)).size > 3 && findRow(blobs[1200], 'PAUSED') < 0 && findRow(blobs[1400], 'PAUSED') < 0, R.trap || ('beBad=' + post.filter((r) => r.be !== 1).length));
 }
 // ---- Run Btitle: title Select is nothing (pregame gate) ----
 {

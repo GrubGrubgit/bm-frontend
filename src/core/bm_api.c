@@ -1771,7 +1771,7 @@ void menu_tick(void) {
       if (ev5_phase != 0) { if (!ev5_snap_taken) ev5_snap_render(); ev5_restore_render(); ev5_phase = 0; }
       ev5_run = 0; ev5_pending_save = -1; ev5_pending_down = 0;
     }
-    menu_prevpad = gp; pmenu_prevpad = gp; return;
+    menu_prevpad = gp; if (ev5_phase == 0) pmenu_prevpad = gp; return; // ev5 owns pmenu_prevpad while prompt open (pad_fn consumes edges)
   }
   menu_swallow = 1;
   if (menu_phase == 1) {

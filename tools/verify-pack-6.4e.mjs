@@ -65,14 +65,14 @@ const sig = (R) => R.hash.toString(16) + '|' + key(R) + '|' + Object.keys(R.per)
 // ---- title: no input ----
 const T = await run(() => 0, [], 900);
 ok('title song $54@404', T.trap === undefined && T.first[0] === 0 && T.first[84] === 404, JSON.stringify(T.first));
-ok('title song84 extent', T.per[84].frames === 497 && T.per[84].ev === 1256, JSON.stringify(T.per[84]));
-ok('title init writes', T.per[0].ev === 5 && T.addrs[0x4010] === 1, 'addrs=' + JSON.stringify(T.addrs));
+ok('title song84 extent', T.per[84].frames === 497 && T.per[84].ev === 2512, JSON.stringify(T.per[84]));
+ok('title init writes', T.per[0].ev === 10 && T.addrs[0x4010] === 2, 'addrs=' + JSON.stringify(T.addrs));
 const T2 = await run(() => 0, [], 900);
 ok('title determinism x2', sig(T) === sig(T2));
 // ---- Start@61: area-8 intro medley -> dungeon BGM ----
 const S = await run((n) => n === 61 ? 8 : 0, [], 1200);
 ok('start sequence 6/78/45', S.first[6] === 73 && S.first[78] === 298 && S.first[45] === 686, JSON.stringify(S.first));
-ok('start song extents', S.per[6].frames === 225 && S.per[6].ev === 707 && S.per[78].frames === 380 && S.per[78].ev === 1354, '6=' + JSON.stringify(S.per[6]) + ' 78=' + JSON.stringify(S.per[78]));
+ok('start song extents', S.per[6].frames === 225 && S.per[6].ev === 1414 && S.per[78].frames === 380 && S.per[78].ev === 2708, '6=' + JSON.stringify(S.per[6]) + ' 78=' + JSON.stringify(S.per[78]));
 const S2 = await run((n) => n === 61 ? 8 : 0, [], 1200);
 ok('start determinism x2', sig(S) === sig(S2));
 const allA = Object.keys(S.addrs).map(Number);

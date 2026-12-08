@@ -8,7 +8,7 @@ function fakeEl() {
     removeChild(c) { this.children = this.children.filter(x => x !== c); },
     addEventListener(t, fn) { this.listeners[t] = fn; } };
 }
-const ids = ["ngDmgTbl", "ngDmgInfo", "ngEdStatus", "ngPackName", "ngSaveBtn", "ngExportBtn", "ngIpsBtn", "ngResetBtn", "ngUndoBtn", "ngRedoBtn", "ngEditorCtn", "ngTabStats", "ngTabRooms", "ngTabSpawns", "ngTabTimelines", "ngTabSongs", "ngTabChr", "ngSecStats", "ngSecRooms", "ngSecSpawns", "ngSecTimelines", "ngSecSongs", "ngSecChr", "ngRoomInfo", "ngRoomTbl", "ngRoom1Info", "ngRoom1Tbl", "ngSpawnInfo", "ngSpawnTbl", "ngTimelineId", "ngTimelineInfo", "ngTimelineTbl", "ngSongInfo", "ngSongTbl", "ngPulseInfo", "ngPulseTbl", "ngTriInfo", "ngTriTbl", "ngChrBank", "ngChrInfo", "ngChrGrid", "ngChrTile", "ngChrInk", "ngImpGame", "ngImpBank", "ngChrImpBtn", "ngChrImpInfo", "ngChrImpPrev", "ngTabPal", "ngSecPal", "ngPalTbl", "ngPalInfo"];
+const ids = ["ngDmgTbl", "ngDmgInfo", "ngEdStatus", "ngPackName", "ngSaveBtn", "ngExportBtn", "ngIpsBtn", "ngResetBtn", "ngUndoBtn", "ngRedoBtn", "ngEditorCtn", "ngTabStats", "ngTabRooms", "ngTabSpawns", "ngTabTimelines", "ngTabSongs", "ngTabChr", "ngSecStats", "ngSecRooms", "ngSecSpawns", "ngSecTimelines", "ngSecSongs", "ngSecChr", "ngRoomInfo", "ngRoomTbl", "ngRoom1Info", "ngRoom1Tbl", "ngSpawnInfo", "ngSpawnTbl", "ngTimelineId", "ngTimelineInfo", "ngTimelineTbl", "ngSongInfo", "ngSongTbl", "ngPulseInfo", "ngPulseTbl", "ngTriInfo", "ngTriTbl", "ngChrBank", "ngChrInfo", "ngChrGrid", "ngChrTile", "ngChrInk", "ngImpGame", "ngImpBank", "ngChrImpBtn", "ngChrImpInfo", "ngChrImpPrev", "ngTabPal", "ngSecPal", "ngPalTbl", "ngPalInfo", "ngTabAreas", "ngSecAreas", "ngAreaTbl", "ngAreaInfo", "ngAreaFillTbl"];
 const byId = {};
 for (const id of ids) byId[id] = fakeEl();
 globalThis.document = {
@@ -124,8 +124,39 @@ ck("ngpal title role col", ngPalTbl.children[1].children[5].textContent === "tit
 byId.ngSaveBtn.onclick();
 await new Promise(r => setTimeout(r, 50));
 ck("ngpal saved bank0 patch", saved && saved.patches.length === 1 && saved.patches[0].bank === 0 && saved.patches[0].offset === 0x3000, JSON.stringify(saved && saved.patches.map(p => [p.area, p.bank, p.offset])));
-ck("ngpal doc version", saved && saved.editorVersion === "nge4");
+ck("ngpal doc version", saved && saved.editorVersion === "nge5");
 ck("ngpal undo", ed.undoNg() === true);
+import { parseAreas as ngParseAreas, serializeAreas as ngSerAreas, areaPalette32 as ngAreaPal32, ngAreaRole as ngRole, NGAREA_N as NGAREAN, NGAREA_T_BG1 as NGAB1 } from "../src/pack/ngarea.js";
+const ngAr = ngParseAreas(ngB0);
+ck("ngarea parse ok", ngAr.ok && ngAr.areas.length === NGAREAN);
+ck("ngarea a1 goldens", ngAr.areas[1].bg1 === 4 && ngAr.areas[1].bg2 === 5 && ngAr.areas[1].bg3 === 0 && ngAr.areas[1].sp2 === 8 && ngAr.areas[1].sp3 === 5 && ngAr.areas[1].fill === 8);
+ck("ngarea a0 goldens", ngAr.areas[0].bg1 === 1 && ngAr.areas[0].sp2 === 2 && ngAr.areas[0].fill === 0);
+const ngA32 = [...ngAreaPal32(ngB0, ngAr.areas[1])].map(v => v.toString(16).padStart(2, "0")).join("");
+ck("ngarea room-1 32B", ngA32 === "0f25300f0f0214330f0616270f25300f0f0722350f1626300f0f23360f0f1030", ngA32.slice(0, 32));
+ck("ngarea roles", ngRole(0).indexOf("room-0") === 0 && ngRole(2).indexOf("area 2") === 0 && ngRole(7).indexOf("OPEN") >= 0);
+const ngAreaRows = ed.ngAreaRowDescs(ngAr.areas);
+ck("ngarea 132 rows", ngAreaRows.length === 132, "got=" + ngAreaRows.length);
+ck("ngarea row0 bg1", ngAreaRows[0].area === 0 && ngAreaRows[0].slot === "bg1" && ngAreaRows[0].v === 1);
+ck("ngarea no-change no patches", ed.ngAreaPatches(ngB0, ngAr.areas, ngB0.slice(0x3200, 0x3209)).length === 0);
+const ngAreaEdit = ngAr.areas.map(a => ({ ...a }));
+ngAreaEdit[1].bg1 = 6;
+const ngAreaRuns = ed.ngAreaPatches(ngB0, ngAreaEdit, ngB0.slice(0x3200, 0x3209));
+ck("ngarea edit one run", ngAreaRuns.length === 1 && ngAreaRuns[0].bank === 0 && ngAreaRuns[0].off === NGAB1 + 1 && ngAreaRuns[0].bytes[0] === 6, JSON.stringify(ngAreaRuns.map(r => [r.bank, r.off])));
+const ngAreaTbl = byId.ngAreaTbl;
+ck("ngarea table rendered", ngAreaTbl.children.length === 23, "got=" + ngAreaTbl.children.length);
+const ngAreaInp = ngAreaTbl.children[2].children[1].children[0];
+ck("ngarea row1 bg1 input", ngAreaInp.value === "04", ngAreaInp.value);
+ngAreaInp.value = "06";
+ngAreaInp.onchange();
+ck("ngarea preview updates", ngAreaTbl.children[2].children[7].textContent.slice(8, 16) === "0f071020", ngAreaTbl.children[2].children[7].textContent.slice(8, 16));
+ck("ngarea stock col", ngAreaTbl.children[2].children[8].textContent.split(" ")[0] === "04");
+ck("ngarea role col", ngAreaTbl.children[2].children[9].textContent.indexOf("room-1") === 0);
+byId.ngSaveBtn.onclick();
+await new Promise(r => setTimeout(r, 50));
+ck("ngarea saved bank0 patch", saved && saved.patches.length === 1 && saved.patches[0].bank === 0 && saved.patches[0].offset === NGAB1 + 1, JSON.stringify(saved && saved.patches.map(p => [p.area, p.bank, p.offset])));
+ck("ngarea doc version", saved && saved.editorVersion === "nge5");
+ck("ngarea fill table", byId.ngAreaFillTbl.children.length === 2 && byId.ngAreaFillTbl.children[1].children.length === 9, "got=" + byId.ngAreaFillTbl.children.length);
+ck("ngarea undo", ed.undoNg() === true);
 ed.closeNGEditor();
 console.log(fail ? "RESULT FAIL" : "RESULT ALL-GREEN");
 process.exit(fail ? 1 : 0);

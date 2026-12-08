@@ -15,9 +15,10 @@ import { chrBankBytes } from "../pack/tiles.js";
 import { chrImportBankLabel } from "./editor.js";
 import { ngChrRole, ngChrBankLabel as ngChrRoleLabel } from "../pack/ngchr.js";
 import { parsePalettes, isSafePalVal, serializePalettes, NGPAL_BANK, NGPAL_BG_OFF, NGPAL_SP_OFF, NGPAL_ROW } from "../pack/ngpal.js";
+import { parseAreas, serializeAreas, areaPalette32, ngAreaRole, isSafeBgIdx, isSafeSpIdx, isSafeFillByte, NGAREA_BANK, NGAREA_N, NGAREA_T_BG1, NGAREA_T_BG2, NGAREA_T_BG3, NGAREA_T_SP2, NGAREA_T_SP3, NGAREA_T_FILL, NGAREA_FILL_BLK, NGAREA_FILL_N } from "../pack/ngarea.js";
 var api = null;
 var S = null;
-var NG_TABS = ["stats", "rooms", "spawns", "timelines", "songs", "pal", "chr"];
+var NG_TABS = ["stats", "rooms", "spawns", "timelines", "songs", "pal", "areas", "chr"];
 var NG_SPAWN_LEN = 27;
 var NG_TAB_KEY = "ng-editor-tab";
 function el(id) { return document.getElementById(id); }
@@ -32,11 +33,11 @@ function cloneChr(c) {
   }
 }
 function snapState() {
-  return { dmg: S.dmg.slice(), hp: S.hp.slice(), def: S.def.slice(), b2: S.b2.slice(), b3: S.b3.slice(), chr: cloneChr(S.chr), pal: structuredClone(S.pal) };
+  return { dmg: S.dmg.slice(), hp: S.hp.slice(), def: S.def.slice(), b2: S.b2.slice(), b3: S.b3.slice(), chr: cloneChr(S.chr), pal: structuredClone(S.pal), areas: structuredClone(S.areas), fill: S.fill.slice() };
 }
 function restoreState(snap) {
   S.dmg = snap.dmg.slice(); S.hp = snap.hp.slice(); S.def = snap.def.slice();
-  S.b2 = snap.b2.slice(); S.b3 = snap.b3.slice(); S.chr = cloneChr(snap.chr); S.pal = structuredClone(snap.pal); S.chrStroke = null;
+  S.b2 = snap.b2.slice(); S.b3 = snap.b3.slice(); S.chr = cloneChr(snap.chr); S.pal = structuredClone(snap.pal); S.areas = structuredClone(snap.areas); S.fill = snap.fill.slice(); S.chrStroke = null;
 }
 function pushHist(label) {
   if (!S) return;
@@ -91,9 +92,9 @@ function grayCss(v) { var g = [0, 85, 170, 255][v & 3]; return "rgb(" + g + "," 
 function setNgTab(id) {
   if (NG_TABS.indexOf(id) < 0) id = "stats";
   try { localStorage.setItem(NG_TAB_KEY, id); } catch (e) {}
-  var secs = { stats: el("ngSecStats"), rooms: el("ngSecRooms"), spawns: el("ngSecSpawns"), timelines: el("ngSecTimelines"), songs: el("ngSecSongs"), pal: el("ngSecPal"), chr: el("ngSecChr") };
+  var secs = { stats: el("ngSecStats"), rooms: el("ngSecRooms"), spawns: el("ngSecSpawns"), timelines: el("ngSecTimelines"), songs: el("ngSecSongs"), pal: el("ngSecPal"), areas: el("ngSecAreas"), chr: el("ngSecChr") };
   for (var i = 0; i < NG_TABS.length; i++) { var s = secs[NG_TABS[i]]; if (s) s.hidden = (NG_TABS[i] !== id); }
-  var btns = { stats: el("ngTabStats"), rooms: el("ngTabRooms"), spawns: el("ngTabSpawns"), timelines: el("ngTabTimelines"), songs: el("ngTabSongs"), pal: el("ngTabPal"), chr: el("ngTabChr") };
+  var btns = { stats: el("ngTabStats"), rooms: el("ngTabRooms"), spawns: el("ngTabSpawns"), timelines: el("ngTabTimelines"), songs: el("ngTabSongs"), pal: el("ngTabPal"), areas: el("ngTabAreas"), chr: el("ngTabChr") };
   for (var j = 0; j < NG_TABS.length; j++) {
     var b = btns[NG_TABS[j]];
     if (!b) continue;
@@ -503,6 +504,7 @@ function render() {
   renderTimelines();
   renderSongs();
   renderPal();
+  renderAreas();
   renderChr();
   updateHistBtns();
 }
@@ -553,7 +555,11 @@ function fullDoc(name) {
     var prs = ngPalPatches(S.stock.prg[NGPAL_BANK], S.pal);
     for (var m = 0; m < prs.length; m++) doc.patches.push(makePatch("prg", prs[m].bank, prs[m].off, prs[m].bytes));
   }
-  doc.editorVersion = "nge4";
+  if (S.areas) {
+    var ars = ngAreaPatches(S.stock.prg[NGAREA_BANK], S.areas, S.fill);
+    for (var q = 0; q < ars.length; q++) doc.patches.push(makePatch("prg", ars[q].bank, ars[q].off, ars[q].bytes));
+  }
+  doc.editorVersion = "nge5";
   return doc;
 }
 function ngDocName() {
@@ -595,7 +601,7 @@ function resetToStock() {
   if (!S) return;
   pushHist("reset");
   S.dmg = S.dmgBase.slice(); S.hp = S.hpBase.slice(); S.def = S.defBase.slice();
-  S.b2 = S.stock.prg[NGROOM_BANK].slice(); S.b3 = S.stock.prg[NGSONG_BANK].slice(); S.pal = parsePalettes(S.stock.prg[NGPAL_BANK]).tables;
+  S.b2 = S.stock.prg[NGROOM_BANK].slice(); S.b3 = S.stock.prg[NGSONG_BANK].slice(); S.pal = parsePalettes(S.stock.prg[NGPAL_BANK]).tables; S.areas = parseAreas(S.stock.prg[NGAREA_BANK]).areas; S.fill = S.stock.prg[NGAREA_BANK].slice(NGAREA_FILL_BLK, NGAREA_FILL_BLK + NGAREA_FILL_N);
   S.chr = {}; S.chrStroke = null;
   render();
   say("reset to stock");
@@ -669,7 +675,7 @@ async function doNgChrImport() {
   if (info) info.textContent = "imported " + g.toUpperCase() + " bank " + sb + " -> bank " + dest;
 }
 function wireTabs() {
-  var map = { stats: "ngTabStats", rooms: "ngTabRooms", spawns: "ngTabSpawns", timelines: "ngTabTimelines", songs: "ngTabSongs", pal: "ngTabPal", chr: "ngTabChr" };
+  var map = { stats: "ngTabStats", rooms: "ngTabRooms", spawns: "ngTabSpawns", timelines: "ngTabTimelines", songs: "ngTabSongs", pal: "ngTabPal", areas: "ngTabAreas", chr: "ngTabChr" };
   for (var i = 0; i < NG_TABS.length; i++) {
     (function (id) {
       var b = el(map[id]);
@@ -698,7 +704,9 @@ export async function openNGEditor(a, opts) {
   try { var cc = document.getElementById("ngEditorCtn"); if (cc) cc.hidden = false; } catch (e2) {}
   var parsedP = parsePalettes(stock.prg[NGPAL_BANK]);
   if (!parsedP.ok) { say("palette parse failed: " + parsedP.errors.join(" ")); return false; }
-  S = { stock: stock, baseChr: baseChr, dmgBase: parsed.values.slice(), dmg: parsed.values.slice(), hpBase: parsedH.values.slice(), hp: parsedH.values.slice(), defBase: parsedF.values.slice(), def: parsedF.values.slice(), b2: stock.prg[NGROOM_BANK].slice(), b3: stock.prg[NGSONG_BANK].slice(), timelineId: 0x1A, chr: {}, chrBank: 0, chrTile: 0, chrInk: 3, chrStroke: null, undo: [], redo: [], pal: parsedP.tables };
+  var parsedA = parseAreas(stock.prg[NGAREA_BANK]);
+  if (!parsedA.ok) { say("area parse failed: " + parsedA.errors.join(" ")); return false; }
+  S = { stock: stock, baseChr: baseChr, dmgBase: parsed.values.slice(), dmg: parsed.values.slice(), hpBase: parsedH.values.slice(), hp: parsedH.values.slice(), defBase: parsedF.values.slice(), def: parsedF.values.slice(), b2: stock.prg[NGROOM_BANK].slice(), b3: stock.prg[NGSONG_BANK].slice(), timelineId: 0x1A, chr: {}, chrBank: 0, chrTile: 0, chrInk: 3, chrStroke: null, undo: [], redo: [], pal: parsedP.tables, areas: parsedA.areas, fill: stock.prg[NGAREA_BANK].slice(NGAREA_FILL_BLK, NGAREA_FILL_BLK + NGAREA_FILL_N) };
   wireTabs();
   loadNgTab();
   render();
@@ -726,7 +734,7 @@ export async function openNGEditor(a, opts) {
     var ic = el("ngChrImpBtn"); if (ic) ic.onclick = function () { doNgChrImport(); };
   } catch (e) {}
   renderNgImpPrev();
-  say("stats + rooms + spawns + timelines + songs + pal + chr loaded (value-edits only; tags/lengths fixed)");
+  say("stats + rooms + spawns + timelines + songs + pal + areas + chr loaded (value-edits only; tags/lengths fixed)");
   return true;
 }
 export function closeNGEditor() {
@@ -788,4 +796,105 @@ function renderPal() {
   }
   var info = el('ngPalInfo');
   if (info) info.textContent = '204 bytes (12 bg rows + 5 sp rows x 12B; $0F separators driver-filled; row0 = title proven live; save writes bank-0 patches)';
+}
+
+export function ngAreaRowDescs(areas) {
+  var rows = [];
+  for (var i = 0; i < areas.length; i++) {
+    var a = areas[i];
+    rows.push({ area: i, slot: "bg1", v: a.bg1, max: 47 });
+    rows.push({ area: i, slot: "bg2", v: a.bg2, max: 47 });
+    rows.push({ area: i, slot: "bg3", v: a.bg3, max: 47 });
+    rows.push({ area: i, slot: "sp2", v: a.sp2, max: 19 });
+    rows.push({ area: i, slot: "sp3", v: a.sp3, max: 19 });
+    rows.push({ area: i, slot: "fill", v: a.fill, max: 255 });
+  }
+  return rows;
+}
+export function ngAreaPatches(stockBank0, areas, fill) {
+  var out = [];
+  var ser = serializeAreas(areas);
+  var defs = [["bg1", NGAREA_T_BG1], ["bg2", NGAREA_T_BG2], ["bg3", NGAREA_T_BG3], ["sp2", NGAREA_T_SP2], ["sp3", NGAREA_T_SP3], ["fill", NGAREA_T_FILL]];
+  for (var di = 0; di < defs.length; di++) {
+    var ref = stockBank0.slice(defs[di][1], defs[di][1] + NGAREA_N);
+    for (var run of diffRuns(ref, ser[defs[di][0]])) out.push({ bank: NGAREA_BANK, off: defs[di][1] + run.off, bytes: run.bytes });
+  }
+  if (fill) {
+    var fref = stockBank0.slice(NGAREA_FILL_BLK, NGAREA_FILL_BLK + NGAREA_FILL_N);
+    for (var fr of diffRuns(fref, fill)) out.push({ bank: NGAREA_BANK, off: NGAREA_FILL_BLK + fr.off, bytes: fr.bytes });
+  }
+  return out;
+}
+function areaPreviewHex(bank0pool, areas, i) {
+  var p32 = areaPalette32(bank0pool, areas[i]);
+  var s = "";
+  for (var k = 0; k < p32.length; k++) s += hex2(p32[k]);
+  return s;
+}
+function renderAreas() {
+  var tbl = el('ngAreaTbl');
+  if (!tbl || !S || !S.areas) return;
+  while (tbl.firstChild) tbl.removeChild(tbl.firstChild);
+  var head = document.createElement('tr');
+  var hs = ['area', 'bg1', 'bg2', 'bg3', 'sp2', 'sp3', 'fill', 'preview32', 'stock', 'role'];
+  for (var hi = 0; hi < hs.length; hi++) { var th = document.createElement('th'); th.textContent = hs[hi]; head.appendChild(th); }
+  tbl.appendChild(head);
+  var b0 = S.stock.prg[NGAREA_BANK];
+  var offs = { bg1: NGAREA_T_BG1, bg2: NGAREA_T_BG2, bg3: NGAREA_T_BG3, sp2: NGAREA_T_SP2, sp3: NGAREA_T_SP3, fill: NGAREA_T_FILL };
+  var slots = ['bg1', 'bg2', 'bg3', 'sp2', 'sp3', 'fill'];
+  for (var i = 0; i < S.areas.length; i++) {
+    (function (ai) {
+      var tr = document.createElement('tr');
+      var c0 = document.createElement('td'); c0.textContent = String(ai); tr.appendChild(c0);
+      for (var si = 0; si < slots.length; si++) {
+        (function (slot) {
+          var td = document.createElement('td');
+          var inp = document.createElement('input');
+          inp.type = 'text'; inp.size = 4; inp.value = hex2(S.areas[ai][slot]); inp.style.width = '56px';
+          inp.onchange = function () {
+            var v = parseInt(inp.value, 16);
+            var ok = (slot === 'bg1' || slot === 'bg2' || slot === 'bg3') ? isSafeBgIdx(v) : (slot === 'fill' ? isSafeFillByte(v) : isSafeSpIdx(v));
+            if (!ok) { inp.value = hex2(S.areas[ai][slot]); say('range ' + (slot === 'fill' ? 'hi<=8' : (slot[0] === 'b' ? '00-2f' : '00-13'))); return; }
+            pushHist('areas');
+            S.areas[ai][slot] = v;
+            renderAreas();
+          };
+          td.appendChild(inp); tr.appendChild(td);
+        })(slots[si]);
+      }
+      var cp = document.createElement('td'); cp.textContent = areaPreviewHex(b0, S.areas, ai); tr.appendChild(cp);
+      var cs = document.createElement('td');
+      var ss = [];
+      for (var qi = 0; qi < slots.length; qi++) ss.push(hex2(b0[offs[slots[qi]] + ai]));
+      cs.textContent = ss.join(' '); tr.appendChild(cs);
+      var cr = document.createElement('td'); cr.textContent = ngAreaRole(ai); tr.appendChild(cr);
+      tbl.appendChild(tr);
+    })(i);
+  }
+  var ft = el('ngAreaFillTbl');
+  if (ft) {
+    while (ft.firstChild) ft.removeChild(ft.firstChild);
+    var fh = document.createElement('tr');
+    for (var fi = 0; fi < NGAREA_FILL_N; fi++) { var fh2 = document.createElement('th'); fh2.textContent = 'f' + fi; fh.appendChild(fh2); }
+    ft.appendChild(fh);
+    var fr2 = document.createElement('tr');
+    for (var fj = 0; fj < NGAREA_FILL_N; fj++) {
+      (function (k) {
+        var td = document.createElement('td');
+        var inp = document.createElement('input');
+        inp.type = 'text'; inp.size = 4; inp.value = hex2(S.fill[k]); inp.style.width = '56px';
+        inp.onchange = function () {
+          var v = parseInt(inp.value, 16);
+          if (!isSafePalVal(v)) { inp.value = hex2(S.fill[k]); say('range 00-3f'); return; }
+          pushHist('areas fill');
+          S.fill[k] = v;
+          renderAreas();
+        };
+        td.appendChild(inp); fr2.appendChild(td);
+      })(fj);
+    }
+    ft.appendChild(fr2);
+  }
+  var info = el('ngAreaInfo');
+  if (info) info.textContent = '22 areas (F6B5 stager; bg0/sp0/sp1 fixed 0/0/1; bg keyed by $6D, sp/fill by $6E; save writes bank-0 patches)';
 }

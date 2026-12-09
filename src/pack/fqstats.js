@@ -28,10 +28,13 @@
 //   frame, det x2, trap-free.
 // - Damage knob (fq_enemy_dmg, default 1 = stock single DEC): stock parity
 //   trap-free det x2 pinned on $11 + $030D (walk-tape R/U: enemy HP $030D
-//   identical for dmg 1/3/6, so the 6x DEC hook never fires here). Kill-timing
-//   needs a bullet-hit encounter (walk reaches wave enemies T1/T2 -- Up kills
-//   $E1/$236 to 0, Right wounds to 1 -- but player bullets never connect on
-//   this tape, so no DEC; hook is live-ready).
+//   identical for dmg 1/3/6, so the 6x DEC hook never fires here). A-hold
+//   (cf5c_a: Right+A 600-1500 then A, 1600f) and hunt-tape 6000f (varied
+//   dirs + A combos: $030D frozen, $236 2->0 by f4000, $11 3->1) also give
+//   dmg1/6-identical slots: no overworld input fires DEC. Kill-timing needs
+//   a maze/door-entry bullet-hit encounter (walk reaches wave enemies T1/T2
+//   -- Up kills $E1/$236 to 0, Right wounds to 1 -- but player bullets never
+//   connect on any overworld tape, so no DEC; hook is live-ready).
 // - Player HP/lives: OPEN ($58 REJECTED as player HP 2026-12-10: it is
 //   map-loader $50+X tile&3 data, bank7 E004/E05C: A=(ROM map byte via
 //   (E4/E5 pointer)+Y through BC00 table)&3 -> WR(0x50+X). Live: 0->3 at

@@ -112,5 +112,28 @@ ck(eDmg.trap === 0 && eDmg.trace.every((v, i) => v === r1.trace[i]), "live-dmg3-
 ck(eDmg.slots900 && r1.slots900 && eDmg.slots900.every((v, i) => v === r1.slots900[i]), "live-dmg3-slots900-parity");
 const eDmg6 = await runTrace(ex => ex.fq_stats_set_dmg(6), 951);
 ck(eDmg6.trap === 0 && eDmg6.slots900.every((v, i) => v === r1.slots900[i]), "live-dmg6-slots900-parity");
+// A-hold attack (cf5c_a: Right+A then A, 1600f): still no DEC on the overworld.
+async function runAtk(setup, K) {
+  let inst;
+  const tape = [[0, 0], [60, 8], [72, 0], [200, 8], [212, 0], [400, 8], [412, 0], [600, 81], [1500, 1]];
+  const padAt = f => { let v = 0; for (const [ff, pp] of tape) if (f >= ff) v = pp; return v; };
+  const pr = await WebAssembly.instantiate(bytes, { env: { host_frame: f => {
+    inst.exports.fq_set_pad(padAt(f));
+    if (f + 1 >= K) throw new Error("STOP");
+  } } });
+  inst = pr.instance; const ex = inst.exports;
+  const m = () => new Uint8Array(ex.memory.buffer);
+  m().set(prg, ex.fq_stage_ptr()); ex.fq_load_prg();
+  m().set(rom.slice(16 + 131072, 16 + 262144), ex.fq_stage_ptr()); ex.fq_load_chr();
+  ex.fq_stats_reset();
+  if (setup) setup(ex);
+  try { ex.fq_boot(); } catch (e) { if (e.message !== "STOP") throw e; }
+  const slots = []; for (let a = 0x30D; a < 0x30D + 16; a++) slots.push(ex.fq_ram_rd(a));
+  return { trap: ex.fq_trap_flag(), slots };
+}
+const a1 = await runAtk(null, 1601);
+const a6 = await runAtk(ex => ex.fq_stats_set_dmg(6), 1601);
+ck(a1.trap === 0 && a6.trap === 0, "live-atk-trap-free");
+ck(a1.slots.every((v, i) => v === a6.slots[i]), "live-atk-dmg1-6-parity", JSON.stringify(a1.slots));
 console.log(fail ? "RESULT FAIL" : "RESULT ALL-GREEN");
 process.exit(fail);

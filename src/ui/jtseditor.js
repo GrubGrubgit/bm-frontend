@@ -2,6 +2,7 @@
 // DOM only inside open/close; pure helpers exported for headless tests.
 import { parseScreens, serializeScreens, setScreenField, JTSS_B7, JTSS_B2, JTSS_B3, JTSS_B7_TABLES, JTSS_B2_OFF, JTSS_B2_COUNT, JTSS_B2F_OFF, JTSS_B2F_COUNT, JTSS_B3_OFF, JTSS_B3_COUNT, JTSS_KEYS } from "../pack/jtsscreens.js";
 import { parseMapTable, serializeMapTable, setMapPtr, isSafeMapPtr, JTSMAP_BANK, JTSMAP_TBL_OFF, JTSMAP_COUNT, JTSMAP_STOCK } from "../pack/jtsmaps.js";
+import { decodeTitleRows, jtsPayloadLoc } from "../pack/jtsstream.js";
 import { parseJtsStats, jtsStatRowDescs, jtsStatKnobs, jtsStatsPatches, jtsStatsDocVals, JTS_STATS_DEF } from "../pack/jtsstats.js";
 import { jtsChrRole, jtsChrBankLabel } from "../pack/jtschr.js";
 import { decodeTile, encodeTile, chrPatchDescs, TILES_PER_BANK4K } from "../pack/chr.js";
@@ -15,8 +16,8 @@ import { chrImportBankLabel } from "./editor.js";
 let api = null;
 let S = null;
 const JTS_UI_KEY = "jts-chr-ui";
-export function snapJtsState(st) { return { entries: structuredClone(st.entries), chr: structuredClone(st.chr), pal: structuredClone(st.pal), songs: structuredClone(st.songs), maps: structuredClone(st.maps), stats: st.stats ? Object.assign({}, st.stats) : { hp: 15, lives: 3, dmg: -1, heal: 2, dmg4: 4 } }; }
-export function restoreJtsState(st, snap) { st.entries = snap.entries; st.chr = snap.chr; st.pal = snap.pal; st.songs = snap.songs; st.maps = snap.maps; st.stats = (snap.stats) ? Object.assign({}, snap.stats) : { hp: 15, lives: 3, dmg: -1, heal: 2, dmg4: 4 }; }
+export function snapJtsState(st) { return { entries: structuredClone(st.entries), chr: structuredClone(st.chr), pal: structuredClone(st.pal), songs: structuredClone(st.songs), maps: structuredClone(st.maps), stats: st.stats ? Object.assign({}, st.stats) : { hp: 15, lives: 3, dmg: -1, heal: 2, dmg4: 4 }, jtsData: st.jtsData ? st.jtsData.slice() : st.jtsData, jtsOff: st.jtsOff | 0, jtsRow: st.jtsRow | 0, jtsCol: st.jtsCol | 0 }; }
+export function restoreJtsState(st, snap) { st.entries = snap.entries; st.chr = snap.chr; st.pal = snap.pal; st.songs = snap.songs; st.maps = snap.maps; st.stats = (snap.stats) ? Object.assign({}, snap.stats) : { hp: 15, lives: 3, dmg: -1, heal: 2, dmg4: 4 }; st.jtsData = snap.jtsData ? snap.jtsData.slice() : snap.jtsData; st.jtsOff = snap.jtsOff | 0; st.jtsRow = snap.jtsRow | 0; st.jtsCol = snap.jtsCol | 0; }
 function pushJtsHist(label) {
   if (!S) return;
   try { S.undo.push({ label, snap: snapJtsState(S) }); if (S.undo.length > 60) S.undo.shift(); S.redo.length = 0; S.chrStroke = null; } catch (e) {}
@@ -72,6 +73,91 @@ export function jtsMapsPatches(stockBank4, editedEntries) {
   var out = [];
   for (var run of diffRuns(ref, ser)) out.push({ bank: JTSMAP_BANK, off: JTSMAP_TBL_OFF + run.off, bytes: run.bytes });
   return out;
+}
+export function jtsBank0Patches(stockBank0, edited) {
+  var out = [];
+  if (!(edited instanceof Uint8Array) || edited.length !== 16384) return out;
+  if (!(stockBank0 instanceof Uint8Array) || stockBank0.length !== 16384) return out;
+  for (var run of diffRuns(stockBank0, edited)) out.push({ bank: 0, off: run.off, bytes: run.bytes });
+  return out;
+}
+function renderJtsMapDec() {
+  var cv = el("jtsMapDec");
+  var info = el("jtsMapsDecInfo");
+  if (!cv) return;
+  if (!S || !S.jtsData || !S.stock || !S.baseChr) { if (info) info.textContent = "decoded view needs stock ROM"; return; }
+  var dec = decodeTitleRows(S.jtsData);
+  if (!dec || !dec.ok) { if (info) info.textContent = "decode failed: " + ((dec && dec.errors.join(" ")) || "?"); return; }
+  var chr0 = null;
+  try { chr0 = chrBankBytes(S.baseChr, 0); } catch (e) { chr0 = null; }
+  cv.width = 256; cv.height = 240;
+  var ctx = cv.getContext("2d");
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 256, 240);
+  for (var r = 0; r < 30; r++) {
+    var row = dec.rows[r];
+    for (var c = 0; c < 32; c++) {
+      var t = row[c] & 255;
+      if (chr0) {
+        var px = decodeTile(chr0, t * 16);
+        var tx = c * 8, ty = r * 8;
+        for (var y = 0; y < 8; y++) for (var x = 0; x < 8; x++) {
+          var g = px[y * 8 + x] & 3;
+          var v = g === 0 ? 0 : (g === 1 ? 85 : (g === 2 ? 170 : 255));
+          ctx.fillStyle = "rgb(" + v + "," + v + "," + v + ")";
+          ctx.fillRect(tx + x, ty + y, 1, 1);
+        }
+      } else {
+        ctx.fillStyle = "rgb(" + t + "," + t + "," + t + ")";
+        ctx.fillRect(c * 8, r * 8, 8, 8);
+      }
+    }
+  }
+  var sr = (S.jtsRow | 0), sc = (S.jtsCol | 0);
+  if (sr >= 0 && sr < 30 && sc >= 0 && sc < 32) {
+    ctx.strokeStyle = "#ff0"; ctx.lineWidth = 2;
+    ctx.strokeRect(sc * 8 - 1, sr * 8 - 1, 10, 10);
+  }
+  if (info) info.textContent = "title decoded 32x30 R2 (CHR0 grayscale; bank0 live; yellow = selected cell)";
+}
+function jtsMapDecPick(ev) {
+  if (!S || !S.jtsData) return;
+  var cv = el("jtsMapDec");
+  if (!cv) return;
+  var r;
+  try { r = cv.getBoundingClientRect(); } catch (e) { return; }
+  if (!r || !r.width || !r.height) return;
+  var c = Math.floor((ev.clientX - r.left) / r.width * 32);
+  var rr = Math.floor((ev.clientY - r.top) / r.height * 30);
+  if (c < 0 || c > 31 || rr < 0 || rr > 29) return;
+  S.jtsRow = rr; S.jtsCol = c;
+  var loc = null;
+  try { loc = jtsPayloadLoc(S.jtsData, rr, c); } catch (e) {}
+  if (loc) S.jtsOff = loc.winOff;
+  say("title r" + rr + " c" + c + (loc ? (" bank0 0x" + loc.winOff.toString(16)) : ""));
+  renderJtsMaps();
+}
+function jtsMapSetFromInputs() {
+  if (!S || !S.jtsData) return;
+  var offEl = el("jtsMapOff");
+  var valEl = el("jtsMapVal");
+  var off = offEl ? parseInt(String(offEl.value).trim(), 16) : NaN;
+  var v = valEl ? parseInt(String(valEl.value).trim(), 16) : NaN;
+  if (!(off >= 0 && off < 16384)) { say("bank0 off range 0000-3fff"); renderJtsMaps(); return; }
+  if (!(v >= 0 && v <= 255)) { say("val range 00-ff"); renderJtsMaps(); return; }
+  if ((S.jtsData[off] & 255) === v) { S.jtsOff = off; renderJtsMaps(); return; }
+  pushJtsHist("maps-bank0");
+  S.jtsData[off] = v;
+  S.jtsOff = off;
+  var found = null;
+  try {
+    for (var rr = 0; rr < 30 && !found; rr++) for (var cc = 0; cc < 32; cc++) {
+      var loc = jtsPayloadLoc(S.jtsData, rr, cc);
+      if (loc && loc.winOff === off) { found = { r: rr, c: cc }; break; }
+    }
+  } catch (e) {}
+  if (found) { S.jtsRow = found.r; S.jtsCol = found.c; }
+  renderJtsMaps();
+  say("bank0 0x" + off.toString(16) + " = 0x" + ("0" + v.toString(16)).slice(-2));
 }
 export function jtsChrPatches(stockChr, baseChr, chrEdits) {
   const out = [];
@@ -171,7 +257,13 @@ function renderJtsMaps() {
     })(S.maps[i]);
   }
   var info = el("jtsMapsInfo");
-  if (info) info.textContent = "L8AD9 9 stream bases (8000-bfff): entry2 925B boot-A live (diff 2), entry0 inert; tile commands after palette section OPEN, canvas deferred";
+  if (info) info.textContent = "R2 title stream-program (bank0 live): 30 rows bottom-up NT0 + NT1 mirror; one record byte feeds two rows; bank0 00-ff data-safe; click decoded canvas selects source; set byte edits bank0; save writes prg bank0 patches.";
+  try {
+    var _off = el("jtsMapOff"); if (_off && document.activeElement !== _off) _off.value = "0x" + ((S.jtsOff | 0) & 16384 - 1).toString(16);
+    var _val = el("jtsMapVal"); if (_val && S.jtsData && document.activeElement !== _val) _val.value = ("0" + (S.jtsData[(S.jtsOff | 0) & 16383] & 255).toString(16)).slice(-2);
+    var _si = el("jtsMapSelInfo"); if (_si && S.jtsData) { var _loc = null; try { _loc = jtsPayloadLoc(S.jtsData, S.jtsRow | 0, S.jtsCol | 0); } catch (e) {} _si.textContent = "r" + (S.jtsRow | 0) + " c" + (S.jtsCol | 0) + " bank0 0x" + (((S.jtsOff | 0) & 16383).toString(16)) + (_loc ? (" cmd 0x" + ("0" + (_loc.cmd & 255).toString(16)).slice(-2) + " win 0x" + _loc.win.toString(16) + " y" + _loc.y + " mate r" + _loc.mateRow) : ""); }
+  } catch (e) {}
+  try { renderJtsMapDec(); } catch (e) { var _di = el("jtsMapsDecInfo"); if (_di) _di.textContent = "decoded view error: " + ((e && e.message) || e); }
 }
 function renderJtsStats() {
   var tbl = el("jtsStatsTbl");
@@ -322,7 +414,7 @@ function jtsChrTilePaint(ev) {
   renderJtsChr();
   updateJtsHistBtns();
 }
-export function buildJtsDoc(stock, entries, chr, baseChr, name, pal, songs, maps, stats) {
+export function buildJtsDoc(stock, entries, chr, baseChr, name, pal, songs, maps, stats, jtsData) {
   if (!stock) throw new Error("no stock pack (pick a ROM first)");
   const ser = serializeScreens({ entries: entries });
   const b7 = stock.prg[JTSS_B7], b2 = stock.prg[JTSS_B2], b3 = stock.prg[JTSS_B3];
@@ -332,6 +424,7 @@ export function buildJtsDoc(stock, entries, chr, baseChr, name, pal, songs, maps
   if (pal) { for (const r of jtsPalPatches({ b1: stock.prg[JTPAL_B1], b4: stock.prg[JTPAL_B4], b7: stock.prg[JTPAL_B7] }, pal)) patches.push(makePatch("prg", r.bank, r.off, r.bytes)); }
   if (songs && songs.ok) { for (const r of songsPatches(stock.prg[JTSSONG_BANK], songs)) patches.push(makePatch("prg", r.bank, r.off, r.bytes)); }
   if (maps) { for (const r of jtsMapsPatches(stock.prg[JTSMAP_BANK], maps)) patches.push(makePatch("prg", r.bank, r.off, r.bytes)); }
+  if (jtsData && stock.prg[0]) { for (const r of jtsBank0Patches(stock.prg[0], jtsData)) patches.push(makePatch("prg", r.bank, r.off, r.bytes)); }
   if (stats) { for (const r of jtsStatsPatches(stock.prg, stats)) patches.push(makePatch("prg", r.bank, r.off, r.bytes)); }
   const id = newCustomId();
   const statVals = jtsStatsDocVals(stats);
@@ -343,7 +436,7 @@ async function saveAsPack() {
   const nameEl = el("jtsPackName");
   const name = ((nameEl && nameEl.value) || "").trim().slice(0, 80) || ("jts-screens-" + Date.now().toString(36));
   try {
-    const doc = buildJtsDoc(S.stock, S.entries, S.chr, S.baseChr, name, S.pal, S.songs, S.maps, S.stats);
+    const doc = buildJtsDoc(S.stock, S.entries, S.chr, S.baseChr, name, S.pal, S.songs, S.maps, S.stats, S.jtsData);
     if (!doc.patches.length && !doc.stats) { say("no changes to save"); return; }
     await saveCustomPack(doc);
     try { await api.refreshPacks(); } catch (e) {}
@@ -404,7 +497,7 @@ function jtsDocName() {
 async function exportJtsJson() {
   try {
     if (!S || !S.stock) throw new Error("no stock pack (pick a ROM first)");
-    const doc = buildJtsDoc(S.stock, S.entries, S.chr, S.baseChr, jtsDocName(), S.pal, S.songs, S.maps, S.stats);
+    const doc = buildJtsDoc(S.stock, S.entries, S.chr, S.baseChr, jtsDocName(), S.pal, S.songs, S.maps, S.stats, S.jtsData);
     if (!doc.patches.length && !doc.stats) { say("no changes to export"); return; }
     await downloadPackJson(api, doc, "jts-pack");
     say("exported json " + doc.id);
@@ -413,7 +506,7 @@ async function exportJtsJson() {
 async function exportJtsIps() {
   try {
     if (!S || !S.stock) throw new Error("no stock pack (pick a ROM first)");
-    const doc = buildJtsDoc(S.stock, S.entries, S.chr, S.baseChr, jtsDocName(), S.pal, S.songs, S.maps, S.stats);
+    const doc = buildJtsDoc(S.stock, S.entries, S.chr, S.baseChr, jtsDocName(), S.pal, S.songs, S.maps, S.stats, S.jtsData);
     const r = await downloadPackIps(api, doc, "jts-pack");
     if (!r.ok) { say("ips export rejected: " + r.errors.join(" ")); return; }
     if (r.note) say("ips note: " + r.note);
@@ -506,7 +599,7 @@ export async function openJTSEditor(a, opts) {
     }
   } catch (e) {}
   try { const cc = document.getElementById("jtsEditorCtn"); if (cc) cc.hidden = false; } catch (e) {}
-  S = { stock, baseChr, entries: parsed.entries, chr: {}, chrBank: 0, chrTile: 0, chrInk: 3, pal: null, songs: null, maps: parseMapTable(stock.prg[4]).entries, stats: { hp: 15, lives: 3, dmg: -1, heal: 2, dmg4: 4 } };
+  S = { stock, baseChr, entries: parsed.entries, chr: {}, chrBank: 0, chrTile: 0, chrInk: 3, pal: null, songs: null, maps: parseMapTable(stock.prg[4]).entries, stats: { hp: 15, lives: 3, dmg: -1, heal: 2, dmg4: 4 }, jtsData: (stock.prg && stock.prg[0]) ? stock.prg[0].slice() : null, jtsOff: 0x61A, jtsRow: 0, jtsCol: 0 };
   try { const palParsed = parseJtPal(stock.prg[JTPAL_B1], stock.prg[JTPAL_B4], stock.prg[JTPAL_B7]); if (palParsed.ok) S.pal = palParsed.tables; } catch (e) {}
   try { const sngParsed = parseSongs(stock.prg[JTSSONG_BANK]); if (sngParsed.ok) S.songs = sngParsed; } catch (e) {}
   S.undo = []; S.redo = []; S.chrStroke = null;
@@ -527,6 +620,10 @@ export async function openJTSEditor(a, opts) {
   const ic = el("jtsChrImpBtn");
   if (ic) ic.onclick = () => { doJtsChrImport(); };
   renderJtsImpPrev();
+  const md = el("jtsMapDec");
+  if (md) { md.onpointerdown = jtsMapDecPick; md.style.touchAction = "none"; md.style.cursor = "crosshair"; }
+  const msb = el("jtsMapSetBtn");
+  if (msb) msb.onclick = () => { jtsMapSetFromInputs(); };
   const ju = el("jtsUndoBtn");
   if (ju) ju.onclick = () => { if (undoJts()) say("undo"); else say("nothing to undo"); };
   const jr = el("jtsRedoBtn");
@@ -534,7 +631,7 @@ export async function openJTSEditor(a, opts) {
   const rs = el("jtsResetBtn");
   if (rs) rs.onclick = () => {
     const q = parseScreens(stock.prg[JTSS_B2], stock.prg[JTSS_B3], stock.prg[JTSS_B7]);
-    if (q.ok) { S.entries = q.entries; S.maps = parseMapTable(stock.prg[4]).entries; S.chr = {}; S.pal = null; try { const qp = parseJtPal(stock.prg[JTPAL_B1], stock.prg[JTPAL_B4], stock.prg[JTPAL_B7]); if (qp.ok) S.pal = qp.tables; } catch (e) {} S.songs = null; try { const qs = parseSongs(stock.prg[JTSSONG_BANK]); if (qs.ok) S.songs = qs; } catch (e) {} S.stats = { hp: 15, lives: 3, dmg: -1, heal: 2, dmg4: 4 }; S.undo = []; S.redo = []; S.chrStroke = null; render(); say("reset to stock"); }
+    if (q.ok) { S.entries = q.entries; S.maps = parseMapTable(stock.prg[4]).entries; S.chr = {}; S.pal = null; try { const qp = parseJtPal(stock.prg[JTPAL_B1], stock.prg[JTPAL_B4], stock.prg[JTPAL_B7]); if (qp.ok) S.pal = qp.tables; } catch (e) {} S.songs = null; try { const qs = parseSongs(stock.prg[JTSSONG_BANK]); if (qs.ok) S.songs = qs; } catch (e) {} S.stats = { hp: 15, lives: 3, dmg: -1, heal: 2, dmg4: 4 }; S.jtsData = (stock.prg && stock.prg[0]) ? stock.prg[0].slice() : null; S.jtsOff = 0x61A; S.jtsRow = 0; S.jtsCol = 0; S.undo = []; S.redo = []; S.chrStroke = null; render(); say("reset to stock"); }
   };
   const cbs = el("jtsChrBank");
   if (cbs) cbs.onchange = () => { S.chrBank = cbs.value | 0; S.chrTile = 0; saveJtsUi(); renderJtsChr(); };

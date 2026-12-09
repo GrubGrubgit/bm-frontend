@@ -8,6 +8,7 @@
 // (3) custom-pack save path e2e (overlay apply carries table bytes).
 import { readFileSync } from 'fs';
 import { parseMapTable, serializeMapTable, setMapPtr, isSafeMapPtr, mapTableRegion, JTSMAP_BANK, JTSMAP_TBL_OFF, JTSMAP_COUNT, JTSMAP_STOCK } from '../src/pack/jtsmaps.js';
+import { decodeTitleRows, goldRowsEqual, jtsBandBase, jtsRowAddr, jtsCmdPtr, jtsWindow, jtsAttrAddr, JTSSTR_SE, JTSSTR_SC, JTSSTR_DB, JTSSTR_ROWS, JTSSTR_ROWBASE, JTSSTR_TITLE_ATTRS } from '../src/pack/jtsstream.js';
 import { validateCustomPack, applyOverlay, makePatch } from '../src/pack/overlay.js';
 const FE = process.cwd();
 const rom = new Uint8Array(readFileSync(FE + '/build/jts-rom.nes'));
@@ -78,5 +79,45 @@ const doc = { customVersion: 1, id: 'c-jtsmaps-test', name: 'jtsmaps', baseCrc: 
 ck('doc validates', validateCustomPack(doc).ok);
 const over = applyOverlay(built.pack, doc);
 ck('overlay applies', over.ok && over.pack.prg[4][0x0ADD] === prg0[4 * 16384 + 0x0AE1]);
+// R2: title-screen stream-program decoder (src/pack/jtsstream.js) + live title pins.
+// Ground truth: jts-map-probe.wasm v5 (band/cmd/read/PPU log, 990/990 payload
+// + 30/30 row parity, trap-free + det x2). Pads: tools/jts-title-pads.b64.
+const b0 = prg0.slice(0, 16384);
+ck('r2 consts', JTSSTR_SE === 0x8390 && JTSSTR_SC === 0x8010 && JTSSTR_DB === 0x8570 && JTSSTR_ROWS === 30 && JTSSTR_ROWBASE === 0x23A0);
+ck('r2 bandbase', jtsBandBase(0) === 56 && jtsBandBase(1) === 56 && jtsBandBase(2) === 48 && jtsBandBase(26) === 0 && jtsBandBase(29) === 0);
+ck('r2 rowaddr', jtsRowAddr(0) === 0x23A0 && jtsRowAddr(29) === 0x2000 && jtsAttrAddr(29) === 0x23F8 && jtsAttrAddr(0) === 0x23C0);
+ck('r2 cmdptr', jtsCmdPtr(0x59) === 0x84F4 && jtsCmdPtr(0x5A) === 0x84F8 && jtsCmdPtr(0) === 0x8390);
+ck('r2 window', jtsWindow(0x2A) === 0x8618 && jtsWindow(0x2B) === 0x861C && jtsWindow(0x2C) === 0x8620 && jtsWindow(0x2D) === 0x8624);
+const dec0 = decodeTitleRows(b0);
+ck('r2 decode ok', dec0.ok && dec0.rows.length === 30);
+ck('r2 golden rows', goldRowsEqual(dec0.rows));
+ck('r2 attrs', JTSSTR_TITLE_ATTRS.length === 30 && JTSSTR_TITLE_ATTRS[0] === '0000000000000000' && JTSSTR_TITLE_ATTRS[4] === '0a0a0a0a0a0a0a0a');
+const titlePads = Buffer.from(readFileSync('tools/jts-title-pads.b64', 'utf8').trim(), 'base64');
+ck('r2 pads-312', titlePads.length === 312);
+async function runTitle(pb) {
+  const inst = (await WebAssembly.instantiate(bytes, { env: { host_frame: (f) => { if (f + 1 >= 312) throw new Error('STOP'); } } })).instance;
+  const ex = inst.exports;
+  const mem = new Uint8Array(ex.memory.buffer);
+  mem.set(titlePads, ex.jts_tape_ptr());
+  mem.set(pb, ex.jts_stage_ptr()); ex.jts_load_prg();
+  mem.set(chr, ex.jts_stage_ptr()); ex.jts_load_chr();
+  try { ex.jts_boot(); } catch (e) { if (e.message !== 'STOP') throw e; }
+  ex.jts_snap();
+  const sp = ex.jts_stage_ptr();
+  return { snap: Buffer.from(new Uint8Array(ex.memory.buffer).slice(sp, sp + 4160)), trap: ex.jts_trap_flag() };
+}
+const t0 = await runTitle(prg0);
+let vbad = 0;
+for (let r = 0; r < 30; r++) { const a = 0x23A0 - r * 0x20; for (let k = 0; k < 32; k++) if (t0.snap[2048 + a - 0x2000 + k] !== dec0.rows[r][k]) vbad++; }
+ck('r2 live vram parity', t0.trap === 0 && vbad === 0, 'bad=' + vbad);
+const t02 = await runTitle(prg0);
+ck('r2 title det-x2', ndiff(t0.snap, t02.snap) === 0);
+const pR2A = prg0.slice(); pR2A[0x61A] = 0x81;
+const tA = await runTitle(pR2A), tA2 = await runTitle(pR2A);
+ck('r2 payload edit live', tA.trap === 0 && tA.snap[2048 + 0x3A0] === 0x81 && ndiff(t0.snap, tA.snap) > 0);
+ck('r2 payload edit det', ndiff(tA.snap, tA2.snap) === 0);
+const pR2B = prg0.slice(); pR2B[0x50] = 0x03;
+const tB = await runTitle(pR2B);
+ck('r2 inert edit', tB.trap === 0 && ndiff(t0.snap, tB.snap) === 0);
 console.log(fail ? 'RESULT FAIL' : 'RESULT ALL-GREEN');
 process.exit(fail);

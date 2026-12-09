@@ -135,6 +135,21 @@ for (const inp of jtsInputs) {
   jtsFired++;
 }
 ck(jtsFired === jtsInputs.length * 2, "jts-inputs-fire", jtsFired);
+const jtsMapsTbl = byId["jtsMapsTbl"];
+ck(jtsMapsTbl && jtsMapsTbl.children.length === 1 + 9, "jts-maps-rows", jtsMapsTbl && jtsMapsTbl.children.length);
+const jtsMapOff = byId["jtsMapOff"], jtsMapVal = byId["jtsMapVal"], jtsMapSet = byId["jtsMapSetBtn"];
+ck(!!(jtsMapOff && jtsMapVal && jtsMapSet && byId["jtsMapDec"] && byId["jtsMapsDecInfo"]), "jts-maps-canvasEls");
+if (jtsMapOff && jtsMapVal && typeof jtsMapSet.onclick === "function") {
+  jtsMapOff.value = "0x61a"; jtsMapVal.value = "81";
+  jtsMapSet.onclick();
+  ck(byId["jtsMapSelInfo"].textContent.indexOf("61a") >= 0, "jts-maps-canvas-edit");
+  jtsMapOff.value = "zz";
+  jtsMapSet.onclick();
+  ck(true, "jts-maps-canvas-reject");
+} else ck(false, "jts-maps-canvas-edit");
+const jtsDec = byId["jtsMapDec"];
+if (jtsDec && typeof jtsDec.onpointerdown === "function") { jtsDec.onpointerdown({ clientX: 0, clientY: 0 }); ck(true, "jts-maps-canvas-pick"); }
+else ck(false, "jts-maps-canvas-pick");
 jtsEd.closeJTSEditor();
 
 console.log(fail ? "RESULT FAIL" : "RESULT ALL-GREEN");

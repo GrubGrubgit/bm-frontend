@@ -9,10 +9,24 @@
 //   b0 fill 0x02 distinct 256 ascii 0.47 top 02/01/38/00/20;
 //   b1 fill 0x25 distinct 195 ascii 0.59 top 25/02/00/1D/22;
 //   b2 fill 0x26 distinct 252 ascii 0.72 top 26/00/4D/4E/4C.
-// - Decoder (row opcodes + fills vs tracer PPU capture) is OPEN (R2);
-//   canvas v1 SHIPPED (raw 128x128 byte view, fully editable). v1 scope:
-//   editing + census pins (same bar as NG rooms v1: table bytes,
-//   live trap-free + determinism x2, e2e save path).
+// - Decoder R2 SHIPPED 2026-12-12 (fqMapDecodeByte below; proven live with
+//   fq-map-probe.wasm on the TAS-head route, statpay/fqMapVerify.txt):
+//   each map byte b -> 2x2 metatile, top row (T0,T1), bottom row (T2,T3).
+//   Pair table lives in the SAME bank under view at file offset 0x3800:
+//     recBase = 0x3800 + (b>>6)*256 + (b&63)*4; tiles = bank[recBase+k].
+//   (2888/2888 probe tile events match bank 0's window; $B800-$BBFF is the
+//   switchable PRG window so the table travels with the viewed bank. Map
+//   rows brute-force-located in bank 0, e.g. the f509 decode row at b0+0x1c20.)
+//   Quadrant nibble = BC00[b]&3 from fixed PRG bank 7
+//   (file off 7*16384+0x3C00+b; straight table lookup, no branches).
+//   Screen placement (probe PPUADDR tag + phase lock, 57 row flushes):
+//   even PPU rows render T0T1 halves, odd rows T2T3 halves; consecutive
+//   loads alternate halves (E1 bit0/bit1 toggles in E004/E05C). The static
+//   bank view shows every byte's full 2x2 (checked against live vram:
+//   f600/f850 $30 rows hit vram nt1 verbatim, e.g. nt1+608 row 19).
+//   Pixels: gameplay bg CHR = 4KB bank 29 (live snap chr1=29, PPUCTRL
+//   bg=$1000) + area1 bg palette (live-verified identical to the snap
+//   vram palette at f600/f850/f2150/f2399). JTS maps still raw (own RE).
 // Safety: maze bytes are DATA for the bank6/7 decoder, never executed.
 // Any byte value 0-255 is data-safe at the CPU level (bad rows render
 // garbage but cannot trap the interpreter path; proven live below).
@@ -80,4 +94,17 @@ export function setMapByte(bank, off, val) {
 }
 export function mapBankRegion(bank) {
   return bank.slice();
+}
+
+export const FQMAP_PAIR_OFF = 0x3800;
+export const FQMAP_BC00_BANK = 7;
+export const FQMAP_BC00_OFF = 0x3C00;
+export const FQMAP_BG_CHR4K = 29;
+export function fqMapDecodeByte(viewBank, bc00, b) {
+  b &= 255;
+  const o = FQMAP_PAIR_OFF + ((b >> 6) << 8) + ((b & 63) * 4);
+  return {
+    quad: bc00[b] & 3,
+    tiles: [viewBank[o] | 0, viewBank[o + 1] | 0, viewBank[o + 2] | 0, viewBank[o + 3] | 0],
+  };
 }

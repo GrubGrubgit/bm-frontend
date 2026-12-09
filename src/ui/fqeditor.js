@@ -3,12 +3,12 @@
 import { parseWaves, serializeWaves, setGroupType, setGroupAge, parseWaveList, serializeWaveList, setListEntry, isSafeListValue, fqwRoutinePtr, FQW_BANK, FQW_GROUP_BOUNDS, FQW_LIST_BANK, FQW_LIST_OFF, FQW_LIST_COUNT } from "../pack/fqwaves.js";
 import { parsePalettes, isSafePalVal, FQPAL_BANK } from "../pack/fqpal.js";
 import { parseEntities, setEntityId, layoutBytes, FQENT_BANK } from "../pack/fqentities.js";
-import { parseMaps, setMapByte, isSafeMapByte, FQMAP_BANKS, FQMAP_BANK_LEN, FQMAP_FILL } from "../pack/fqmaps.js";
+import { parseMaps, setMapByte, isSafeMapByte, FQMAP_BANKS, FQMAP_BANK_LEN, FQMAP_FILL, fqMapDecodeByte, FQMAP_BG_CHR4K } from "../pack/fqmaps.js";
 import { parseFqStats, fqStatRowDescs, fqStatKnobs, fqStatsPatches, fqStatsDocVals, fqSiteKey, fqParseSiteKey, fqSpawnSites, FQ_STATS_DEF } from "../pack/fqstats.js";
 import { parseSongs, songBytes, setSongByte, songsPatches, dmcPtr, dmcRecord, referencedSongIds, FQSONG_BANK, FQSONG_COUNT, FQDMC_COUNT, FQSONG_SITES } from "../pack/fqsongs.js";
 import { fqChrRole, fqChrBankLabel } from "../pack/fqchr.js";
 import { decodeTile, encodeTile, chrPatchDescs, TILES_PER_BANK4K } from "../pack/chr.js";
-import { chrBankBytes } from "../pack/tiles.js";
+import { chrBankBytes, NES_PALETTE } from "../pack/tiles.js";
 import { makePatch, newCustomId, diffRuns } from "../pack/overlay.js";
 import { saveCustomPack } from "../pack/store.js";
 import { packIpsResult, downloadPackJson, downloadPackIps } from "../pack/exportdl.js";
@@ -701,6 +701,49 @@ function renderFqEntities() {
 function fqMapGray(v) {
   return "rgb(" + v + "," + v + "," + v + ")";
 }
+function hexRgb2(h) { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; }
+function renderFqMapDec() {
+  var cv = el("fqMapDec");
+  var info = el("fqMapsDecInfo");
+  if (!cv || !S || !S.maps || !S.stock || !S.stock.prg || !S.stock.prg[7] || !S.baseChr) { if (info) info.textContent = "decoded view needs stock ROM + CHR"; return; }
+  var bank = (S.mapBank | 0);
+  if (!(bank >= 0 && bank <= 2)) bank = 0;
+  var data = S.maps[bank];
+  if (!data || data.length !== 16384) { if (info) info.textContent = "decoded view: no bank"; return; }
+  var bc00 = S.stock.prg[7].subarray(0x3C00, 0x3D00);
+  var chr4k = null;
+  try { chr4k = chrBankBytes(S.baseChr, FQMAP_BG_CHR4K); } catch (e) { chr4k = null; }
+  if (!chr4k) { if (info) info.textContent = "decoded view: CHR bank 29 unavailable"; return; }
+  var pal = (S.pal && S.pal.area1) ? S.pal.area1.slice(0, 16) : [15, 7, 23, 55, 15, 0, 28, 32, 15, 9, 24, 23, 15, 0, 16, 32];
+  var nes = NES_PALETTE.map(hexRgb2);
+  var off = (S.mapOff | 0) & 16383;
+  var cx = off % 128, cy = Math.floor(off / 128);
+  var x0 = Math.max(0, Math.min(112, cx - 8)), y0 = Math.max(0, Math.min(112, cy - 8));
+  cv.width = 256; cv.height = 256;
+  var ctx = cv.getContext("2d");
+  var img = ctx.createImageData(256, 256);
+  for (var by = 0; by < 16; by++) for (var bx = 0; bx < 16; bx++) {
+    var bo = (y0 + by) * 128 + (x0 + bx);
+    var dec = fqMapDecodeByte(data, bc00, data[bo]);
+    for (var ty = 0; ty < 2; ty++) for (var tx = 0; tx < 2; tx++) {
+      var tp = decodeTile(chr4k, dec.tiles[ty * 2 + tx] * 16);
+      for (var py = 0; py < 8; py++) for (var px = 0; px < 8; px++) {
+        var pv = tp[py * 8 + px];
+        var ci = pal[(dec.quad * 4 + pv) & 15] & 63;
+        var c = nes[ci];
+        var o = (((by * 2 + ty) * 8 + py) * 256 + ((bx * 2 + tx) * 8 + px)) * 4;
+        img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255;
+      }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.lineWidth = 1;
+  for (var g = 0; g <= 256; g += 16) { ctx.beginPath(); ctx.moveTo(g + 0.5, 0); ctx.lineTo(g + 0.5, 256); ctx.stroke(); ctx.beginPath(); ctx.moveTo(0, g + 0.5); ctx.lineTo(256, g + 0.5); ctx.stroke(); }
+  var mx = cx - x0, my = cy - y0;
+  ctx.strokeStyle = "#ff0"; ctx.lineWidth = 2;
+  ctx.strokeRect(mx * 16 - 1, my * 16 - 1, 18, 18);
+  if (info) info.textContent = "decoded 16x16 bytes b" + bank + " +0x" + ((y0 * 128 + x0).toString(16)) + ": 2x2 metatiles (top=T0T1), CHR29 + area1 pal, quad=tint sub-palette; yellow = selected byte";
+}
 function renderFqMaps() {
   var bank = (S && S.mapBank) | 0;
   if (!(bank >= 0 && bank <= 2)) bank = 0;
@@ -735,6 +778,7 @@ function renderFqMaps() {
       ctx.strokeRect(mx - 0.5, my - 0.5, 2, 2);
     } catch (e) {}
   }
+  try { renderFqMapDec(); } catch (e) { var di = el("fqMapsDecInfo"); if (di) di.textContent = "decoded view error: " + (e && e.message); }
   var offInp = el("fqMapOff");
   if (offInp && document.activeElement !== offInp) offInp.value = "0x" + ((S ? S.mapOff : 0) | 0).toString(16);
   var valInp = el("fqMapVal");
@@ -772,7 +816,7 @@ function renderFqMaps() {
     })(rows[ri]);
   }
   var info = el("fqMapsInfo");
-  if (info) info.textContent = "maze banks 0-2 raw byte view (128x128 grayscale = byte value; decoder R2 open): b0 0x2000 live (diff 6), b2 fill inert; any byte 00-ff data-safe; click canvas to select, set byte to edit; save writes prg patches";
+  if (info) info.textContent = "maze banks 0-2 raw byte view (128x128 grayscale = byte value): b0 0x2000 live (diff 6), b2 fill inert; any byte 00-ff data-safe; click canvas to select, set byte to edit; save writes prg patches. Decoded 2x2-metatile viewport below (R2: pair table + BC00 quads, CHR29 + area1 pal).";
 }
 function fqMapPick(ev) {
   if (!S || !S.maps) return;

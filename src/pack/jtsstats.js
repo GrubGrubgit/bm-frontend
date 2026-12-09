@@ -37,13 +37,15 @@
 //   heal hook is live-ready. Stock wander DOES lose lives live (15/3 ->
 //   9/3 -> 3/3 -> 15/2 -> 15/1 -> lives 0 with B0=0x80 death flag, then the
 //   unlifted game-over path traps ~f14602). Sibling B1 path
-//   ($18==0x22 -> LE82C B1+0x10 clamp 3F)
-//   is UNHOOKED (stock-only). B1 NARROWED 2026-12-10: init 63 (max) at
-//   f400 on confirm-tape, stays 63 through f6000 across R/L/U/D/wander/
-//   shootA/shootB (so +16 pickup is a no-op when maxed); readers are
-//   b1 974C/97A6 (AND 3F / ADC 1), b6 84C0 (B1==0 -> B8=0), b6 8E20
-//   (B1 vs $00 compare), b7 C403 (B1 sign/zero -> LC444). Consistent with
-//   weapon-power/energy 0-63, but consumption path not yet observed live.
+//   ($18==0x22 -> LE82C B1+0x10 clamp 3F) is UNHOOKED (stock-only).
+//   B1 = BURST METER (later-stage multispawn budget), PROVEN live + static
+//   2026-12-10: spender is lifted b6 8E20 (STA $00 / B1==0-noreturn /
+//   B1 = B1-$00, B8=0 on equality), single lifted caller 84DD passes A=2
+//   (multispawn burst), so each burst costs 2; gate 84C0 (B1==0 -> B8=0,
+//   bursts off); refills DB4A ($BD==0 -> 63) + LE82C (+16). Live on TAS
+//   replay: 63 (init) -> 57 @f1000 -> 33/7/3 @2k/4k/6k (det x2), 3 @27k;
+//   B2/B3 stay 63; confirm-tape never bursts (B1=63 throughout, so the
+//   +16 pickup is a no-op there). Readers b1 974C/97A6, b7 C403.
 //   06AE INC block is unlifted (ROM bytes only).
 // - Other-stage: 6x unlifted LDA $B0/SEC/SBC #$04/STA $B0 (E9 operands b6
 //   152E/1AB3/1B2C/1C46/200E/2F83, all $04) + variable SBC $03 (b6 2D3A) are

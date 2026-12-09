@@ -143,6 +143,39 @@ ck(b1a.trap === 0 && b1b.trap === 0, "live-B1-trap-free");
 ck(JSON.stringify(b1a.vals) === JSON.stringify(b1b.vals), "live-B1-det-x2", JSON.stringify(b1a.vals));
 ck(b1a.vals[420][0] === 63 && b1a.vals[1500][0] === 63, "live-B1-63-maxed", JSON.stringify(b1a.vals));
 ck(b1a.vals[420][1] === 0 && b1a.vals[1500][1] === 13, "live-18-no-pickup-0-13", JSON.stringify(b1a.vals));
+// B1 spender: lifted b6 8E20 (single lifted caller 84DD, A=2 per burst).
+ck(tu.includes("b6_entry_8E20"), "spend-8E20-lifted");
+ck((tu.match(/b6_entry_8E20\(\);/g) || []).length === 1, "spend-single-caller", (tu.match(/b6_entry_8E20\(\);/g) || []).length);
+{ const i = tu.indexOf("b6_entry_8E20();");
+  ck(tu.slice(Math.max(0, i - 700), i).includes("A = 0x02"), "spend-caller-A2"); }
+{ const i = tu.indexOf("b6_entry_8E20(void) {");
+  const end = tu.indexOf("b6_entry_8E39(void) {", i);
+  const body = tu.slice(i, end);
+  ck(body.includes("WR(0xB1, A)") && body.includes("WR(0xB8, A)"), "spend-body-B1-B8-writes");
+  ck(body.includes("RD(0xB1)") && body.includes("RD(0x00)"), "spend-body-B1-minus-00"); }
+// Live B1 drain on TAS prefix (first 1001 frames): 63 -> 57 (3 bursts x 2).
+async function runTas1000() {
+  let inst;
+  const tape = [[0,0],[18,8],[19,0],[31,8],[32,0],[189,8],[190,0],[280,8],[281,0],[307,128],[308,0],[319,128],[325,129],[326,16],[348,144],[351,16],[383,18],[384,16],[388,18],[389,16],[393,18],[394,16],[398,18],[399,16],[435,17],[436,16],[438,18],[439,16],[443,18],[444,16],[448,18],[449,16],[453,18],[454,16],[458,18],[459,16],[463,19],[464,16],[468,18],[469,16],[475,18],[476,16],[535,17],[547,16],[553,18],[554,16],[576,18],[577,16],[581,18],[582,16],[626,17],[627,16],[642,18],[643,16],[647,18],[648,16],[652,18],[653,16],[657,18],[658,16],[662,18],[663,16],[673,17],[674,16],[694,18],[695,16],[698,17],[699,19],[700,17],[704,18],[705,16],[709,18],[710,16],[720,26],[721,0],[744,12],[745,0],[768,16],[769,0],[785,2],[786,0],[787,16],[838,17],[841,16],[866,17],[878,16],[892,18],[893,16],[912,17],[919,16],[942,18],[943,16],[970,17],[973,16],[992,18],[993,16]];
+  const padAt = f => { let v = 0; for (const [ff, pp] of tape) if (f >= ff) v = pp; return v; };
+  const pr = await WebAssembly.instantiate(bytes, { env: { host_frame: f => {
+    inst.exports.jts_set_pad(padAt(f));
+    if (f + 1 >= 1001) throw new Error("STOP");
+  } } });
+  inst = pr.instance; const ex = inst.exports;
+  const m = () => new Uint8Array(ex.memory.buffer);
+  m().set(prg, ex.jts_stage_ptr()); ex.jts_load_prg();
+  m().set(rom.slice(16 + 131072, 16 + 262144), ex.jts_stage_ptr()); ex.jts_load_chr();
+  ex.jts_stats_reset();
+  try { ex.jts_boot(); } catch (e) { if (e.message !== "STOP") throw e; }
+  return { trap: ex.jts_trap_flag(), b1: ex.jts_ram_rd(177), b2: ex.jts_ram_rd(178) };
+}
+const t1 = await runTas1000();
+const t2 = await runTas1000();
+ck(t1.trap === 0 && t2.trap === 0, "live-tas-trap-free");
+ck(t1.b1 === t2.b1, "live-tas-det-x2", t1.b1);
+ck(t1.b1 === 57, "live-tas-B1-57", t1.b1);
+ck(t1.b2 === 63, "live-tas-B2-untouched", t1.b2);
 ck(b1a.counts[0x22] === undefined && b1a.counts[0x28] === undefined && b1a.counts[0x54] === undefined, "live-18-every-frame-no-pickup", JSON.stringify(b1a.counts));
 // Code-lock proof still holds: bulk ROM patches cannot move baked values
 // (they now also cannot move hooked values: hooks read globals, not ROM).

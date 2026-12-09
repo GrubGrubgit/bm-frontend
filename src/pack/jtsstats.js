@@ -69,9 +69,30 @@
 //   but no observable heal results on any probed route. Bit1-setter 883A
 //   fired 1x (tap-fire: 3x at f3288/5080/6872, never within ~1700f of a
 //   bit1-bearing tick); $153==0 at every frame boundary (8000 samples).
-//   NEXT: a route with setter-tick coincidence + sub-max B0 (visible heal).
-//   Probes: statpay jtsProbeTas(+F/+Order/txt, jtstas.json), jtsProbeTick,
-//   jts153(+txt), jts1Ahist(+txt), mkjtsprobe.py, pjts/, jts-probe.wasm
+//   BIT1-CLEARER NAILED 2026-12-11 (probe site9 @ b6_entry_8841, det-x2):
+//   tap-fire 8k: 48 clearer visits on a ~128f cadence INTERLEAVED with the
+//   spawner ticks (~48f before each tick), never immediately pre-tick. On
+//   all 3 setter frames the clearer runs the SAME frame AFTER the setter
+//   (tag8 pre-$19=1 -> tag9 pre-$19=3: eats bit1 before any tick samples
+//   it) - why tap-fire ticks never see bit1. On the TAS route the clearer
+//   NEVER runs in f0-3000 (0 visits), which is why the f400 setter survived
+//   24f to the f424 tick. TAS f0-3000 events: setter f400 (pre-29), A607
+//   f424 (entry $18=35), ticks f479/506/635/673/720/810/847/961/1437
+//   (f635+f847 old-$19=93 -> A5EC branch x2), then steady bit1-less ticks.
+//   FORCED FULL-CHAIN HEAL: NEGATIVE (shipped wasm + jts_ram_wr, tap-fire
+//   K=2000): staging $19|=2 + $0509=0x58 + $050C=2 + B0cap9 every frame
+//   f>400 gives rises=1 (boot artifact only), b0end=9, $18==0x54 / $1A==
+//   0x80 NEVER seen. Wedge bisect on probe: +$0509=0x58 alone stops ALL
+//   task dispatch (n=0, trap-free; $0509 is the dispatcher control), while
+//   +$050C / +B0cap / bit1-only leave ticks running (216-249 ticks/2k).
+//   The full chain is doubly gated: the clearer eats staged bit1, and
+//   $0509 staging wedges dispatch.
+//   NEXT: a route with setter-tick coincidence + sub-max B0 (visible heal);
+//   clearer (8841 via 8BCF task) and E7D2 gates are the blockers to beat.
+//   Probes: statpay jtsProbeTas(+F/+Order9/Tas9/txt, jtstas.json),
+//   jtsProbeTick(+9/txt), jtsBisect, jtsForceHeal(+txt), jtsProbeStaged,
+//   jtsProbeBit1, jts153(+txt), jts1Ahist(+txt), mkjtsprobe.py (sites 1-9),
+//   pjts/, jts-probe.wasm
 //   (probe-only) + jtsForce/jtsForce2/jts1C/jts1E5/jtsStageHeal/jtsRecon
 //   (+jts171/jtsTap2). Stock wander DOES lose lives live (15/3 ->
 //   9/3 -> 3/3 -> 15/2 -> 15/1 -> lives 0 with B0=0x80 death flag, then the

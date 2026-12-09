@@ -39,6 +39,27 @@
 //   go through slot STA refills ($E1/$236 are wave/state, not bullet HP).
 //   Hook is live-ready (statically pinned x6 in TU); a player-bullet-hit
 //   encounter on a $030D-slotted enemy is still open (kill-timing).
+// - Kill-timing deep-dive 2026-12-11 (why the DEC never fires): all 6 DECs
+//   sit in spawn/transition-gated routines (bank-switch trampolines ->
+//   862B/8855/9187/8F1E/96CA/97B7): multi-condition chains (transition regs
+//   $ED/$1A/$F5 + slot flags $0300/$0308/$030F + alive HP). Live guard
+//   census, corridor f600-1500 (180 samples x16 slots): only 9 guard-pass
+//   samples (all X=1, f715-755, HP=0 -> BEQ skip); $0305+1 statically 08
+//   across all 180 => 8658-family NEVER INVOKED here. 96CA-family invoked
+//   (writes $0305+11/12: 65/46 distinct table values) but diverted
+//   ($FF-gate/dead slots, HP static). TAS window f43000-48450: 360
+//   alive+vulnerable G1 samples + 2642 $0300==1&alive 8F1E-shape samples,
+//   yet zero dmg divergence; $10 never flickers to 0-15 => 8865 never runs.
+//   RAM-poke force test (ramBase 149744 via content fingerprint + read-back
+//   verify): single-slot force ($0300=D8/$0308=9C/$030F=01/$030D=03 @X=1,
+//   60f) trap-free, stock-vs-dmg6 ZERO divergence => dispatch never routes
+//   there. Blanket force (all X) traps into unlifted indirect dispatch (b6
+//   84B3 slot-index -> b7 C072 PLA/STA vector -> unreachable): vulnerable
+//   states outside natural flow exceed TU lift coverage. Knob verified
+//   correct-by-construction (reset-then-set ordering, all 6 sites loop on
+//   fq_enemy_dmg). Kill-timing needs a game area/route outside all tested
+//   tapes (buildings/later zones?) or a Mesen differential to rule out a
+//   dispatch lift bug.
 // - Player HP: $4E5 (mirror $4E9), 2 = full (TAS-replay proven 2026-12-10).
 //   Arc: 2->1 f600 zone 0x50 (first blood, forest corridor) -> 1->0 f850
 //   zone 0x30 (death) -> zone 7/mode 0 transit -> inventory 0x56/01 with
@@ -49,17 +70,17 @@
 //   E004/E05C; 0->3 f600, 3->2 f1000, stable after; not a damage counter.
 //   $E1/$236 are wave/state: Up kills to 0, Right wounds to 1, no DEC.)
 //   Per-area composition IS editable via fqentities ids / fqwaves (shipped).
-// - Wallet 62 + gun E7 + zone-112 window (proven live 2026-12-11):
-//   62 = WALLET money, not a kill counter. TAS-head + DOWN-hold/B-spray
+// - Wallet $162 + gun $4E7 + zone-112 window (proven live 2026-12-11):
+//   $162 = WALLET money, not a kill counter. TAS-head + DOWN-hold/B-spray
 //   f0-1500: 0 (boot f0-15) ->1 (f20) ->2 at f240 zone 0x20 ->3 at f380
 //   zone 0x30, then FLAT 3 through f600-1500 B-spray combat (blood f580
 //   zone 0x50 hp 2->1, death f825 zone 0x60 hp 1->0, no respawn here).
 //   TAS full-route window f43000-48450: money FLAT 1 throughout (6x zone-112
 //   entries, blood f46100 zone 0x50 hp 2->1, death f47950 zone 0x50).
 //   Combat kills on these routes award zero money; early increments are
-//   zone/pickup awards. Gun level E7: 1->2 at f430 zone 0x30 on corridor
+//   zone/pickup awards. Gun level $4E7: 1->2 at f430 zone 0x30 on corridor
 //   route (TAS route stays 1 through f43k-48k: route-dependent progression).
-//   Whip E8 = 0 throughout both. Zone 112 (0x70 forest corridor, mustard
+//   Whip $4E8 = 0 throughout both. Zone 112 (0x70 forest corridor, mustard
 //   path, screenshots fq112-44600/46100/46200): entered 6x f44600-46450
 //   bouncing 80<->112<->96<->80; hp stays 2 on every entry, blood + death
 //   both happen in zone 0x50 maze, never inside 112. Slots active

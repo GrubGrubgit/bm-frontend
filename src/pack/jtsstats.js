@@ -32,9 +32,9 @@
 //   pickup, U/D/L avoid damage entirely; heal 2 vs 10 identical) and NOT in
 //   14602f of wandering (sparse seen $18 = {0,8,9,13,14}, never 0x22/0x28/
 //   0x54; every-frame 1600f histogram {0:1179, 9:136, 13:285} and 6000f
-//   {0:4672, 7:75, 8:714, 9:218, 13:322} also clean, so any staging is//   {0:4672, 7:75, 8:714, 9:218, 13:322} also clean, plus fire-wander
-//   8000f (dir cycle + A+B held, 2026-12-11: {0:5295, 8:579, 9:268,
-//   13:1858}) clean, so any staging is
+//   {0:4672, 7:75, 8:714, 9:218, 13:322} also clean, plus fire-wander
+//   8000f (dir cycle + A+B held, 2026-12-11: {0:5295, 8:579, 9:268, 13:1858})
+//   clean, so any staging is
 //   sub-frame or off-route);
 //   heal hook is live-ready. Stock wander DOES lose lives live (15/3 ->
 //   9/3 -> 3/3 -> 15/2 -> 15/1 -> lives 0 with B0=0x80 death flag, then the
@@ -61,7 +61,7 @@
 //   => ROM bytes only, not editable here. Census hardened in jtstables.js +
 //   verify-pack-jtstables (golden bytes + TU: b0/b3 zero defs, b2 defs all
 //   <0x93D8, b5 gap [0x95E0,0x9800), no same-bank table-zone reads).
-// - FQ player HP: E5 (mirror E9), 2 = full (proven live 2026-12-10, see fqstats.js).
+// - FQ player HP: $4E5 (mirror $4E9), 2 = full (proven live 2026-12-10, see fqstats.js).
 //
 // v2: HP/lives/dmg/heal knobs (live via pack stats map + host-applied wasm
 // overrides) + ROM-byte setters for every census immediate (so the ROM image

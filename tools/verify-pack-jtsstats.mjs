@@ -187,11 +187,14 @@ ck(t1.trap === 0 && t2.trap === 0, "live-tas-trap-free");
 ck(t1.b1 === t2.b1, "live-tas-det-x2", t1.b1);
 ck(t1.b1 === 57, "live-tas-B1-57", t1.b1);
 ck(t1.b2 === 63, "live-tas-B2-untouched", t1.b2);
-// Pickup spawners (static census 2026-12-10): A607 (heal $18=0x54) has one
-// lifted caller (b6_L8CD5), A622 ($18=0x28) has three, A635 ($18=0x22, the
-// B1+16 refill) has NONE: the refill spawn side is unlifted, so the B1+16
-// pickup can never stage in this build (probe: full 27k TAS stages no
-// pickup value even once).
+// Pickup spawners (static census 2026-12-10, behavior revised 2026-12-09):
+// A607 (heal $18=0x54) has one lifted caller (b6_L8CD5), A622 ($18=0x28)
+// has three, A635 ($18==0x22 compare) has zero *direct* lifted callers.
+// The B1+16 refill nevertheless FIRES LIVE: producer b6 A5EC is lifted and
+// unconditional ($18=0x22 staged), consumer E7D2->LE7F5->LE803->LE82C is
+// lifted (heal path proves the chain). Prior no-B1up pins held only because
+// B1 sat at cap 63 (refill invisible at cap). Pinned below: drain to 10 @f430
+// then 10->26 @f697 (LE82C +16, trap-free, det-x2).
 ck((tu.match(/b6_entry_A607\(\);/g) || []).length === 1, "spawn-A607-single-caller");
 ck((tu.match(/b6_entry_A622\(\);/g) || []).length === 3, "spawn-A622-3-callers");
 ck((tu.match(/b6_entry_A635\(\);/g) || []).length === 0, "spawn-A635-no-lifted-caller");
@@ -264,6 +267,33 @@ gcNow();
 ck(w1.trap === 0 && w2.trap === 0, "live-tas-wound-heal-trap-free");
 ck(w1.b0at500 === w2.b0at500, "live-tas-wound-heal-det-x2", w1.b0at500);
 ck(w1.b0at500 === 11, "live-tas-wound-heal-9to11", w1.b0at500);
+// Live B1 REFILL end-to-end (see comment above): drain below cap, watch +16.
+async function runTasB1Refill() {
+  let inst;
+  const padAt = f => { let v = 0; for (const [ff, pp] of TAS_TAPE) if (f >= ff) v = pp; return v; };
+  let b1at750 = -1;
+  const pr = await WebAssembly.instantiate(jtsMod, { env: { host_frame: f => {
+    inst.exports.jts_set_pad(padAt(f));
+    const ex = inst.exports;
+    if (f === 430) ex.jts_ram_wr(177, 10);
+    if (f === 750) b1at750 = ex.jts_ram_rd(177);
+    if (f + 1 >= 1001) throw new Error("STOP");
+  } } });
+  inst = pr.instance || pr;
+  const ex = inst.exports;
+  const m = () => new Uint8Array(ex.memory.buffer);
+  m().set(prg, ex.jts_stage_ptr()); ex.jts_load_prg();
+  m().set(rom.slice(16 + 131072, 16 + 262144), ex.jts_stage_ptr()); ex.jts_load_chr();
+  ex.jts_stats_reset();
+  try { ex.jts_boot(); } catch (e) { if (e.message !== "STOP") throw e; }
+  return { trap: ex.jts_trap_flag(), b1at750 };
+}
+const q1 = await runTasB1Refill();
+const q2 = await runTasB1Refill();
+gcNow();
+ck(q1.trap === 0 && q2.trap === 0, "live-tas-b1refill-trap-free");
+ck(q1.b1at750 === q2.b1at750, "live-tas-b1refill-det-x2", q1.b1at750);
+ck(q1.b1at750 === 26, "live-tas-b1refill-10to26", q1.b1at750);
 ck(b1a.counts[0x22] === undefined && b1a.counts[0x28] === undefined && b1a.counts[0x54] === undefined, "live-18-every-frame-no-pickup", JSON.stringify(b1a.counts));
 // Code-lock proof still holds: bulk ROM patches cannot move baked values
 // (they now also cannot move hooked values: hooks read globals, not ROM).

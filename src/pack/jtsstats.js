@@ -109,10 +109,14 @@
 //   (+jts171/jtsTap2). Stock wander DOES lose lives live (15/3 ->
 //   9/3 -> 3/3 -> 15/2 -> 15/1 -> lives 0 with B0=0x80 death flag, then the
 //   unlifted game-over path traps ~f14602). Sibling B1 path
-//   ($18==0x22 -> LE82C B1+0x10 clamp 3F): spawn side UNLIFTED (b6 A635
-//   zero lifted callers; A607 one, A622 three), so the +16 refill can never
-//   stage in this build. Full 27k TAS stages no pickup value even once
-//   (pinned live x2: 8k no-B1up / no-heal / no-pickup-18).
+//   ($18==0x22 -> LE82C B1+0x10 clamp 3F): producer b6 A5EC is LIFTED and
+//   unconditional (entry: $18=0x22, $1A=0x80, $19&=~0x10); consumer E7D2->
+//   LE7F5->LE803->LE82C is lifted (heal path proves the chain). FIRES LIVE:
+//   TAS route A5EC visits (f635/f847 old-93 ticks) consume to B1+16 (10->26
+//   @f697 when drained below cap; pinned live-tas-b1refill x2). Prior
+//   no-B1up pins held only because B1 sat at cap 63 (refill invisible).
+//   (Static census: A635 compare has zero *direct* lifted callers; A607
+//   one, A622 three. Behavior flows through the lifted chain regardless.)
 //   B1 = BURST METER (later-stage multispawn budget), PROVEN live + static
 //   2026-12-10: spender is lifted b6 8E20 (STA $00 / B1==0-noreturn /
 //   B1 = B1-$00, B8=0 on equality), single lifted caller 84DD passes A=2

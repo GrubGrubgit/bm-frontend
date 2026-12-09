@@ -30,7 +30,10 @@
 //   ($18==0x54 -> LE846; $18==0x22 -> LE82C B1+0x10; $18==0x28 -> LE82A
 //   reject). Live encounter NOT on confirm-tape (R damages 15->9 with no
 //   pickup, U/D/L avoid damage entirely; heal 2 vs 10 identical) and NOT in
-//   14602f of wandering (seen $18 = {0,8,9,13,14}, never 0x22/0x28/0x54);
+//   14602f of wandering (sparse seen $18 = {0,8,9,13,14}, never 0x22/0x28/
+//   0x54; every-frame 1600f histogram {0:1179, 9:136, 13:285} and 6000f
+//   {0:4672, 7:75, 8:714, 9:218, 13:322} also clean, so any staging is
+//   sub-frame or off-route);
 //   heal hook is live-ready. Stock wander DOES lose lives live (15/3 ->
 //   9/3 -> 3/3 -> 15/2 -> 15/1 -> lives 0 with B0=0x80 death flag, then the
 //   unlifted game-over path traps ~f14602). Sibling B1 path

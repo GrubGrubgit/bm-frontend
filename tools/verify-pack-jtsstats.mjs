@@ -122,9 +122,11 @@ async function runB1() {
   const tape = [[0, 0], [240, 8], [250, 0], [900, 8], [910, 0], [940, 128]];
   const padAt = f => { let v = 0; for (const [ff, pp] of tape) if (f >= ff) v = pp; return v; };
   const vals = {};
+  const counts = {};
   const pr = await WebAssembly.instantiate(bytes, { env: { host_frame: f => {
     inst.exports.jts_set_pad(padAt(f));
-    if (f === 420 || f === 1500) vals[f] = [inst.exports.jts_ram_rd(177), inst.exports.jts_ram_rd(24)];
+    const t = inst.exports.jts_ram_rd(24); counts[t] = (counts[t] || 0) + 1;
+    if (f === 420 || f === 1500) vals[f] = [inst.exports.jts_ram_rd(177), t];
     if (f + 1 >= 1600) throw new Error("STOP");
   } } });
   inst = pr.instance; const ex = inst.exports;
@@ -133,7 +135,7 @@ async function runB1() {
   m().set(rom.slice(16 + 131072, 16 + 262144), ex.jts_stage_ptr()); ex.jts_load_chr();
   ex.jts_stats_reset();
   try { ex.jts_boot(); } catch (e) { if (e.message !== "STOP") throw e; }
-  return { trap: ex.jts_trap_flag(), vals };
+  return { trap: ex.jts_trap_flag(), vals, counts };
 }
 const b1a = await runB1();
 const b1b = await runB1();
@@ -141,6 +143,7 @@ ck(b1a.trap === 0 && b1b.trap === 0, "live-B1-trap-free");
 ck(JSON.stringify(b1a.vals) === JSON.stringify(b1b.vals), "live-B1-det-x2", JSON.stringify(b1a.vals));
 ck(b1a.vals[420][0] === 63 && b1a.vals[1500][0] === 63, "live-B1-63-maxed", JSON.stringify(b1a.vals));
 ck(b1a.vals[420][1] === 0 && b1a.vals[1500][1] === 13, "live-18-no-pickup-0-13", JSON.stringify(b1a.vals));
+ck(b1a.counts[0x22] === undefined && b1a.counts[0x28] === undefined && b1a.counts[0x54] === undefined, "live-18-every-frame-no-pickup", JSON.stringify(b1a.counts));
 // Code-lock proof still holds: bulk ROM patches cannot move baked values
 // (they now also cannot move hooked values: hooks read globals, not ROM).
 const bulk = Uint8Array.from(prg);

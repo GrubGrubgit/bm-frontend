@@ -9,6 +9,7 @@
 import { readFileSync } from 'fs';
 import { parseMapTable, serializeMapTable, setMapPtr, isSafeMapPtr, mapTableRegion, JTSMAP_BANK, JTSMAP_TBL_OFF, JTSMAP_COUNT, JTSMAP_STOCK } from '../src/pack/jtsmaps.js';
 import { parseScreens } from '../src/pack/jtsscreens.js';
+import { JTSSTR_ATTR_MASKS, jtsAttrField, JTSSTR_VRAM_ATTRS, screenVramAttrEqual } from '../src/pack/jtsstream.js';
 import { decodeTitleRows, goldRowsEqual, jtsBandBase, jtsRowAddr, jtsCmdPtr, jtsWindow, jtsAttrAddr, JTSSTR_SE, JTSSTR_SC, JTSSTR_DB, JTSSTR_ROWS, JTSSTR_ROWBASE, JTSSTR_TITLE_ATTRS, jtsScreenParams, decodeScreenRows, screenGoldEqual, screenMirrorEqual, jtsPayloadLoc, JTSSTR_GOLD, JTSSTR_MIRROR, JTSSTR_ATTRS, JTSSTR_PROBED_SCREENS } from '../src/pack/jtsstream.js';
 import { validateCustomPack, applyOverlay, makePatch } from '../src/pack/overlay.js';
 const FE = process.cwd();
@@ -186,5 +187,39 @@ for (let i = 1; i < 5; i++) {
 }
 ck('r3 live vram parity 1-4', r3liveOk);
 ck('r3 live det-x2 1-4', r3detOk);
+// R4: attr ROM-source (mapped 2026-12-09).
+// D636 merge primitive: Y=$49 CMD fetch; cmd=($00+Y); $0A=bank0[c42+cmd];
+// $09=b7ROM[D673+Y49]; $0A<<=2*$49; slot=$0F(+$40 if $08.4).
+const b7rom = prg0.slice(7 * 16384, 8 * 16384);
+ck('r4 d673 masks', b7rom[0x1673] === 0xFC && b7rom[0x1674] === 0xF3 && b7rom[0x1675] === 0xCF && b7rom[0x1676] === 0x3F);
+ck('r4 jsr-d636 site', b7rom[0x138F] === 0x20 && b7rom[0x1390] === 0x36 && b7rom[0x1391] === 0xD6);
+ck('r4 masks const', JTSSTR_ATTR_MASKS.length === 4 && JTSSTR_ATTR_MASKS[0] === 0xFC && JTSSTR_ATTR_MASKS[1] === 0xF3 && JTSSTR_ATTR_MASKS[2] === 0xCF && JTSSTR_ATTR_MASKS[3] === 0x3F);
+ck('r4 field primitive', jtsAttrField(0x03, 0) === 0x03 && jtsAttrField(0x03, 1) === 0x0C && jtsAttrField(0x03, 2) === 0x30 && jtsAttrField(0x03, 3) === 0xC0 && jtsAttrField(0xFF, 1) === 0xFC);
+// Structural model: per-row flush bytes (JTSSTR_ATTRS, probe-measured) applied
+// last-wins at NES-geometry addrs (rows r bottom-up: 0-1->$23F8, 2-5->$23F0,
+// 6-9->$23E8, 10-13->$23E0, 14-17->$23D8, 18-21->$23D0, 22-25->$23C8,
+// 26-29->$23C0) over the zero init reproduce the shipped VRAM images 5/5.
+function r4addrOf(r) { if (r < 2) return 0x23F8; if (r < 6) return 0x23F0; if (r < 10) return 0x23E8; if (r < 14) return 0x23E0; if (r < 18) return 0x23D8; if (r < 22) return 0x23D0; if (r < 26) return 0x23C8; return 0x23C0; }
+let r4structOk = true;
+for (let i = 0; i < 5; i++) {
+  const v = new Uint8Array(64);
+  for (let r = 0; r < 30; r++) {
+    const row = JTSSTR_ATTRS[i][r], a = r4addrOf(r);
+    for (let k = 0; k < 8; k++) v[a - 0x23C0 + k] = parseInt(row.slice(k * 2, k * 2 + 2), 16);
+  }
+  if (!screenVramAttrEqual(v, i)) r4structOk = false;
+}
+ck('r4 structural flush->vram 0-4', r4structOk);
+// Shipped-VRAM attr images: transplant runs already executed above (lt snaps
+// cover screens 1-4; t0 covers screen 0). Re-derive deterministically here.
+let r4vramOk = JTSSTR_VRAM_ATTRS.length === 5;
+for (let i = 0; i < 5; i++) {
+  const pt2 = prg0.slice(); if (i) transplant(pt2, i);
+  const lt2 = await runTitle(pt2);
+  if (lt2.trap !== 0) { r4vramOk = false; continue; }
+  const va = lt2.snap.slice(2048 + 0x3C0, 2048 + 0x3C0 + 64);
+  if (!screenVramAttrEqual(va, i)) r4vramOk = false;
+}
+ck('r4 shipped vram attrs 0-4', r4vramOk);
 console.log(fail ? 'RESULT FAIL' : 'RESULT ALL-GREEN');
 process.exit(fail);

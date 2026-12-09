@@ -38,8 +38,19 @@
 // - Upper/lower row pairs share 4-byte records: even rows read bytes[2,3],
 //   odd rows bytes[0,1] of the same windows. Editing one record byte visibly
 //   affects TWO rows (both halves).
-// - Attrs: per-row flush-time 8B values captured live per screen (mechanism:
-//   ROM-source ($0520+Y via ($42)->$0A/$09, LD6xx flush): open).
+// - Attrs: per-row flush-time 8B golden in JTSSTR_ATTRS (probe-measured) + final
+//   VRAM image in JTSSTR_VRAM_ATTRS (shipped-build, proven 5/5: zero-init f299 +
+//   30 flushes last-wins == shipped VRAM, all screens). ROM-source MAPPED:
+//   per band visit b7 D38F does JSR D636 (ROM b7 file off 0x138F: 20 36 D6):
+//   Y=$49 (CMD fetch Y); cmd=($00+Y); $0A=bank0[c42+cmd] (OR-mask; c42 =
+//   jtsscreens c42 word, bank0-resident, same switch window as streams);
+//   $09=b7ROM[D673+Y49], D673=FC F3 CF 3F (b7 file off 0x1673);
+//   $0A<<=2*$49 (D64E ASL loop); slot=$0F (+$40 if $08.4; $08=$4A per band,
+//   $0F init from $4A/$4C per D363-D374); staged=staged&$09|$0A.
+//   Row end ($0E==0)->LD41B->LD677 packet build->PPU ($05A1 packets from
+//   $0520+Y/$0540+Y via LD74F loop X+=5/Y+=8). Remaining: per-byte forward
+//   simulator (slot/$08 trajectories + packet addr map) if editor ever needs
+//   attr editing from ROM streams (grayscale canvas ignores attrs today).
 // - Entries 5-10 (p54 filler / past-table p46, never reached on probed routes):
 //   params compute from ROM but are NOT live-proven; editor offers 0-4 only.
 export const JTSSTR_SE = 0x8390;
@@ -495,6 +506,34 @@ export function screenGoldEqual(rows, i) {
     if (!(row instanceof Uint8Array) || row.length !== 32) return false;
     for (var j = 0; j < 32; j++) if (hx2(row[j]) !== g.slice(j * 2, j * 2 + 2)) return false;
   }
+  return true;
+}
+// Attr ROM-source ground truth (mapped 2026-12-09, see header).
+// D673 AND-mask table (b7 ROM file off 0x1673): field position -> clear mask.
+export const JTSSTR_ATTR_MASKS = [0xFC, 0xF3, 0xCF, 0x3F];
+// Attr merge primitive (b7 D636/D64E): position one 2-bit field from the
+// ($42)-stream OR-mask byte into its slot field (caller ANDs D673[$49]
+// and ORs this into the $0520/$0540 staging byte).
+export function jtsAttrField(orMask, p49) {
+  p49 &= 3;
+  return (((orMask & 255) << (2 * p49)) & 255);
+}
+// Shipped-build final VRAM attr images ($23C0-$23FF, 64B hex) per screen 0-4
+// (entry-transplant title runs in shipped jts.wasm, trap-free; determinism
+// via full-snap det-x2 pins; proven == zero-init + 30 flushes last-wins 5/5).
+export const JTSSTR_VRAM_ATTRS = [
+  "0000000000000000000000000000000000000000000000005555555555555555555555555555555555555555555555550a0a0a0a0a0a0a0a0000000000000000", // screen 0
+  "f0f0f0f0f0f0f0f0ffffffffffffffff0a0a0a0a0200000000000000010000000000a000000000000000aa00ffff0000ffffffffffffffff0000000000000000", // screen 1
+  "50555055005500555555005544444444115011500000000000005500dd0055550000555500005555000055550000555550555500550050ff05050a0505050505", // screen 2
+  "555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555ffffffffffffffff0505050505050505", // screen 3
+  "faeabafaeaba00000a0a0a0a0a2a0000000000000022000000000000002200000000000000220000a0a0a0a0a0a200aaaafaaaaaaaaa00aa0a0a0a0a0a0a000a", // screen 4
+]
+export function screenVramAttrEqual(vram64, i) {
+  i |= 0;
+  if (i < 0 || i >= JTSSTR_VRAM_ATTRS.length) return false;
+  if (!(vram64 instanceof Uint8Array) || vram64.length !== 64) return false;
+  var want = JTSSTR_VRAM_ATTRS[i];
+  for (var k = 0; k < 64; k++) if (hx2(vram64[k]) !== want.slice(k * 2, k * 2 + 2)) return false;
   return true;
 }
 export function screenMirrorEqual(mirrors, i) {

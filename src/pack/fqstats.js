@@ -220,7 +220,7 @@ export function setFqSiteByte(banks, bank, rel, v) {
 // Knob descriptors for the editor.
 export function fqStatKnobs() {
   return [
-    { key: "dmg", label: "enemy damage (per hit)", def: 1, min: 0, max: 16, effect: "live", note: "6x DEC $030D,X loops (wasm fq_enemy_dmg); force-proven live: staged collision-hit burns 3 to 2 (dmg1) / 3 to 253 (dmg6) every frame (verifier live-force pins); walk and TAS routes never align so the DEC never fires there (parity pinned)" },
+    { key: "dmg", label: "enemy damage (per hit)", def: 1, min: 0, max: 16, effect: "live", note: "6x DEC $030D,X loops (wasm fq_enemy_dmg); force-proven live: staged collision-hit burns 3 to 2 (dmg1) / 3 to 253 (dmg6) every frame (verifier live-force pins); walk and TAS routes never align so the DEC never fires there (parity pinned; 30k-frame TAS scan statpay/fqAlign.txt: exact=0, best d5, live states never 2)" },
   ];
 }
 

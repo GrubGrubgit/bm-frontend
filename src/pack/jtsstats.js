@@ -36,31 +36,31 @@
 //   8000f (dir cycle + A+B held, 2026-12-11: {0:5295, 8:579, 9:268, 13:1858})
 //   clean, so any staging is
 //   sub-frame or off-route);
-//   heal hook is live-ready. Regen ROOT CAUSE, tap-fire route (2026-12-11,
-//   headless wasm probes, trap-free): $171 window: b7 LCDC4/LCE00 (CF07
-//   bullet-vs-enemy chains) set $171=0x7F for ~19f (f1180-1198 on Start-tap +
-//   Right + edge-B taps); cleared f1199. In-window post-state is pinned every
-//   frame: $1E=0, $19=35 (bits 0,1,5), $18=9, $1A 39->21 countdown. NO writer
-//   of $1E=0 exists in the TU, so the pinned 0 is a DEC 1->0 product; the
-//   window driver resets $1E (to 1) and $19 (to 35) AFTER the NMI-entry poke
-//   point, so entry pokes ($1E=5, $19=0x33, $171=127, $18=0x54 with $0509=0x50
-//   /$050C=2 consumption keys) never survive to use: staged $18 is
-//   overwritten to 9/13, B0 stays 15. A607 needs the 8CCD branch
-//   (pre-$1E==1 DEC->0) + old-$19 bit7==0 + old-$19 bit1==1 at tick time;
-//   post-state satisfies the $19 part but the tick sees pre-overwriter values
-//   (tick-time $19 unobserved; post bit1=1 comes from the later 883A setter).
-//   CEC6 gate census f941-3999: $19b0==0 on 228f, $1Cb0==1 on 4f (gate holds
-//   232f); $19 bit2 (death-signal) sets on 240f, yet $18 never stages 0x54
-//   and $1A never 0x80: the spawner tick takes the 8C99 $1A-countdown branch
-//   because pre-$1E==1 never holds at the 8CCD test. Consumption side is
-//   also shut: E7D2 needs $050C bit1 + $0509 N==0 + $0509&0x50; route holds
-//   $0509=0,$050C=0 always (E2AE snapshot copies $19=0/$1C=0;
-//   LACD7/LACEF/LAD20 never run) -> LE82A reject. NEXT: (1) wasm
-//   counter-rebuild (8C79/8CCD/8CDC/A607/CEC6 hits + tick-time $19/$1E) for
-//   direct proof; or (2) gameplay: carrier-overlap route (bullets must overlap
-//   a carrier INSIDE the $171 window; current-route enemies are decorative
-//   y=120 line-marchers, bullets short-range) - Mesen exploration watching
-//   $171 to find the carrier area, then tap-fire there. Probes: statpay
+//   heal hook is live-ready. Regen TICK-TIME PROOF, tap-fire route (2026-12-11,
+//   instrumented probe build statpay/jts-probe.wasm, trap-free, K=8000): 2472
+//   spawner ticks, 55 DEC-$1E-to-0 events, A607 visits = 0. Gate chain
+//   (lifted b6 8C79): $171==0 -> DEC $1E; $171!=0 -> L8CDC early return
+//   (WR $19=0, spawner frozen). DEC->0 -> L8CCD: A=$19; ASL; N = old-bit6:
+//   bit6==0 -> L8CD5 (A&4 tests old-bit1: ==1 -> A607 stages $18=0x54 /
+//   $1A=0x80; ==0 -> L8CDC clears $19); bit6==1 -> A5EC. Observed tick-time
+//   old-$19: {1 x48, 25 x1, 29 x6} - old-bit1 NEVER set, so every event runs
+//   3->5->7 (L8CDC) and A607 never fires (tag4=0, tag6=0). Post-state $19=35
+//   (bit1=1) comes from the later 883A setter - ticks always see pre-setter
+//   values. $171 window (frame-boundary, shipped bytes): $171=127 on 93f
+//   spanning f1180-1531 (route-dependent; earlier probes saw f1180-1198) -
+//   yet the tick NEVER samples nonzero $171 (2472/2472 zero): while the
+//   window is open the spawner tick does not run (caller-gated alternate
+//   mode). $1A frame-boundary max 144 (reloads 40/64/75 + countdown tails),
+//   NEVER 0x80 on 8000f: A607's mark never staged (verifier pin
+//   live-tas8k-no-1A80). $18 never 0x54 (pinned). Consumption side shut:
+//   E7D2 needs $050C bit1 + $0509 N==0 + $0509&0x50; route holds $0509=0,
+//   $050C=0 always (E2AE snapshot copies $19=0/$1C=0; LACD7/LACEF/LAD20 never
+//   run) -> LE82A reject. Earlier frame-boundary notes (pinned $1E=0/$19=35,
+//   entry-poke overwrite, CEC6 census) stand; the probe supersedes the
+//   inferred bit7/NMI-poke parts (test is old-bit6; ticks predate setter).
+//   NEXT: gameplay carrier-overlap route where tick-time old-$19 carries
+//   bit1==1 into a DEC->0 tick. Probes: statpay jtsProbeTick(+log/txt),
+//   jts1Ahist(+txt), mkjtsprobe.py, pjts/, jts-probe.wasm (probe-only) +
 //   jtsForce/jtsForce2/jts1C/jts1E5/jtsStageHeal/jtsRecon (+jts171/jtsTap2). Stock wander DOES lose lives live (15/3 ->
 //   9/3 -> 3/3 -> 15/2 -> 15/1 -> lives 0 with B0=0x80 death flag, then the
 //   unlifted game-over path traps ~f14602). Sibling B1 path

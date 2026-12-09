@@ -57,9 +57,14 @@
 //   84B3 slot-index -> b7 C072 PLA/STA vector -> unreachable): vulnerable
 //   states outside natural flow exceed TU lift coverage. Knob verified
 //   correct-by-construction (reset-then-set ordering, all 6 sites loop on
-//   fq_enemy_dmg). Kill-timing: natural bullet-hit alignment on a live route
-//   still open (aimed combat TBD); force-delivery PROVEN (staged 9A70 hit,
-//   see below plus verifier live-force pins).
+//   fq_enemy_dmg). FINAL kill-timing verdict 2026-12-11 (all headless,
+//   trap-free): TU damage inventory (static grep of combined_fq.c) holds
+//   EXACTLY 6 DEC-030D sites - all hooked; every other 030D WR is an INC
+//   (+1: 12 sites) or plain init store. So no unhooked decrement path exists.
+//   9A70 gate (static, lifted b6_entry_9A70): per-16-bit-pair signed window
+//   [-256,+255] (byte0-1 pair, then byte2-3 pair), NOT exact match; far miss
+//   runs 9ADD clear + tailchain-8507 skip (staged far slot reads back 0).
+//   Force-delivery PROVEN (staged gate hit, see below + verifier pins).
 //   USA, TAS-replay K=2000: tas vs tas+B-taps-f500+): first divergence f600 -
 //   tasB takes first blood EARLIER (hp 2->1 at f600 vs f700 tas-only); slots
 //   $030D diverge f600+ (f1000 tas 000001a287ff7900 vs tasB 010601018fff7a00),
@@ -68,19 +73,33 @@
 //   the contiguous 030D slots (wave identical): the TU routes B-fire into slots
 //   too, but stock-vs-dmg6 stays identical everywhere, so the slot churn is
 //   spawn and state timing, not DEC damage. RESOLVED 2026-12-11 via an
-//   instrumented probe build (statpay fq-probe.wasm: probe_log at the 84B3
-//   dispatch read plus all 6 DEC loops plus all 17 WR 030D+X and 6 WR 030D+Y
-//   sites) with in-TU force-delivery: the DEC chain is FULLY lifted and
-//   correct; it is gated by the 9A70 collision check at each table-target
-//   entry (enemy pos 0309+X..030C+X vs 04F9-04FC, exact 16-bit match; miss
-//   runs 9ADD clear plus tailchain skip). Walk and TAS routes never align any
-//   030D-slotted enemy with the 04F9 point (walk: enemy 2,2,2,2 or 0 vs
-//   static 8,4,121,0), so the DEC never fires naturally there. Staged recipe
-//   (slot X=112, strided 0370): alive 1, 0308=0, 030F=128, state 030E=2
-//   (idx2 to 862B), HP 030D=3, pos = live 04F9-04FC bytes: dispatch visits
-//   from f436, 9A70 HITS, DEC burns 3 to 2 (dmg1) or 3 to 253 (dmg6) EVERY
-//   frame, trap-free, det-x2 (L868D clobbers 030F to 1 post-hit, hence the
-//   per-frame re-stage). 84AF table (ROM bank6 84C5..8506, 33 words) stays
+//   instrumented probe build (statpay fq-probe.wasm: probe_log tag2 at the
+//   84B3 dispatch read (X + state) + tag1 at all 6 DEC loops (X + post-HP);
+//   statpay/pfq source additionally instruments all 17 WR-X + 6 WR-Y sites
+//   (tags 3/4, not in the .wasm)) with in-TU force-delivery: the DEC chain
+//   is FULLY lifted and correct. TAS-70k state census (fqWatchLong, 1417
+//   samples): live gameplay states are {0:3823, 5:768, 6:1201, 7:317, 8:60,
+//   9:51, 32:44}; states 2/19 appear ONLY in boot menu + zone transits
+//   (all-8-slots-e2 at f20-40/f1900/f14300). Per-state staged force (walk
+//   route f400+, alive 1, guards 0308=0/030F=128, HP=3, pos=bullet point):
+//   ONLY state 2 burns (3->2 dmg1 / 3->253 dmg6 EVERY visit from f436,
+//   trap-free, det-x2; probe tag2 confirms dispatch visits every staged slot
+//   but tag1 fires for state-2 only). States 5-8 read 4,3-alternating
+//   (state-driven spawner overwrite, identical on pos-match and 1px-mismatch
+//   controls - NOT bullet-driven, never DEC-burns); state 32 zeroes/timer
+//   (never burns); states 0/9 untouched. Gate-mapping (state-2, dmg1):
+//   pair-lo offsets +192/+79 burn, byte0-only +1 burns (borrow-tolerant),
+//   exact-match control burns - so alignment is a loose proximity gate and
+//   was NEVER the blocker: sweep2 shows bullets routinely inside the window
+//   of live enemies (y off by 6-12px), and the 8-dir B-tap sweep + TAS+B +
+//   30k alignment scan (fqAlign: best d5, states never 2) all score zero
+//   because gameplay states route to DEC-less targets (idx0/5-9/32:
+//   8510/8B95/8C0F/8D0C/8DB7/8E42/9802). VERDICT: knob correct-by-
+//   construction + force-proven; no gameplay route can burn HP in this
+//   build (state routing, not aim). NEXT: a game area with state-2/19
+//   combat slots (none in 70k TAS road/forest/maze coverage) - nothing
+//   to hook until one is found (L868D clobbers 030F to 1 post-hit, hence the
+//   per-frame re-stage in the recipe). 84AF table (ROM bank6 84C5..8506, 33 words) stays
 //   pinned: idx0-21 are 8510 8594 862B 86CF 87AC 88DC 8982 8A32 8ADF 8B95 8C0F
 //   8D0C 8DB7 8E42 8EF2 8F98 907C 90E3 8B95 9187 9213 929F 9330; idx23-31 all
 //   8510 dead-slot skip; idx32 is 9802; C072 vector Y = state times 2 plus 1.
@@ -88,7 +107,7 @@
 //   routed) and staged guard-defeating values (0300=D8 skips L8658, 030F=01
 //   diverts). Verifier pins live-force-dmg1-burn-3to2, live-force-dmg6-
 //   burn-3to253, live-force-det-x2, live-force-trap-free via the shipped
-//   fq_ram_wr export. Probes: statpay fq030e, fq030eB, fqDmgB, fqForce2,
+//   fq_ram_wr export. Probes: statpay fqAlign, fqWatch, fqWatchLong,//   fqSweep, fqSweep2, fqForceStates, fqForceCad, fqForceMismatch, fqForceGate,//   fqProbeTags, fq030e, fq030eB, fqDmgB, fqForce2,
 //   fqForce3, fqSnap, fqProbe, fqProbe2, fqProbe3, fqProbe4, fqHit, pfq.
 // - Player HP: $4E5 (mirror $4E9), 2 = full (TAS-replay proven 2026-12-10).
 //   Arc: 2->1 f600 zone 0x50 (first blood, forest corridor) -> 1->0 f850
@@ -220,7 +239,7 @@ export function setFqSiteByte(banks, bank, rel, v) {
 // Knob descriptors for the editor.
 export function fqStatKnobs() {
   return [
-    { key: "dmg", label: "enemy damage (per hit)", def: 1, min: 0, max: 16, effect: "live", note: "6x DEC $030D,X loops (wasm fq_enemy_dmg); force-proven live: staged collision-hit burns 3 to 2 (dmg1) / 3 to 253 (dmg6) every frame (verifier live-force pins); walk and TAS routes never align so the DEC never fires there (parity pinned; 30k-frame TAS scan statpay/fqAlign.txt: exact=0, best d5, live states never 2)" },
+    { key: "dmg", label: "enemy damage (per hit)", def: 1, min: 0, max: 16, effect: "live", note: "6x DEC $030D,X loops (wasm fq_enemy_dmg); force-proven live: staged collision-hit burns 3 to 2 (dmg1) / 3 to 253 (dmg6) every frame (verifier live-force pins); gameplay states {0,5,6,7,8,9,32} route to DEC-less dispatch targets and never burn (per-state staged force + TAS-70k census + parity pins)" },
   ];
 }
 

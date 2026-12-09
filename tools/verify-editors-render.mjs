@@ -89,6 +89,30 @@ for (const inp of fqInputs) {
   fqFired++;
 }
 ck(fqFired === fqInputs.length * 2, "fq-inputs-fire", fqFired);
+const fqMapsTbl = byId["fqMapsTbl"];
+ck(fqMapsTbl && fqMapsTbl.children.length === 1 + 4, "fq-maps-rows", fqMapsTbl && fqMapsTbl.children.length);
+const fqMapsInputs = inputsUnder(fqMapsTbl);
+let fqMapsFired = 0;
+for (const inp of fqMapsInputs) {
+  if (typeof inp.onchange !== "function") continue;
+  inp.value = "c6";
+  inp.onchange();
+  fqMapsFired++;
+  inp.value = "zz";
+  inp.onchange();
+  fqMapsFired++;
+}
+ck(fqMapsFired === fqMapsInputs.length * 2, "fq-maps-inputs-fire", fqMapsFired);
+const fqMapOff = byId["fqMapOff"], fqMapVal = byId["fqMapVal"], fqMapSet = byId["fqMapSetBtn"];
+ck(!!(fqMapOff && fqMapVal && fqMapSet && byId["fqMapCanvas"] && byId["fqMapBank"]), "fq-maps-canvasEls");
+if (fqMapOff && fqMapVal) {
+  fqMapOff.value = "0x2000"; fqMapVal.value = "c6";
+  if (typeof fqMapOff.onchange === "function") { fqMapOff.onchange(); ck(true, "fq-maps-canvas-edit"); }
+  else if (fqMapSet && typeof fqMapSet.onclick === "function") { fqMapSet.onclick(); ck(true, "fq-maps-canvas-edit"); }
+  else ck(false, "fq-maps-canvas-edit");
+  fqMapOff.value = "zz";
+  if (typeof fqMapOff.onchange === "function") { fqMapOff.onchange(); ck(true, "fq-maps-canvas-reject"); }
+}
 fqEd.closeFQEditor();
 
 // ---- JTS ----

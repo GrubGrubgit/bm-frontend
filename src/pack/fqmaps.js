@@ -10,7 +10,7 @@
 //   b1 fill 0x25 distinct 195 ascii 0.59 top 25/02/00/1D/22;
 //   b2 fill 0x26 distinct 252 ascii 0.72 top 26/00/4D/4E/4C.
 // - Decoder (row opcodes + fills vs tracer PPU capture) is OPEN (R2);
-//   canvas deferred to v2. v1 scope: opaque banks with safe byte
+//   canvas v1 SHIPPED (raw 128x128 byte view, fully editable). v1 scope:
 //   editing + census pins (same bar as NG rooms v1: table bytes,
 //   live trap-free + determinism x2, e2e save path).
 // Safety: maze bytes are DATA for the bank6/7 decoder, never executed.

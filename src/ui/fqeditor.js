@@ -515,7 +515,7 @@ export async function openFQEditor(a, opts) {
   if (!parsedSongs.ok) { say("song parse failed"); return false; }
   const parsedEnt = parseEntities(stock.prg[FQENT_BANK]);
   if (!parsedEnt.ok) { say("entity parse failed: " + parsedEnt.errors.join(" ")); return false; }
-  S = { stock, baseChr, groups: parsed.groups, list: parsedList.entries.slice(), chr: {}, chrBank: 0, chrTile: 0, chrInk: 3, pal: null, entities: parsedEnt.areas, songs: parsedSongs, songId: 0, maps: [stock.prg[0].slice(), stock.prg[1].slice(), stock.prg[2].slice()], stats: { sites: {}, dmg: 1 } };
+  S = { stock, baseChr, groups: parsed.groups, list: parsedList.entries.slice(), chr: {}, chrBank: 0, chrTile: 0, chrInk: 3, pal: null, entities: parsedEnt.areas, songs: parsedSongs, songId: 0, maps: [stock.prg[0].slice(), stock.prg[1].slice(), stock.prg[2].slice()], mapBank: 0, mapOff: 0x2000, stats: { sites: {}, dmg: 1 } };
   try { var palParsed = parsePalettes(stock.prg[7]); if (palParsed.ok) S.pal = palParsed.tables; } catch (e) {}
   S.undo = []; S.redo = []; S.chrStroke = null;
   loadFqUi();
@@ -545,12 +545,22 @@ export async function openFQEditor(a, opts) {
     const ql = parseWaveList(stock.prg[FQW_LIST_BANK]);
     const qs = parseSongs(stock.prg[FQSONG_BANK]);
     const qe = parseEntities(stock.prg[FQENT_BANK]);
-    if (q.ok && ql.ok && qe.ok && qs.ok) { S.groups = q.groups; S.list = ql.entries.slice(); S.chr = {}; S.entities = qe.areas; S.songs = qs; S.maps = [stock.prg[0].slice(), stock.prg[1].slice(), stock.prg[2].slice()]; S.stats = { sites: {}, dmg: 1 }; S.pal = null; try { var qp2 = parsePalettes(stock.prg[7]); if (qp2.ok) S.pal = qp2.tables; } catch (e) {} S.undo = []; S.redo = []; S.chrStroke = null; render(); say("reset to stock"); }
+    if (q.ok && ql.ok && qe.ok && qs.ok) { S.groups = q.groups; S.list = ql.entries.slice(); S.chr = {}; S.entities = qe.areas; S.songs = qs; S.maps = [stock.prg[0].slice(), stock.prg[1].slice(), stock.prg[2].slice()]; S.mapBank = 0; S.mapOff = 0x2000; S.stats = { sites: {}, dmg: 1 }; S.pal = null; try { var qp2 = parsePalettes(stock.prg[7]); if (qp2.ok) S.pal = qp2.tables; } catch (e) {} S.undo = []; S.redo = []; S.chrStroke = null; render(); say("reset to stock"); }
   };
   const cbs = el("fqChrBank");
   if (cbs) cbs.onchange = () => { S.chrBank = cbs.value | 0; S.chrTile = 0; saveFqUi(); renderFqChr(); };
   const grid = el("fqChrGrid");
   if (grid) { grid.onpointerdown = fqChrGridPick; grid.style.touchAction = "none"; }
+  const mbs = el("fqMapBank");
+  if (mbs) mbs.onchange = () => { S.mapBank = mbs.value | 0; if (!(S.mapBank >= 0 && S.mapBank <= 2)) S.mapBank = 0; S.mapOff = 0; renderFqMaps(); };
+  const mc = el("fqMapCanvas");
+  if (mc) { mc.onpointerdown = fqMapPick; mc.style.touchAction = "none"; }
+  const msb = el("fqMapSetBtn");
+  if (msb) msb.onclick = () => { fqMapSetFromInputs(); };
+  const mov = el("fqMapOff");
+  if (mov) mov.onchange = () => { fqMapSetFromInputs(); };
+  const mvv = el("fqMapVal");
+  if (mvv) mvv.onchange = () => { fqMapSetFromInputs(); };
   const big = el("fqChrTile");
   if (big) {
     big.onpointerdown = (ev) => { if (ev.cancelable) ev.preventDefault(); fqChrTilePaint(ev); };
@@ -688,7 +698,52 @@ function renderFqEntities() {
   if (info) info.textContent = '56 entity slots (7 areas x 8: x fixed 8..64; id 00-ff; areas 4-6 share one layout; save writes bank-5 patches)';
 }
 
+function fqMapGray(v) {
+  return "rgb(" + v + "," + v + "," + v + ")";
+}
 function renderFqMaps() {
+  var bank = (S && S.mapBank) | 0;
+  if (!(bank >= 0 && bank <= 2)) bank = 0;
+  if (S) S.mapBank = bank;
+  var sel = el("fqMapBank");
+  if (sel && sel.options && sel.options.length === 0) {
+    for (var b = 0; b < 3; b++) {
+      var o = document.createElement("option");
+      o.value = String(b);
+      o.textContent = "bank " + b + (b === 0 ? " (b0 live 2000)" : (b === 2 ? " (b2 fill)" : ""));
+      sel.appendChild(o);
+    }
+  }
+  if (sel) sel.value = String(bank);
+  var cv = el("fqMapCanvas");
+  if (cv && S && S.maps && S.maps[bank]) {
+    try {
+      cv.width = 128; cv.height = 128;
+      var ctx = cv.getContext("2d");
+      var data = S.maps[bank];
+      ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 128, 128);
+      for (var off = 0; off < 16384; off++) {
+        var v = data[off] & 255;
+        ctx.fillStyle = fqMapGray(v);
+        ctx.fillRect(off % 128, Math.floor(off / 128), 1, 1);
+      }
+      var mo = (S.mapOff | 0) & 16383;
+      var mx = mo % 128, my = Math.floor(mo / 128);
+      ctx.strokeStyle = "#ff0"; ctx.lineWidth = 2;
+      ctx.strokeRect(mx - 1.5, my - 1.5, 4, 4);
+      ctx.strokeStyle = "#f00"; ctx.lineWidth = 1;
+      ctx.strokeRect(mx - 0.5, my - 0.5, 2, 2);
+    } catch (e) {}
+  }
+  var offInp = el("fqMapOff");
+  if (offInp && document.activeElement !== offInp) offInp.value = "0x" + ((S ? S.mapOff : 0) | 0).toString(16);
+  var valInp = el("fqMapVal");
+  if (valInp && S && S.maps && S.maps[bank] && document.activeElement !== valInp) valInp.value = hex2(S.maps[bank][(S.mapOff | 0) & 16383]);
+  var si = el("fqMapSelInfo");
+  if (si && S && S.maps && S.maps[bank]) {
+    var oo = (S.mapOff | 0) & 16383;
+    si.textContent = "b" + bank + " off 0x" + oo.toString(16) + " = 0x" + hex2(S.maps[bank][oo]);
+  }
   var tbl = el("fqMapsTbl");
   if (!tbl || !S || !S.maps) return;
   while (tbl.firstChild) tbl.removeChild(tbl.firstChild);
@@ -717,7 +772,38 @@ function renderFqMaps() {
     })(rows[ri]);
   }
   var info = el("fqMapsInfo");
-  if (info) info.textContent = "maze banks 0-2 opaque (R2 decode open; canvas deferred): b0 0x2000 live (diff 6), b2 fill inert; any byte 00-ff data-safe; save writes prg patches";
+  if (info) info.textContent = "maze banks 0-2 raw byte view (128x128 grayscale = byte value; decoder R2 open): b0 0x2000 live (diff 6), b2 fill inert; any byte 00-ff data-safe; click canvas to select, set byte to edit; save writes prg patches";
+}
+function fqMapPick(ev) {
+  if (!S || !S.maps) return;
+  var cv = el("fqMapCanvas");
+  if (!cv) return;
+  var r;
+  try { r = cv.getBoundingClientRect(); } catch (e) { return; }
+  if (!r || !r.width || !r.height) return;
+  var x = Math.floor((ev.clientX - r.left) / r.width * 128);
+  var y = Math.floor((ev.clientY - r.top) / r.height * 128);
+  if (x < 0 || y < 0 || x > 127 || y > 127) return;
+  S.mapOff = y * 128 + x;
+  say("map b" + S.mapBank + " off 0x" + S.mapOff.toString(16));
+  renderFqMaps();
+}
+function fqMapSetFromInputs() {
+  if (!S || !S.maps) return;
+  var bank = (S.mapBank | 0);
+  if (!(bank >= 0 && bank <= 2)) return;
+  var offEl = el("fqMapOff");
+  var valEl = el("fqMapVal");
+  var off = offEl ? parseInt(String(offEl.value).trim(), 16) : NaN;
+  var v = valEl ? parseInt(String(valEl.value).trim(), 16) : NaN;
+  if (!(off >= 0 && off < 16384)) { say("map off range 0000-3fff"); renderFqMaps(); return; }
+  if (!(v >= 0 && v <= 255)) { say("map val range 00-ff"); renderFqMaps(); return; }
+  if (S.maps[bank][off] === v) { S.mapOff = off; renderFqMaps(); return; }
+  pushFqHist("maps-byte");
+  setMapByte(S.maps[bank], off, v);
+  S.mapOff = off;
+  renderFqMaps();
+  say("map b" + bank + " 0x" + off.toString(16) + " = 0x" + hex2(v));
 }
 function renderFqStats() {
   var tbl = el("fqStatsTbl");

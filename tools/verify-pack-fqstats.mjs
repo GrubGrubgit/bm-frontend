@@ -71,9 +71,11 @@ async function runTrace(setup, K) {
   const tape = [[0, 0], [60, 8], [72, 0], [200, 8], [212, 0], [400, 8], [412, 0], [600, 128]];
   const padAt = f => { let v = 0; for (const [ff, pp] of tape) if (f >= ff) v = pp; return v; };
   const trace = [];
+  let slots900 = null;
   const pr = await WebAssembly.instantiate(bytes, { env: { host_frame: f => {
     inst.exports.fq_set_pad(padAt(f));
     if (f >= 400 && f <= 950) trace.push(inst.exports.fq_ram_rd(17));
+    if (f === 900) { slots900 = []; for (let a = 0x30D; a < 0x30D + 16; a++) slots900.push(inst.exports.fq_ram_rd(a)); }
     if (f + 1 >= K) throw new Error("STOP");
   } } });
   inst = pr.instance; const ex = inst.exports;
@@ -83,7 +85,7 @@ async function runTrace(setup, K) {
   ex.fq_stats_reset();
   if (setup) setup(ex);
   try { ex.fq_boot(); } catch (e) { if (e.message !== "STOP") throw e; }
-  return { trap: ex.fq_trap_flag(), trace };
+  return { trap: ex.fq_trap_flag(), trace, slots900 };
 }
 const r1 = await runTrace(null, 951);
 const r2 = await runTrace(null, 951);
@@ -105,5 +107,8 @@ ck(eRom.trap === 0 && eRom.trace.every((v, i) => v === r1.trace[i]), "live-romon
 // Damage knob: stock parity (no combat on this path; loop default = single DEC).
 const eDmg = await runTrace(ex => ex.fq_stats_set_dmg(3), 951);
 ck(eDmg.trap === 0 && eDmg.trace.every((v, i) => v === r1.trace[i]), "live-dmg3-parity");
+ck(eDmg.slots900 && r1.slots900 && eDmg.slots900.every((v, i) => v === r1.slots900[i]), "live-dmg3-slots900-parity");
+const eDmg6 = await runTrace(ex => ex.fq_stats_set_dmg(6), 951);
+ck(eDmg6.trap === 0 && eDmg6.slots900.every((v, i) => v === r1.slots900[i]), "live-dmg6-slots900-parity");
 console.log(fail ? "RESULT FAIL" : "RESULT ALL-GREEN");
 process.exit(fail);

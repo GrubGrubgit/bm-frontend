@@ -59,7 +59,7 @@
 //   => ROM bytes only, not editable here. Census hardened in jtstables.js +
 //   verify-pack-jtstables (golden bytes + TU: b0/b3 zero defs, b2 defs all
 //   <0x93D8, b5 gap [0x95E0,0x9800), no same-bank table-zone reads).
-// - FQ player HP/lives: still OPEN (no damage path found).
+// - FQ player HP: E5 (mirror E9), 2 = full (proven live 2026-12-10, see fqstats.js).
 //
 // v2: HP/lives/dmg/heal knobs (live via pack stats map + host-applied wasm
 // overrides) + ROM-byte setters for every census immediate (so the ROM image

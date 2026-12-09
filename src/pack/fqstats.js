@@ -49,6 +49,21 @@
 //   E004/E05C; 0->3 f600, 3->2 f1000, stable after; not a damage counter.
 //   $E1/$236 are wave/state: Up kills to 0, Right wounds to 1, no DEC.)
 //   Per-area composition IS editable via fqentities ids / fqwaves (shipped).
+// - Wallet 62 + gun E7 + zone-112 window (proven live 2026-12-11):
+//   62 = WALLET money, not a kill counter. TAS-head + DOWN-hold/B-spray
+//   f0-1500: 0 (boot f0-15) ->1 (f20) ->2 at f240 zone 0x20 ->3 at f380
+//   zone 0x30, then FLAT 3 through f600-1500 B-spray combat (blood f580
+//   zone 0x50 hp 2->1, death f825 zone 0x60 hp 1->0, no respawn here).
+//   TAS full-route window f43000-48450: money FLAT 1 throughout (6x zone-112
+//   entries, blood f46100 zone 0x50 hp 2->1, death f47950 zone 0x50).
+//   Combat kills on these routes award zero money; early increments are
+//   zone/pickup awards. Gun level E7: 1->2 at f430 zone 0x30 on corridor
+//   route (TAS route stays 1 through f43k-48k: route-dependent progression).
+//   Whip E8 = 0 throughout both. Zone 112 (0x70 forest corridor, mustard
+//   path, screenshots fq112-44600/46100/46200): entered 6x f44600-46450
+//   bouncing 80<->112<->96<->80; hp stays 2 on every entry, blood + death
+//   both happen in zone 0x50 maze, never inside 112. Slots active
+//   throughout (non-zero changing); trap-free both runs.
 //
 // v2: per-site spawn setters (ROM bytes for all 156 + live table for the
 // 143 lifted) + damage knob (live-only). Save path bumps to fqc8.

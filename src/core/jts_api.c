@@ -136,6 +136,7 @@ int jts_audio_read(int dst_ptr, int max) {
 }
 
 int jts_ram_rd(int a) { return ram[a & 0x7FF]; }
+void jts_ram_wr(int a, int v) { ram[a & 0x7FF] = (uint8_t)(v & 0xFF); }
 int jts_wram_ptr(void) { return (int)(intptr_t)wram; }
 int jts_wram_size(void) { return 8192; }
 void jts_snap(void) {

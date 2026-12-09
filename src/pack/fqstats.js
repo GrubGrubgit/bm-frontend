@@ -69,8 +69,17 @@
 //   bullet-damage path. Prime suspect is the unlifted indirect dispatch the TU
 //   force test traps into (b6 84B3 slot-index -> b7 C072 PLA/STA vector ->
 //   unreachable): bullet-hit dispatch is unlifted, so no lifted DEC can fire.
-//   NEXT: lift/hook the 84B3->C072 bullet-hit dispatch (vendor work), or find
-//   its ROM routine and pin the real DEC sites. Probes: statpay
+//   NEXT (narrowed 2026-12-11 - table pinned, dispatch is lifted): 84AF dispatch
+//   TABLE from ROM (bank6 84C5..8506, 33 words): idx0-21 = 8510 8594 862B 86CF
+//   87AC 88DC 8982 8A32 8ADF 8B95 8C0F 8D0C 8DB7 8E42 8EF2 8F98 907C 90E3 8B95
+//   9187 9213 929F 9330; idx23-31 all 8510 (dead-slot skip: 8510->9A70->8513
+//   A=$0300+X CMP #$D0 ...); idx32 9802. C072 vector: Y=$030E-state*2+1 from
+//   base=return-1 (84C4). Only 2/6 hooked DECs are table targets (862B idx2,
+//   9187 idx19); 8855/8F1E/96CA/97B7 are NOT in this table. ALL targets lifted
+//   + vec-cased (incl 9802), so the all-X force trap came from INSIDE a target
+//   with unnatural regs, not the dispatch. NEXT: census live $030E states
+//   (which idx fire on combat routes), enumerate DECs inside THOSE targets,
+//   hook them (vendor work). Probes: statpay
 //   mesen_fqkill.mjs + mesen-fqkill-tas/tasB.txt (80 rows each: f,4E5,E1,11,
 //   wave,slots).
 // - Player HP: $4E5 (mirror $4E9), 2 = full (TAS-replay proven 2026-12-10).

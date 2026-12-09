@@ -59,7 +59,20 @@
 //   correct-by-construction (reset-then-set ordering, all 6 sites loop on
 //   fq_enemy_dmg). Kill-timing needs a game area/route outside all tested
 //   tapes (buildings/later zones?) or a Mesen differential to rule out a
-//   dispatch lift bug.
+//   dispatch lift bug. Mesen differential 2026-12-11 (REAL HW, Fester's Quest
+//   USA, TAS-replay K=2000: tas vs tas+B-taps-f500+): first divergence f600 -
+//   tasB takes first blood EARLIER (hp 2->1 at f600 vs f700 tas-only); slots
+//   $030D diverge f600+ (f1000 tas 000001a287ff7900 vs tasB 010601018fff7a00),
+//   wave $31-38 identical; both die f900, both reset f1900 (e1=3/11=0/slots 02).
+//   So REAL HW routes bullet fire into enemy-slot state, while TU shows ZERO
+//   stock-vs-dmg6 divergence anywhere: the 6 hooked DECs are NOT the live
+//   bullet-damage path. Prime suspect is the unlifted indirect dispatch the TU
+//   force test traps into (b6 84B3 slot-index -> b7 C072 PLA/STA vector ->
+//   unreachable): bullet-hit dispatch is unlifted, so no lifted DEC can fire.
+//   NEXT: lift/hook the 84B3->C072 bullet-hit dispatch (vendor work), or find
+//   its ROM routine and pin the real DEC sites. Probes: statpay
+//   mesen_fqkill.mjs + mesen-fqkill-tas/tasB.txt (80 rows each: f,4E5,E1,11,
+//   wave,slots).
 // - Player HP: $4E5 (mirror $4E9), 2 = full (TAS-replay proven 2026-12-10).
 //   Arc: 2->1 f600 zone 0x50 (first blood, forest corridor) -> 1->0 f850
 //   zone 0x30 (death) -> zone 7/mode 0 transit -> inventory 0x56/01 with

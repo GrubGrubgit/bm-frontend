@@ -28,9 +28,13 @@
 //   pickup type $18==0x54 (spawner b6 A607 sets $18=0x54) -> E7D2 (checks
 //   $18==0x22/0x28/0x54 -> LE7F5) -> LE7F5 ($0509&8 -> LE803) -> LE803
 //   ($18==0x54 -> LE846; $18==0x22 -> LE82C B1+0x10; $18==0x28 -> LE82A
-//   reject). Live encounter NOT on confirm-tape (R damages 15->0 with no
-//   pickup, U/D/L avoid damage entirely; heal 2 vs 10 identical); heal hook
-//   is live-ready. Sibling B1 path ($18==0x22 -> LE82C B1+0x10 clamp 3F)
+//   reject). Live encounter NOT on confirm-tape (R damages 15->9 with no
+//   pickup, U/D/L avoid damage entirely; heal 2 vs 10 identical) and NOT in
+//   14602f of wandering (seen $18 = {0,8,9,13,14}, never 0x22/0x28/0x54);
+//   heal hook is live-ready. Stock wander DOES lose lives live (15/3 ->
+//   9/3 -> 3/3 -> 15/2 -> 15/1 -> lives 0 with B0=0x80 death flag, then the
+//   unlifted game-over path traps ~f14602). Sibling B1 path
+//   ($18==0x22 -> LE82C B1+0x10 clamp 3F)
 //   is UNHOOKED (stock-only). B1 NARROWED 2026-12-10: init 63 (max) at
 //   f400 on confirm-tape, stays 63 through f6000 across R/L/U/D/wander/
 //   shootA/shootB (so +16 pickup is a no-op when maxed); readers are

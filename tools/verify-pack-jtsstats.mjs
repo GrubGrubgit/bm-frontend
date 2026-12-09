@@ -140,6 +140,7 @@ const b1b = await runB1();
 ck(b1a.trap === 0 && b1b.trap === 0, "live-B1-trap-free");
 ck(JSON.stringify(b1a.vals) === JSON.stringify(b1b.vals), "live-B1-det-x2", JSON.stringify(b1a.vals));
 ck(b1a.vals[420][0] === 63 && b1a.vals[1500][0] === 63, "live-B1-63-maxed", JSON.stringify(b1a.vals));
+ck(b1a.vals[420][1] === 0 && b1a.vals[1500][1] === 13, "live-18-no-pickup-0-13", JSON.stringify(b1a.vals));
 // Code-lock proof still holds: bulk ROM patches cannot move baked values
 // (they now also cannot move hooked values: hooks read globals, not ROM).
 const bulk = Uint8Array.from(prg);

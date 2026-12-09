@@ -2,7 +2,7 @@
 // DOM only inside open/close; pure helpers exported for headless tests.
 import { parseScreens, serializeScreens, setScreenField, JTSS_B7, JTSS_B2, JTSS_B3, JTSS_B7_TABLES, JTSS_B2_OFF, JTSS_B2_COUNT, JTSS_B2F_OFF, JTSS_B2F_COUNT, JTSS_B3_OFF, JTSS_B3_COUNT, JTSS_KEYS } from "../pack/jtsscreens.js";
 import { parseMapTable, serializeMapTable, setMapPtr, isSafeMapPtr, JTSMAP_BANK, JTSMAP_TBL_OFF, JTSMAP_COUNT, JTSMAP_STOCK } from "../pack/jtsmaps.js";
-import { decodeTitleRows, jtsPayloadLoc } from "../pack/jtsstream.js";
+import { decodeTitleRows, decodeScreenRows, jtsScreenParams, jtsPayloadLoc, JTSSTR_PROBED_SCREENS } from "../pack/jtsstream.js";
 import { parseJtsStats, jtsStatRowDescs, jtsStatKnobs, jtsStatsPatches, jtsStatsDocVals, JTS_STATS_DEF } from "../pack/jtsstats.js";
 import { jtsChrRole, jtsChrBankLabel } from "../pack/jtschr.js";
 import { decodeTile, encodeTile, chrPatchDescs, TILES_PER_BANK4K } from "../pack/chr.js";
@@ -16,8 +16,8 @@ import { chrImportBankLabel } from "./editor.js";
 let api = null;
 let S = null;
 const JTS_UI_KEY = "jts-chr-ui";
-export function snapJtsState(st) { return { entries: structuredClone(st.entries), chr: structuredClone(st.chr), pal: structuredClone(st.pal), songs: structuredClone(st.songs), maps: structuredClone(st.maps), stats: st.stats ? Object.assign({}, st.stats) : { hp: 15, lives: 3, dmg: -1, heal: 2, dmg4: 4 }, jtsData: st.jtsData ? st.jtsData.slice() : st.jtsData, jtsOff: st.jtsOff | 0, jtsRow: st.jtsRow | 0, jtsCol: st.jtsCol | 0 }; }
-export function restoreJtsState(st, snap) { st.entries = snap.entries; st.chr = snap.chr; st.pal = snap.pal; st.songs = snap.songs; st.maps = snap.maps; st.stats = (snap.stats) ? Object.assign({}, snap.stats) : { hp: 15, lives: 3, dmg: -1, heal: 2, dmg4: 4 }; st.jtsData = snap.jtsData ? snap.jtsData.slice() : snap.jtsData; st.jtsOff = snap.jtsOff | 0; st.jtsRow = snap.jtsRow | 0; st.jtsCol = snap.jtsCol | 0; }
+export function snapJtsState(st) { return { entries: structuredClone(st.entries), chr: structuredClone(st.chr), pal: structuredClone(st.pal), songs: structuredClone(st.songs), maps: structuredClone(st.maps), stats: st.stats ? Object.assign({}, st.stats) : { hp: 15, lives: 3, dmg: -1, heal: 2, dmg4: 4 }, jtsData: st.jtsData ? st.jtsData.slice() : st.jtsData, jtsOff: st.jtsOff | 0, jtsRow: st.jtsRow | 0, jtsCol: st.jtsCol | 0, jtsScreen: st.jtsScreen | 0 }; }
+export function restoreJtsState(st, snap) { st.entries = snap.entries; st.chr = snap.chr; st.pal = snap.pal; st.songs = snap.songs; st.maps = snap.maps; st.stats = (snap.stats) ? Object.assign({}, snap.stats) : { hp: 15, lives: 3, dmg: -1, heal: 2, dmg4: 4 }; st.jtsData = snap.jtsData ? snap.jtsData.slice() : snap.jtsData; st.jtsOff = snap.jtsOff | 0; st.jtsRow = snap.jtsRow | 0; st.jtsCol = snap.jtsCol | 0; st.jtsScreen = snap.jtsScreen | 0; }
 function pushJtsHist(label) {
   if (!S) return;
   try { S.undo.push({ label, snap: snapJtsState(S) }); if (S.undo.length > 60) S.undo.shift(); S.redo.length = 0; S.chrStroke = null; } catch (e) {}
@@ -81,12 +81,16 @@ export function jtsBank0Patches(stockBank0, edited) {
   for (var run of diffRuns(stockBank0, edited)) out.push({ bank: 0, off: run.off, bytes: run.bytes });
   return out;
 }
+function jtsCurScreenIdx() { var i = S ? (S.jtsScreen | 0) : 0; if (!(i >= 0 && i < 5)) i = 0; return i; }
+function jtsCurParams() { try { if (!S || !S.jtsData || !S.entries) return null; var e = S.entries[jtsCurScreenIdx()]; if (!e) return null; var P = jtsScreenParams(S.jtsData, e); if (P && P.se >= 32768 && P.se < 49152) return P; } catch (err) {} return null; }
 function renderJtsMapDec() {
   var cv = el("jtsMapDec");
   var info = el("jtsMapsDecInfo");
   if (!cv) return;
   if (!S || !S.jtsData || !S.stock || !S.baseChr) { if (info) info.textContent = "decoded view needs stock ROM"; return; }
-  var dec = decodeTitleRows(S.jtsData);
+  var P0 = jtsCurParams();
+  var si0 = jtsCurScreenIdx();
+  var dec = P0 ? decodeScreenRows(S.jtsData, P0) : decodeTitleRows(S.jtsData);
   if (!dec || !dec.ok) { if (info) info.textContent = "decode failed: " + ((dec && dec.errors.join(" ")) || "?"); return; }
   var chr0 = null;
   try { chr0 = chrBankBytes(S.baseChr, 0); } catch (e) { chr0 = null; }
@@ -117,7 +121,7 @@ function renderJtsMapDec() {
     ctx.strokeStyle = "#ff0"; ctx.lineWidth = 2;
     ctx.strokeRect(sc * 8 - 1, sr * 8 - 1, 10, 10);
   }
-  if (info) info.textContent = "title decoded 32x30 R2 (CHR0 grayscale; bank0 live; yellow = selected cell)";
+  if (info) info.textContent = "screen " + si0 + " decoded 32x30 (CHR0 grayscale; bank0 live; entries 0-4; yellow = selected cell)";
 }
 function jtsMapDecPick(ev) {
   if (!S || !S.jtsData) return;
@@ -131,9 +135,9 @@ function jtsMapDecPick(ev) {
   if (c < 0 || c > 31 || rr < 0 || rr > 29) return;
   S.jtsRow = rr; S.jtsCol = c;
   var loc = null;
-  try { loc = jtsPayloadLoc(S.jtsData, rr, c); } catch (e) {}
+  try { loc = jtsPayloadLoc(S.jtsData, rr, c, jtsCurParams()); } catch (e) {}
   if (loc) S.jtsOff = loc.winOff;
-  say("title r" + rr + " c" + c + (loc ? (" bank0 0x" + loc.winOff.toString(16)) : ""));
+  say("screen " + jtsCurScreenIdx() + " r" + rr + " c" + c + (loc ? (" bank0 0x" + loc.winOff.toString(16)) : ""));
   renderJtsMaps();
 }
 function jtsMapSetFromInputs() {
@@ -151,7 +155,7 @@ function jtsMapSetFromInputs() {
   var found = null;
   try {
     for (var rr = 0; rr < 30 && !found; rr++) for (var cc = 0; cc < 32; cc++) {
-      var loc = jtsPayloadLoc(S.jtsData, rr, cc);
+      var loc = jtsPayloadLoc(S.jtsData, rr, cc, jtsCurParams());
       if (loc && loc.winOff === off) { found = { r: rr, c: cc }; break; }
     }
   } catch (e) {}
@@ -257,11 +261,20 @@ function renderJtsMaps() {
     })(S.maps[i]);
   }
   var info = el("jtsMapsInfo");
-  if (info) info.textContent = "R2 title stream-program (bank0 live): 30 rows bottom-up NT0 + NT1 mirror; one record byte feeds two rows; bank0 00-ff data-safe; click decoded canvas selects source; set byte edits bank0; save writes prg bank0 patches.";
+  if (info) info.textContent = "stream-program screens 0-4 (bank0 live): 30 rows bottom-up NT0 + NT1 mirror; one record byte feeds two rows; click decoded canvas selects source; set byte edits bank0; save writes prg bank0 patches.";
+  try {
+    var ssel = el("jtsScreenSel");
+    if (ssel) {
+      var cur = jtsCurScreenIdx();
+      if (ssel.options.length !== 5) { ssel.innerHTML = ""; for (var si = 0; si < 5; si++) { var op = document.createElement("option"); op.value = String(si); op.textContent = si === 0 ? "0 title" : String(si); ssel.appendChild(op); } }
+      ssel.value = String(cur);
+      if (typeof ssel.onchange !== "function") ssel.onchange = function () { var v = parseInt(ssel.value, 10); if (!(v >= 0 && v < 5)) v = 0; S.jtsScreen = v; renderJtsMaps(); };
+    }
+  } catch (e2) {}
   try {
     var _off = el("jtsMapOff"); if (_off && document.activeElement !== _off) _off.value = "0x" + ((S.jtsOff | 0) & 16384 - 1).toString(16);
     var _val = el("jtsMapVal"); if (_val && S.jtsData && document.activeElement !== _val) _val.value = ("0" + (S.jtsData[(S.jtsOff | 0) & 16383] & 255).toString(16)).slice(-2);
-    var _si = el("jtsMapSelInfo"); if (_si && S.jtsData) { var _loc = null; try { _loc = jtsPayloadLoc(S.jtsData, S.jtsRow | 0, S.jtsCol | 0); } catch (e) {} _si.textContent = "r" + (S.jtsRow | 0) + " c" + (S.jtsCol | 0) + " bank0 0x" + (((S.jtsOff | 0) & 16383).toString(16)) + (_loc ? (" cmd 0x" + ("0" + (_loc.cmd & 255).toString(16)).slice(-2) + " win 0x" + _loc.win.toString(16) + " y" + _loc.y + " mate r" + _loc.mateRow) : ""); }
+    var _si = el("jtsMapSelInfo"); if (_si && S.jtsData) { var _loc = null; try { _loc = jtsPayloadLoc(S.jtsData, S.jtsRow | 0, S.jtsCol | 0, jtsCurParams()); } catch (e) {} _si.textContent = "r" + (S.jtsRow | 0) + " c" + (S.jtsCol | 0) + " bank0 0x" + (((S.jtsOff | 0) & 16383).toString(16)) + (_loc ? (" cmd 0x" + ("0" + (_loc.cmd & 255).toString(16)).slice(-2) + " win 0x" + _loc.win.toString(16) + " y" + _loc.y + " mate r" + _loc.mateRow) : ""); }
   } catch (e) {}
   try { renderJtsMapDec(); } catch (e) { var _di = el("jtsMapsDecInfo"); if (_di) _di.textContent = "decoded view error: " + ((e && e.message) || e); }
 }
@@ -599,7 +612,7 @@ export async function openJTSEditor(a, opts) {
     }
   } catch (e) {}
   try { const cc = document.getElementById("jtsEditorCtn"); if (cc) cc.hidden = false; } catch (e) {}
-  S = { stock, baseChr, entries: parsed.entries, chr: {}, chrBank: 0, chrTile: 0, chrInk: 3, pal: null, songs: null, maps: parseMapTable(stock.prg[4]).entries, stats: { hp: 15, lives: 3, dmg: -1, heal: 2, dmg4: 4 }, jtsData: (stock.prg && stock.prg[0]) ? stock.prg[0].slice() : null, jtsOff: 0x61A, jtsRow: 0, jtsCol: 0 };
+  S = { stock, baseChr, entries: parsed.entries, chr: {}, chrBank: 0, chrTile: 0, chrInk: 3, pal: null, songs: null, maps: parseMapTable(stock.prg[4]).entries, stats: { hp: 15, lives: 3, dmg: -1, heal: 2, dmg4: 4 }, jtsData: (stock.prg && stock.prg[0]) ? stock.prg[0].slice() : null, jtsOff: 0x61A, jtsRow: 0, jtsCol: 0, jtsScreen: 0 };
   try { const palParsed = parseJtPal(stock.prg[JTPAL_B1], stock.prg[JTPAL_B4], stock.prg[JTPAL_B7]); if (palParsed.ok) S.pal = palParsed.tables; } catch (e) {}
   try { const sngParsed = parseSongs(stock.prg[JTSSONG_BANK]); if (sngParsed.ok) S.songs = sngParsed; } catch (e) {}
   S.undo = []; S.redo = []; S.chrStroke = null;
@@ -631,7 +644,7 @@ export async function openJTSEditor(a, opts) {
   const rs = el("jtsResetBtn");
   if (rs) rs.onclick = () => {
     const q = parseScreens(stock.prg[JTSS_B2], stock.prg[JTSS_B3], stock.prg[JTSS_B7]);
-    if (q.ok) { S.entries = q.entries; S.maps = parseMapTable(stock.prg[4]).entries; S.chr = {}; S.pal = null; try { const qp = parseJtPal(stock.prg[JTPAL_B1], stock.prg[JTPAL_B4], stock.prg[JTPAL_B7]); if (qp.ok) S.pal = qp.tables; } catch (e) {} S.songs = null; try { const qs = parseSongs(stock.prg[JTSSONG_BANK]); if (qs.ok) S.songs = qs; } catch (e) {} S.stats = { hp: 15, lives: 3, dmg: -1, heal: 2, dmg4: 4 }; S.jtsData = (stock.prg && stock.prg[0]) ? stock.prg[0].slice() : null; S.jtsOff = 0x61A; S.jtsRow = 0; S.jtsCol = 0; S.undo = []; S.redo = []; S.chrStroke = null; render(); say("reset to stock"); }
+    if (q.ok) { S.entries = q.entries; S.maps = parseMapTable(stock.prg[4]).entries; S.chr = {}; S.pal = null; try { const qp = parseJtPal(stock.prg[JTPAL_B1], stock.prg[JTPAL_B4], stock.prg[JTPAL_B7]); if (qp.ok) S.pal = qp.tables; } catch (e) {} S.songs = null; try { const qs = parseSongs(stock.prg[JTSSONG_BANK]); if (qs.ok) S.songs = qs; } catch (e) {} S.stats = { hp: 15, lives: 3, dmg: -1, heal: 2, dmg4: 4 }; S.jtsData = (stock.prg && stock.prg[0]) ? stock.prg[0].slice() : null; S.jtsOff = 0x61A; S.jtsRow = 0; S.jtsCol = 0; S.jtsScreen = 0; S.undo = []; S.redo = []; S.chrStroke = null; render(); say("reset to stock"); }
   };
   const cbs = el("jtsChrBank");
   if (cbs) cbs.onchange = () => { S.chrBank = cbs.value | 0; S.chrTile = 0; saveJtsUi(); renderJtsChr(); };

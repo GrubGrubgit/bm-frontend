@@ -60,11 +60,15 @@ ck('jts bank0 no-change no patches', jtsBank0Patches(jb0, jb0.slice()).length ==
 const jb0e = jb0.slice(); jb0e[0x61A] = 0x81;
 const jbruns = jtsBank0Patches(jb0, jb0e);
 ck('jts bank0 one-byte one run', jbruns.length === 1 && jbruns[0].bank === 0 && jbruns[0].off === 0x61A && jbruns[0].bytes[0] === 0x81);
-const js2 = { entries: [], chr: {}, pal: null, songs: null, maps: jt.entries, jtsData: jb0.slice(), jtsOff: 0x61A, jtsRow: 0, jtsCol: 0 };
+const js2 = { entries: [], chr: {}, pal: null, songs: null, maps: jt.entries, jtsData: jb0.slice(), jtsOff: 0x61A, jtsRow: 0, jtsCol: 0, jtsScreen: 0 };
 const jsn2 = snapJtsState(js2);
-js2.jtsData[0x61A] = 0x81; js2.jtsOff = 0x10;
+js2.jtsData[0x61A] = 0x81; js2.jtsOff = 0x10; js2.jtsScreen = 3;
 restoreJtsState(js2, jsn2);
-ck('jts snap/restore bank0', js2.jtsData[0x61A] === jb0[0x61A] && js2.jtsOff === 0x61A);
+ck('jts snap/restore bank0', js2.jtsData[0x61A] === jb0[0x61A] && js2.jtsOff === 0x61A && js2.jtsScreen === 0);
+const { jtsScreenParams, decodeScreenRows, screenGoldEqual, screenMirrorEqual } = await import('../src/pack/jtsstream.js');
+let r3mOk = true;
+for (let i = 0; i < 5; i++) { const Pm = jtsScreenParams(jb0, scr.entries[i]); const dm = Pm ? decodeScreenRows(jb0, Pm) : null; if (!dm || !dm.ok || !screenGoldEqual(dm.rows, i) || !screenMirrorEqual(dm.mirrors, i)) r3mOk = false; }
+ck('jts 5-screen decode gold/mirror', r3mOk);
 const jdoc2 = buildJtsDoc(jtsBuilt.pack, scr.entries, {}, jtsBuilt.pack.chr, 't2', null, null, jt.entries, undefined, jb0e);
 ck('jts doc bank0 patch', jdoc2.patches.some(p => p.area === 'prg' && p.bank === 0 && p.offset === 0x61A));
 console.log(fail ? 'RESULT FAIL' : 'RESULT ALL-GREEN');

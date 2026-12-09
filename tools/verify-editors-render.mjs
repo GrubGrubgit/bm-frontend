@@ -147,6 +147,9 @@ if (jtsMapOff && jtsMapVal && typeof jtsMapSet.onclick === "function") {
   jtsMapSet.onclick();
   ck(true, "jts-maps-canvas-reject");
 } else ck(false, "jts-maps-canvas-edit");
+const jtsSel = byId["jtsScreenSel"];
+ck(!!jtsSel, "jts-screen-sel-present");
+if (jtsSel && typeof jtsSel.onchange === "function") { jtsSel.value = "2"; jtsSel.onchange(); ck(byId["jtsMapsDecInfo"].textContent.indexOf("screen 2") >= 0, "jts-screen-sel-switch"); jtsSel.value = "9"; jtsSel.onchange(); ck(byId["jtsMapsDecInfo"].textContent.indexOf("screen 0") >= 0, "jts-screen-sel-clamp"); } else ck(false, "jts-screen-sel-switch");
 const jtsDec = byId["jtsMapDec"];
 if (jtsDec && typeof jtsDec.onpointerdown === "function") { jtsDec.onpointerdown({ clientX: 0, clientY: 0 }); ck(true, "jts-maps-canvas-pick"); }
 else ck(false, "jts-maps-canvas-pick");

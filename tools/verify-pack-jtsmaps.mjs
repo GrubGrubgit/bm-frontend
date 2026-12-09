@@ -8,7 +8,8 @@
 // (3) custom-pack save path e2e (overlay apply carries table bytes).
 import { readFileSync } from 'fs';
 import { parseMapTable, serializeMapTable, setMapPtr, isSafeMapPtr, mapTableRegion, JTSMAP_BANK, JTSMAP_TBL_OFF, JTSMAP_COUNT, JTSMAP_STOCK } from '../src/pack/jtsmaps.js';
-import { decodeTitleRows, goldRowsEqual, jtsBandBase, jtsRowAddr, jtsCmdPtr, jtsWindow, jtsAttrAddr, JTSSTR_SE, JTSSTR_SC, JTSSTR_DB, JTSSTR_ROWS, JTSSTR_ROWBASE, JTSSTR_TITLE_ATTRS } from '../src/pack/jtsstream.js';
+import { parseScreens } from '../src/pack/jtsscreens.js';
+import { decodeTitleRows, goldRowsEqual, jtsBandBase, jtsRowAddr, jtsCmdPtr, jtsWindow, jtsAttrAddr, JTSSTR_SE, JTSSTR_SC, JTSSTR_DB, JTSSTR_ROWS, JTSSTR_ROWBASE, JTSSTR_TITLE_ATTRS, jtsScreenParams, decodeScreenRows, screenGoldEqual, screenMirrorEqual, jtsPayloadLoc, JTSSTR_GOLD, JTSSTR_MIRROR, JTSSTR_ATTRS, JTSSTR_PROBED_SCREENS } from '../src/pack/jtsstream.js';
 import { validateCustomPack, applyOverlay, makePatch } from '../src/pack/overlay.js';
 const FE = process.cwd();
 const rom = new Uint8Array(readFileSync(FE + '/build/jts-rom.nes'));
@@ -119,5 +120,71 @@ ck('r2 payload edit det', ndiff(tA.snap, tA2.snap) === 0);
 const pR2B = prg0.slice(); pR2B[0x50] = 0x03;
 const tB = await runTitle(pR2B);
 ck('r2 inert edit', tB.trap === 0 && ndiff(t0.snap, tB.snap) === 0);
+// R3: multi-screen stream-program decoder (entries 0-4, live-proven).
+// Ground truth: entry-transplant runs (jtsMapTrans.mjs N=0..4, trap-free + det x2)
+// + TU C combined_jts.c b7 D38F/D3AD outer loop, b7 D376 band recompute,
+// b7 D566 (3C/3D) recompute 2x/row via LD41E at $0D==0, formula
+// (3C)=ROR2(B0)+D9 / (3D)=DA+(B0>>2)+C1, Y setup/row-end 0 + mid-row 1
+// (inferred from exact 5-screen match; re-probe Y if entries 5+ decoded).
+const b2 = prg0.slice(2 * 16384, 3 * 16384), b3 = prg0.slice(3 * 16384, 4 * 16384), b7 = prg0.slice(7 * 16384, 8 * 16384);
+const scr = parseScreens(b2, b3, b7);
+ck('r3 screens ok', scr.ok && scr.entries.length === 11 && scr.entries[0].base === 0x8570);
+ck('r3 probed count', JTSSTR_PROBED_SCREENS === 5 && JTSSTR_GOLD.length === 5 && JTSSTR_MIRROR.length === 5 && JTSSTR_ATTRS.length === 5);
+const EXP_SE = [0x8390, 0x8D17, 0x9A3D, 0xA9DF, 0xB54F];
+const EXP_DB = [0x8570, 0x8FDB, 0x9DA9, 0xADD7, 0xB8EF];
+const EXP_D9 = [0x8010, 0x8897, 0x91FD, 0xA05F, 0xB04F];
+const EXP_SA = [0x8000, 0x885E, 0x91AD, 0xA01F, 0xB039];
+const EXP_RB = [0x8010, 0x8897, 0x9A3D, 0xA05F, 0xB04F];
+const EXP_S9 = [0x8010, 0x88D7, 0x9A3D, 0xA09F, 0xB08F];
+let r3paramsOk = true, r3decOk = true, r3goldOk = true, r3mirOk = true, r3payOk = true;
+const r3decs = [];
+for (let i = 0; i < 5; i++) {
+  const e = scr.entries[i];
+  const P = jtsScreenParams(b0, e);
+  if (!P || P.se !== EXP_SE[i] || P.db !== EXP_DB[i] || P.d9 !== EXP_D9[i] || P.sa !== EXP_SA[i] || P.rowbase !== EXP_RB[i] || P.scw9 !== EXP_S9[i]) r3paramsOk = false;
+  if (!P || e.a3e3f !== P.se || e.base !== P.db || e.d9da !== P.d9 || e.a3a3b !== P.sa) r3paramsOk = false;
+  const d = P ? decodeScreenRows(b0, P) : null;
+  r3decs.push(d);
+  if (!d || !d.ok || d.rows.length !== 30 || d.mirrors.length !== 30) r3decOk = false;
+  if (!d || !screenGoldEqual(d.rows, i)) r3goldOk = false;
+  if (!d || !screenMirrorEqual(d.mirrors, i)) r3mirOk = false;
+  if (d && d.ok) {
+    const cells = [[0, 0], [0, 31], [15, 7], [29, 31]];
+    for (const cc of cells) {
+      const loc = jtsPayloadLoc(b0, cc[0], cc[1], P);
+      if (!loc || b0[loc.winOff] !== d.rows[cc[0]][cc[1]]) { r3payOk = false; break; }
+    }
+  } else r3payOk = false;
+}
+ck('r3 params-from-ROM 0-4', r3paramsOk);
+ck('r3 decode ok 0-4', r3decOk);
+ck('r3 golden rows 0-4', r3goldOk);
+ck('r3 mirror bytes 0-4', r3mirOk);
+ck('r3 payload-loc consistency 0-4', r3payOk);
+ck('r3 attrs shape', JTSSTR_ATTRS.every(function(a) { return Array.isArray(a) && a.length === 30; }) && JTSSTR_ATTRS[0] === JTSSTR_TITLE_ATTRS && JTSSTR_TITLE_ATTRS[0] === '0000000000000000');
+// Live VRAM parity per screen via entry-transplant into entry-0 slots
+// (same recipe as jtsMapTrans.mjs: 5x b7 words + b2 p54 + b3 p44, p46 stock).
+function transplant(prg, n) {
+  const offs = [0x127B, 0x1291, 0x12A7, 0x12BD, 0x12D3];
+  for (const off of offs) {
+    prg[7 * 16384 + off] = prg[7 * 16384 + off + n * 2];
+    prg[7 * 16384 + off + 1] = prg[7 * 16384 + off + 1 + n * 2];
+  }
+  prg[2 * 16384] = prg[2 * 16384 + n * 2]; prg[2 * 16384 + 1] = prg[2 * 16384 + 1 + n * 2];
+  prg[3 * 16384] = prg[3 * 16384 + n * 2]; prg[3 * 16384 + 1] = prg[3 * 16384 + 1 + n * 2];
+}
+let r3liveOk = true, r3detOk = true;
+for (let i = 1; i < 5; i++) {
+  const pt = prg0.slice(); transplant(pt, i);
+  const lt = await runTitle(pt), lt2 = await runTitle(pt.slice());
+  if (lt.trap !== 0 || lt2.trap !== 0) { r3liveOk = false; r3detOk = false; continue; }
+  if (ndiff(lt.snap, lt2.snap) !== 0) r3detOk = false;
+  let bad = 0;
+  const want = r3decs[i].rows;
+  for (let r = 0; r < 30; r++) { const a = 0x23A0 - r * 0x20; for (let k = 0; k < 32; k++) if (lt.snap[2048 + a - 0x2000 + k] !== want[r][k]) bad++; }
+  if (bad !== 0) r3liveOk = false;
+}
+ck('r3 live vram parity 1-4', r3liveOk);
+ck('r3 live det-x2 1-4', r3detOk);
 console.log(fail ? 'RESULT FAIL' : 'RESULT ALL-GREEN');
 process.exit(fail);

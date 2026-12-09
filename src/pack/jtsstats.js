@@ -52,10 +52,18 @@
 //   window is open the spawner tick does not run (caller-gated alternate
 //   mode). $1A frame-boundary max 144 (reloads 40/64/75 + countdown tails),
 //   NEVER 0x80 on 8000f: A607's mark never staged (verifier pin
-//   live-tas8k-no-1A80). $18 never 0x54 (pinned). Consumption side shut:
-//   E7D2 needs $050C bit1 + $0509 N==0 + $0509&0x50; route holds $0509=0,
-//   $050C=0 always (E2AE snapshot copies $19=0/$1C=0; LACD7/LACEF/LAD20 never
-//   run) -> LE82A reject. Earlier frame-boundary notes (pinned $1E=0/$19=35,
+//   live-tas8k-no-1A80). $18 never 0x54 at frame boundary (sub-frame only).
+//   CONSUMPTION PROVEN LIVE 2026-12-11 (shipped wasm, TAS route, det-x2):
+//   wound B0=9 (jts_ram_wr f401-423) -> B0=11 @f425, i.e. +2 = jts_heal
+//   step consuming the f424 A607 staging, with NO gate staging at all.
+//   The earlier static E7D2-gate reading ($050C bit1 + $0509 N==0 +
+//   $0509&0x50 -> LE82A reject) was WRONG: consumption runs with
+//   $0509=0/$050C=0 at frame boundary (the game itself writes $0509=4
+//   from f437; the real gate conditions must be mid-frame). At maxed B0
+//   the same heal is clamp-masked (verifier live-tas8k-no-heal still
+//   green: zero rises); the wound run is the positive pin
+//   (live-tas-wound-heal-9to11: B0==11 @f500, trap-free, det-x2).
+//   Earlier frame-boundary notes (pinned $1E=0/$19=35,
 //   entry-poke overwrite, CEC6 census) stand; the probe supersedes the
 //   inferred bit7/NMI-poke parts (test is old-bit6; ticks predate setter).
 //   A607 VISITED LIVE 2026-12-11 (TAS-8k heavy-combat tape, probe, det-x2:
@@ -64,9 +72,10 @@
 //   (bit6==0, bit1==1) + DEC->0 -> A607 stages $18=0x54/$1A=0x80 (entry
 //   $18=35). Staging masked same-frame (window driver $18=9/13, $1A
 //   reloader 64; neither 0x54 nor 0x80 visible at any frame boundary) and
-//   unconsumed (B0 maxed 15 throughout; E7D2 gates $0509/$050C shut). So
-//   the trigger chain CAN fire live (rare: 1x/8k), the hook is live-ready,
-//   but no observable heal results on any probed route. Bit1-setter 883A
+//   consumed same-frame at sub-max B0 (9->11 @f425, see CONSUMPTION above;
+//   at maxed B0 15 the same heal is clamp-masked). So the trigger chain
+//   CAN fire live (rare: 1x/8k) AND the heal lands live end-to-end.
+//   Bit1-setter 883A
 //   fired 1x (tap-fire: 3x at f3288/5080/6872, never within ~1700f of a
 //   bit1-bearing tick); $153==0 at every frame boundary (8000 samples).
 //   BIT1-CLEARER NAILED 2026-12-11 (probe site9 @ b6_entry_8841, det-x2):
@@ -85,10 +94,13 @@
 //   0x80 NEVER seen. Wedge bisect on probe: +$0509=0x58 alone stops ALL
 //   task dispatch (n=0, trap-free; $0509 is the dispatcher control), while
 //   +$050C / +B0cap / bit1-only leave ticks running (216-249 ticks/2k).
-//   The full chain is doubly gated: the clearer eats staged bit1, and
-//   $0509 staging wedges dispatch.
-//   NEXT: a route with setter-tick coincidence + sub-max B0 (visible heal);
-//   clearer (8841 via 8BCF task) and E7D2 gates are the blockers to beat.
+//   The full chain was doubly gated on tap-fire (clearer eats staged
+//   bit1, $0509 staging wedges dispatch); on the TAS route the clearer
+//   never runs and no staging is needed at all - wound B0 and the f424
+//   trigger heals +2 same-frame.
+//   NEXT: regen fully proven both directions (trigger live + heal lands);
+//   verifier pins live-tas8k-no-heal (clamp-masked at max) +
+//   live-tas-wound-heal-9to11 (positive) guard it. No open items.
 //   Probes: statpay jtsProbeTas(+F/+Order9/Tas9/txt, jtstas.json),
 //   jtsProbeTick(+9/txt), jtsBisect, jtsForceHeal(+txt), jtsProbeStaged,
 //   jtsProbeBit1, jts153(+txt), jts1Ahist(+txt), mkjtsprobe.py (sites 1-9),

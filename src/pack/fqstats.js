@@ -32,12 +32,15 @@
 //   needs a bullet-hit encounter (walk reaches wave enemies T1/T2 -- Up kills
 //   $E1/$236 to 0, Right wounds to 1 -- but player bullets never connect on
 //   this tape, so no DEC; hook is live-ready).
-// - Player HP/lives: OPEN (candidate $58 3->2 at f1000 on both R and U
-//   tapes, stable after; $50+X array member, writer via $50+X indexed path
-//   in bank7 DF74/E004 -- needs multi-hit run to confirm; enemy HP $E1/$236:
-//   Right wounds 2->1, Up kills to 0). Negative hunts: full 2K iz + 8K wram
-//   decrease scans over driven 3000f runs found no other health-like counter
-//   (only $11 staging 8->3, bank-state $D8/$D9, OAM motion, RNG $EA).
+// - Player HP/lives: OPEN ($58 REJECTED as player HP 2026-12-10: it is
+//   map-loader $50+X tile&3 data, bank7 E004/E05C: A=(ROM map byte via
+//   (E4/E5 pointer)+Y through BC00 table)&3 -> WR(0x50+X). Live: 0->3 at
+//   f600 map load, 3->2 at f1000 scroll, stable to f3000 across base/tapA/
+//   tapB/holdAB (identical); not a damage counter. Enemy HP $E1/$236:
+//   Right wounds 2->1, Up kills to 0. Negative hunts: full 2K iz + 8K wram
+//   decrease scans over driven 3000f combat-input runs found no other
+//   health-like counter (only $11 staging 8->3, bank-state $D8/$D9, OAM
+//   motion, RNG $EA, map tile bits $50+X).
 //   Per-area composition IS editable via fqentities ids / fqwaves (shipped).
 //
 // v2: per-site spawn setters (ROM bytes for all 156 + live table for the

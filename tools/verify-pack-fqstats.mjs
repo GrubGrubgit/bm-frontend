@@ -48,6 +48,8 @@ for (const s of FQSPAWN_ROMONLY) {
 ck(romAbsent, "romonly-unhooked-13");
 ck(tu.includes("fq_site_hp(6, 0x1B0F, 0x03)"), "hook-spot-6-1B0F");
 ck((tu.match(/fq_enemy_dmg/g) || []).length === 6, "hook-dmg-loop", (tu.match(/fq_enemy_dmg/g) || []).length);
+ck((tu.match(/WR\(\(uint16_t\)\(0x50 \+ X\), A\)/g) || []).length === 2, "map50X-writes-2", (tu.match(/WR\(\(uint16_t\)\(0x50 \+ X\), A\)/g) || []).length);
+ck(tu.includes("0xBC00 + Y"), "map-BC00-table");
 // ---- ROM setter on a copy ----
 const cb = banks.map(b => b.slice());
 ck(setFqSiteByte(cb, 6, 0x1B0F, 6) === true && cb[6][0x1B10] === 6, "set-site-byte");

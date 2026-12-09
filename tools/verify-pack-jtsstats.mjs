@@ -74,6 +74,8 @@ ck(tu.includes("A = 0x54; setZN(A);") && tu.includes("WR(0x18, A)"), "trig-54-st
 ck(tu.includes("b7_entry_E7D2") && tu.includes("b7_LE7F5"), "trig-E7D2-LE7F5");
 ck(tu.includes("b7_LE803") && tu.includes("b7_LE846") && tu.includes("b7_LE82C"), "trig-LE803-dispatch");
 ck(tu.includes("b7_LE846") && cnt(/jts_heal/g) >= 1 && cnt(/jts_hp_max/g) >= 2, "trig-LE846-heal-clamp");
+ck(tu.includes("b7_LE82C") && tu.includes("WR(0xB1, A)"), "trig-LE82C-B1-write");
+ck(tu.includes("b1_L974C") && tu.includes("b6_entry_84C0") && tu.includes("b6_entry_8E20") && tu.includes("b7_entry_C3FD"), "trig-B1-readers-census");
 // ---- live: stock parity + edited effects (confirm-tape) ----
 const bytes = readFileSync("build/jts.wasm");
 async function runLive(setup, K, sampleAt) {
@@ -113,6 +115,31 @@ ck(e3.trap === 0 && e3.out[1260][0] === 15 && e3.out[1500][0] === 15, "live-dmg0
 // stock-identical here (proves the hook is safe when the trigger is absent).
 const eH = await runLive(ex => ex.jts_stats_set_heal(10), 1600, [420, 1500]);
 ck(eH.trap === 0 && eH.out[420][0] === 15 && eH.out[1500][0] === 9, "live-heal10-parity-no-trigger", JSON.stringify(eH.out));
+// B1 narrowed: init 63 (max) on confirm-tape, stays maxed (so the +16 pickup
+// is a live no-op here); readers census pinned above.
+async function runB1() {
+  let inst;
+  const tape = [[0, 0], [240, 8], [250, 0], [900, 8], [910, 0], [940, 128]];
+  const padAt = f => { let v = 0; for (const [ff, pp] of tape) if (f >= ff) v = pp; return v; };
+  const vals = {};
+  const pr = await WebAssembly.instantiate(bytes, { env: { host_frame: f => {
+    inst.exports.jts_set_pad(padAt(f));
+    if (f === 420 || f === 1500) vals[f] = [inst.exports.jts_ram_rd(177), inst.exports.jts_ram_rd(24)];
+    if (f + 1 >= 1600) throw new Error("STOP");
+  } } });
+  inst = pr.instance; const ex = inst.exports;
+  const m = () => new Uint8Array(ex.memory.buffer);
+  m().set(prg, ex.jts_stage_ptr()); ex.jts_load_prg();
+  m().set(rom.slice(16 + 131072, 16 + 262144), ex.jts_stage_ptr()); ex.jts_load_chr();
+  ex.jts_stats_reset();
+  try { ex.jts_boot(); } catch (e) { if (e.message !== "STOP") throw e; }
+  return { trap: ex.jts_trap_flag(), vals };
+}
+const b1a = await runB1();
+const b1b = await runB1();
+ck(b1a.trap === 0 && b1b.trap === 0, "live-B1-trap-free");
+ck(JSON.stringify(b1a.vals) === JSON.stringify(b1b.vals), "live-B1-det-x2", JSON.stringify(b1a.vals));
+ck(b1a.vals[420][0] === 63 && b1a.vals[1500][0] === 63, "live-B1-63-maxed", JSON.stringify(b1a.vals));
 // Code-lock proof still holds: bulk ROM patches cannot move baked values
 // (they now also cannot move hooked values: hooks read globals, not ROM).
 const bulk = Uint8Array.from(prg);

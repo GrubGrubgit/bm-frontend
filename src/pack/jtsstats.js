@@ -31,8 +31,13 @@
 //   reject). Live encounter NOT on confirm-tape (R damages 15->0 with no
 //   pickup, U/D/L avoid damage entirely; heal 2 vs 10 identical); heal hook
 //   is live-ready. Sibling B1 path ($18==0x22 -> LE82C B1+0x10 clamp 3F)
-//   is UNHOOKED (stock-only; B1 role OPEN). 06AE INC block is unlifted
-//   (ROM bytes only).
+//   is UNHOOKED (stock-only). B1 NARROWED 2026-12-10: init 63 (max) at
+//   f400 on confirm-tape, stays 63 through f6000 across R/L/U/D/wander/
+//   shootA/shootB (so +16 pickup is a no-op when maxed); readers are
+//   b1 974C/97A6 (AND 3F / ADC 1), b6 84C0 (B1==0 -> B8=0), b6 8E20
+//   (B1 vs $00 compare), b7 C403 (B1 sign/zero -> LC444). Consistent with
+//   weapon-power/energy 0-63, but consumption path not yet observed live.
+//   06AE INC block is unlifted (ROM bytes only).
 // - Other-stage: 6x unlifted LDA $B0/SEC/SBC #$04/STA $B0 (E9 operands b6
 //   152E/1AB3/1B2C/1C46/200E/2F83, all $04) + variable SBC $03 (b6 2D3A) are
 //   inert in the current TU (no lifted reader). Their ROM bytes ARE editable

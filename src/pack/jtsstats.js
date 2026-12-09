@@ -50,7 +50,9 @@
 //   inert in the current TU (no lifted reader). Their ROM bytes ARE editable
 //   (Mesen/real-HW + future lifts read them); wasm effect: none yet.
 // - Bank2 0x13D8+ / bank0 / bank5 tables are consumed only by unlifted code
-//   (no lifted RD in current builds) => ROM bytes only, not editable here.
+//   => ROM bytes only, not editable here. Census hardened in jtstables.js +
+//   verify-pack-jtstables (golden bytes + TU: b0/b3 zero defs, b2 defs all
+//   <0x93D8, b5 gap [0x95E0,0x9800), no same-bank table-zone reads).
 // - FQ player HP/lives: still OPEN (no damage path found).
 //
 // v2: HP/lives/dmg/heal knobs (live via pack stats map + host-applied wasm

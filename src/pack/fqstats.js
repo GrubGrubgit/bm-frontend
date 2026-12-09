@@ -61,6 +61,16 @@
 //   trap-free): TU damage inventory (static grep of combined_fq.c) holds
 //   EXACTLY 6 DEC-030D sites - all hooked; every other 030D WR is an INC
 //   (+1: 12 sites) or plain init store. So no unhooked decrement path exists.
+//   WAVE-VITALITY verdict 2026-12-09 (item-3 follow-up, CLOSED by recon):
+//   re-grep confirms all 6 DEC-$030D sit in fq_enemy_dmg loops, zero SBC
+//   touches $030D (9A70's own SBCs are on position bytes $0309-$030C),
+//   19x DEC-$0300+X are slot-state timers. Wave kills are 9A70-gated 9ADD
+//   16B slot wipes: clear-driven, NO vitality countdown exists in ROM, so
+//   the DEC-less dispatch targets (8510/86CF/88DC/87AC/8982/8A32/8ADF/9802,
+//   all lifted, all JSR 9A70 then flag/state updates) have no valid HP hook
+//   point - the knob is correctly force-only by ROM construction. Pinned
+//   (inv-dec030d-all-hooked, inv-no-sbc-030D). Open only as HW-fidelity
+//   question (Mesen hits-to-clear) + TU TTK census if HW shows multi-hit.
 //   9A70 gate (static, lifted b6_entry_9A70): per-16-bit-pair signed window
 //   [-256,+255] (byte0-1 pair, then byte2-3 pair), NOT exact match; far miss
 //   runs 9ADD clear + tailchain-8507 skip (staged far slot reads back 0).

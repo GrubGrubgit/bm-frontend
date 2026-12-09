@@ -48,6 +48,21 @@ for (const s of FQSPAWN_ROMONLY) {
 ck(romAbsent, "romonly-unhooked-13");
 ck(tu.includes("fq_site_hp(6, 0x1B0F, 0x03)"), "hook-spot-6-1B0F");
 ck((tu.match(/fq_enemy_dmg/g) || []).length === 6, "hook-dmg-loop", (tu.match(/fq_enemy_dmg/g) || []).length);
+// ---- wave-kill inventory (item-3 recon 2026-12-09, closes the follow-up):
+// the ONLY HP decrements in the TU are the 6 hooked DEC $030D,X (state-2
+// path). Every DEC-$030D sits in an fq_enemy_dmg loop; zero SBC touches
+// $030D; wave kills are 9A70-gated 9ADD 16B slot wipes (clear-driven, no
+// vitality countdown), so the DEC-less dispatch targets (8510/86CF/88DC/
+// 87AC/8982/8A32/8ADF/9802) have no valid HP hook point. The dmg knob is
+// correctly force-only by ROM construction (19x DEC $0300+X are slot-state
+// timers; hooking DEC-count there would corrupt state machines, same crash
+// class as HP-as-state sites). Still open only as HW-fidelity question:
+// Mesen hits-to-clear a wave enemy (recipe: forest-corridor route, B-taps,
+// watchpoint on slot wipe vs bullet-hit frames). TU wave TTK census
+// (9A70-HITs per slot before its 9ADD wipe) likewise open if HW shows >1.
+const decLines = tu.split("\n").filter(l => l.includes("(0x030D + X)) - 1"));
+ck(decLines.length === 6 && decLines.every(l => l.includes("fq_enemy_dmg")), "inv-dec030d-all-hooked", decLines.length);
+ck(!tu.split("\n").some(l => l.includes("030D") && l.includes("- _m -")), "inv-no-sbc-030D");
 ck((tu.match(/WR\(\(uint16_t\)\(0x50 \+ X\), A\)/g) || []).length === 2, "map50X-writes-2", (tu.match(/WR\(\(uint16_t\)\(0x50 \+ X\), A\)/g) || []).length);
 ck(tu.includes("0xBC00 + Y"), "map-BC00-table");
 // ---- ROM setter on a copy ----

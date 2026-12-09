@@ -31,19 +31,23 @@
 //   identical for dmg 1/3/6, so the 6x DEC hook never fires here). A-hold
 //   (cf5c_a: Right+A 600-1500 then A, 1600f) and hunt-tape 6000f (varied
 //   dirs + A combos: $030D frozen, $236 2->0 by f4000, $11 3->1) also give
-//   dmg1/6-identical slots: no overworld input fires DEC. Kill-timing needs
-//   a maze/door-entry bullet-hit encounter (walk reaches wave enemies T1/T2
-//   -- Up kills $E1/$236 to 0, Right wounds to 1 -- but player bullets never
-//   connect on any overworld tape, so no DEC; hook is live-ready).
-// - Player HP/lives: OPEN ($58 REJECTED as player HP 2026-12-10: it is
-//   map-loader $50+X tile&3 data, bank7 E004/E05C: A=(ROM map byte via
-//   (E4/E5 pointer)+Y through BC00 table)&3 -> WR(0x50+X). Live: 0->3 at
-//   f600 map load, 3->2 at f1000 scroll, stable to f3000 across base/tapA/
-//   tapB/holdAB (identical); not a damage counter. Enemy HP $E1/$236:
-//   Right wounds 2->1, Up kills to 0. Negative hunts: full 2K iz + 8K wram
-//   decrease scans over driven 3000f combat-input runs found no other
-//   health-like counter (only $11 staging 8->3, bank-state $D8/$D9, OAM
-//   motion, RNG $EA, map tile bits $50+X).
+//   dmg1/6-identical slots. Full-route TAS replay (BizHawk TAS pads,
+//   TU-native, f0-70000, 1400 samples): stock vs dmg6 ZERO divergence
+//   (zones/modes/$11/$4E5/$E1/$236/slots identical, trap-free) -- the 6
+//   hooked DEC $030D,X NEVER fire even in heavy combat (forest corridor
+//   zone 0x50+/0x70+, 5 player deaths). Enemy kills/despawns on this route
+//   go through slot STA refills ($E1/$236 are wave/state, not bullet HP).
+//   Hook is live-ready (statically pinned x6 in TU); a player-bullet-hit
+//   encounter on a $030D-slotted enemy is still open (kill-timing).
+// - Player HP: $4E5 (mirror $4E9), 2 = full (TAS-replay proven 2026-12-10).
+//   Arc: 2->1 f600 zone 0x50 (first blood, forest corridor) -> 1->0 f850
+//   zone 0x30 (death) -> zone 7/mode 0 transit -> inventory 0x56/01 with
+//   hp restored 2 f1950 -> warp 0xE0/mode 4 -> mansion-gate respawn zone
+//   0/mode 3 hp 2 f2150 (5 deaths over the 70k route, same cycle each).
+//   Pinned det-x2 + dmg6-parity by the verifier TAS-head replay.
+//   ($58 REJECTED as player HP: map-loader $50+X tile&3 data, bank7
+//   E004/E05C; 0->3 f600, 3->2 f1000, stable after; not a damage counter.
+//   $E1/$236 are wave/state: Up kills to 0, Right wounds to 1, no DEC.)
 //   Per-area composition IS editable via fqentities ids / fqwaves (shipped).
 //
 // v2: per-site spawn setters (ROM bytes for all 156 + live table for the
@@ -150,7 +154,7 @@ export function setFqSiteByte(banks, bank, rel, v) {
 // Knob descriptors for the editor.
 export function fqStatKnobs() {
   return [
-    { key: "dmg", label: "enemy damage (per hit)", def: 1, min: 0, max: 16, effect: "live", note: "6x DEC $030D,X loops (wasm fq_enemy_dmg); needs bullet-hit (not on walk-tape; $11+$030D parity pinned)" },
+    { key: "dmg", label: "enemy damage (per hit)", def: 1, min: 0, max: 16, effect: "live", note: "6x DEC $030D,X loops (wasm fq_enemy_dmg); needs bullet-hit (walk-tape + full TAS-70k route never fire DEC; parity pinned)" },
   ];
 }
 

@@ -135,5 +135,40 @@ const a1 = await runAtk(null, 1601);
 const a6 = await runAtk(ex => ex.fq_stats_set_dmg(6), 1601);
 ck(a1.trap === 0 && a6.trap === 0, "live-atk-trap-free");
 ck(a1.slots.every((v, i) => v === a6.slots[i]), "live-atk-dmg1-6-parity", JSON.stringify(a1.slots));
+// ---- TAS-head replay (first 2400 BizHawk TAS pads): player-HP arc ----
+// $4E5 = player HP (2 = full): 2->1 f600 (first blood, forest corridor
+// zone 0x50) -> 1->0 f850 (death, zone 0x30) -> zone 7/mode 0 transit ->
+// inventory 0x56/01 hp restored 2 f1950 -> warp 0xE0/mode 4 -> mansion-gate
+// respawn zone 0/mode 3 hp 2 f2150.
+const tasHeadPads = Buffer.from(readFileSync("tools/fq-tas-head-pads.b64", "utf8"), "base64");
+ck(tasHeadPads.length === 2400, "tashead-pads-2400", tasHeadPads.length);
+async function runTasHead(setup, K) {
+  let inst;
+  const hp = {};
+  const zm = {};
+  const pr = await WebAssembly.instantiate(bytes, { env: { host_frame: f => {
+    inst.exports.fq_set_pad(f < tasHeadPads.length ? tasHeadPads[f] : 0);
+    if (f % 50 === 0) { hp[f] = inst.exports.fq_ram_rd(0x4E5); zm[f] = inst.exports.fq_ram_rd(0x10) * 256 + inst.exports.fq_ram_rd(0x11); }
+    if (f + 1 >= K) throw new Error("STOP");
+  } } });
+  inst = pr.instance; const ex = inst.exports;
+  const m = () => new Uint8Array(ex.memory.buffer);
+  m().set(prg, ex.fq_stage_ptr()); ex.fq_load_prg();
+  m().set(rom.slice(16 + 131072, 16 + 262144), ex.fq_stage_ptr()); ex.fq_load_chr();
+  ex.fq_stats_reset();
+  if (setup) setup(ex);
+  try { ex.fq_boot(); } catch (e) { if (e.message !== "STOP") throw e; }
+  return { trap: ex.fq_trap_flag(), hp, zm };
+}
+const t1 = await runTasHead(null, 2400);
+const t2 = await runTasHead(null, 2400);
+ck(t1.trap === 0 && t2.trap === 0, "live-tashead-trap-free");
+ck(Object.keys(t1.hp).every(f => t1.hp[f] === t2.hp[f]) && Object.keys(t1.zm).every(f => t1.zm[f] === t2.zm[f]), "live-tashead-det-x2");
+ck(t1.hp[550] === 2 && t1.hp[600] === 1, "live-tashead-blood-f600", t1.hp[550] + "->" + t1.hp[600]);
+ck(t1.hp[850] === 0, "live-tashead-death-f850");
+ck(t1.hp[1950] === 2 && t1.zm[1950] === 0x56 * 256 + 1, "live-tashead-restore-f1950", t1.hp[1950] + " zm=" + t1.zm[1950].toString(16));
+ck(t1.hp[2150] === 2 && t1.zm[2150] === 0 * 256 + 3, "live-tashead-respawn-f2150", t1.hp[2150] + " zm=" + t1.zm[2150].toString(16));
+const tDmg6 = await runTasHead(ex => ex.fq_stats_set_dmg(6), 2400);
+ck(tDmg6.trap === 0 && Object.keys(t1.hp).every(f => t1.hp[f] === tDmg6.hp[f]) && Object.keys(t1.zm).every(f => t1.zm[f] === tDmg6.zm[f]), "live-tashead-dmg6-parity");
 console.log(fail ? "RESULT FAIL" : "RESULT ALL-GREEN");
 process.exit(fail);

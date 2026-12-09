@@ -44,7 +44,7 @@
 //   bit6==0 -> L8CD5 (A&4 tests old-bit1: ==1 -> A607 stages $18=0x54 /
 //   $1A=0x80; ==0 -> L8CDC clears $19); bit6==1 -> A5EC. Observed tick-time
 //   old-$19: {1 x48, 25 x1, 29 x6} - old-bit1 NEVER set, so every event runs
-//   3->5->7 (L8CDC) and A607 never fires (tag4=0, tag6=0). Post-state $19=35
+//   3->5->7 (L8CDC) and A607 never fires there (tag4=0, tag6=0). Post-state $19=35
 //   (bit1=1) comes from the later 883A setter - ticks always see pre-setter
 //   values. $171 window (frame-boundary, shipped bytes): $171=127 on 93f
 //   spanning f1180-1531 (route-dependent; earlier probes saw f1180-1198) -
@@ -58,10 +58,22 @@
 //   run) -> LE82A reject. Earlier frame-boundary notes (pinned $1E=0/$19=35,
 //   entry-poke overwrite, CEC6 census) stand; the probe supersedes the
 //   inferred bit7/NMI-poke parts (test is old-bit6; ticks predate setter).
-//   NEXT: gameplay carrier-overlap route where tick-time old-$19 carries
-//   bit1==1 into a DEC->0 tick. Probes: statpay jtsProbeTick(+log/txt),
-//   jts1Ahist(+txt), mkjtsprobe.py, pjts/, jts-probe.wasm (probe-only) +
-//   jtsForce/jtsForce2/jts1C/jts1E5/jtsStageHeal/jtsRecon (+jts171/jtsTap2). Stock wander DOES lose lives live (15/3 ->
+//   A607 VISITED LIVE 2026-12-11 (TAS-8k heavy-combat tape, probe, det-x2:
+//   240 ticks / 10 DEC->0 / 1 visit): f400 setter 883A fires ($153!=0 + scan,
+//   pre-$19=29 -> bit1 set); bit1 survives 24f; f424 tick samples old-$19=31
+//   (bit6==0, bit1==1) + DEC->0 -> A607 stages $18=0x54/$1A=0x80 (entry
+//   $18=35). Staging masked same-frame (window driver $18=9/13, $1A
+//   reloader 64; neither 0x54 nor 0x80 visible at any frame boundary) and
+//   unconsumed (B0 maxed 15 throughout; E7D2 gates $0509/$050C shut). So
+//   the trigger chain CAN fire live (rare: 1x/8k), the hook is live-ready,
+//   but no observable heal results on any probed route. Bit1-setter 883A
+//   fired 1x (tap-fire: 3x at f3288/5080/6872, never within ~1700f of a
+//   bit1-bearing tick); $153==0 at every frame boundary (8000 samples).
+//   NEXT: a route with setter-tick coincidence + sub-max B0 (visible heal).
+//   Probes: statpay jtsProbeTas(+F/+Order/txt, jtstas.json), jtsProbeTick,
+//   jts153(+txt), jts1Ahist(+txt), mkjtsprobe.py, pjts/, jts-probe.wasm
+//   (probe-only) + jtsForce/jtsForce2/jts1C/jts1E5/jtsStageHeal/jtsRecon
+//   (+jts171/jtsTap2). Stock wander DOES lose lives live (15/3 ->
 //   9/3 -> 3/3 -> 15/2 -> 15/1 -> lives 0 with B0=0x80 death flag, then the
 //   unlifted game-over path traps ~f14602). Sibling B1 path
 //   ($18==0x22 -> LE82C B1+0x10 clamp 3F): spawn side UNLIFTED (b6 A635

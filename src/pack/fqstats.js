@@ -96,10 +96,20 @@
 //   because gameplay states route to DEC-less targets (idx0/5-9/32:
 //   8510/8B95/8C0F/8D0C/8DB7/8E42/9802). VERDICT: knob correct-by-
 //   construction + force-proven; no gameplay route can burn HP in this
-//   build (state routing, not aim). NEXT: a game area with state-2/19
-//   combat slots (none in 70k TAS road/forest/maze coverage) - nothing
-//   to hook until one is found (L868D clobbers 030F to 1 post-hit, hence the
-//   per-frame re-stage in the recipe). 84AF table (ROM bank6 84C5..8506, 33 words) stays
+//   build (state routing, not aim). NATURAL ENCOUNTER FOUND 2026-12-12
+//   (shipped wasm, TAS-head + B-taps f600-1200, det-x2): firing clears /
+//   suppresses the forest-corridor wave - base dies f850, firing run
+//   survives f850 (dies f880), $E1 pinned 1 vs 3 - but ONLY through the
+//   unhooked path (kill-window states: {0,6,32}, never 2/19; slots emptied
+//   f860s). So natural waves bypass the knob entirely; the knob stays
+//   force-only until wave-enemy vitality (candidates $E1/$31-38/slot
+//   bytes; $E1 itself is a ROL shift register, not HP) is hooked in the
+//   already-lifted DEC-less targets. Verifier pins the encounter
+//   (live-tashead-fire-base-death-f850 + survives-f850, det-x2).
+//   NEXT: a game area with state-2/19 combat slots (none in 70k TAS
+//   road/forest/maze coverage) - nothing to hook until one is found
+//   (L868D clobbers 030F to 1 post-hit, hence the per-frame re-stage in
+//   the recipe). 84AF table (ROM bank6 84C5..8506, 33 words) stays
 //   pinned: idx0-21 are 8510 8594 862B 86CF 87AC 88DC 8982 8A32 8ADF 8B95 8C0F
 //   8D0C 8DB7 8E42 8EF2 8F98 907C 90E3 8B95 9187 9213 929F 9330; idx23-31 all
 //   8510 dead-slot skip; idx32 is 9802; C072 vector Y = state times 2 plus 1.

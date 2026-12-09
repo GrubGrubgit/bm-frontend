@@ -170,6 +170,38 @@ ck(t1.hp[1950] === 2 && t1.zm[1950] === 0x56 * 256 + 1, "live-tashead-restore-f1
 ck(t1.hp[2150] === 2 && t1.zm[2150] === 0 * 256 + 3, "live-tashead-respawn-f2150", t1.hp[2150] + " zm=" + t1.zm[2150].toString(16));
 const tDmg6 = await runTasHead(ex => ex.fq_stats_set_dmg(6), 2400);
 ck(tDmg6.trap === 0 && Object.keys(t1.hp).every(f => t1.hp[f] === tDmg6.hp[f]) && Object.keys(t1.zm).every(f => t1.zm[f] === tDmg6.zm[f]), "live-tashead-dmg6-parity");
+// ---- natural bullet-kill encounter (2026-12-12): B-fire injected into the
+// TAS-head combat window (4f taps every 30f, f600-1200) clears/suppresses
+// the forest-corridor wave through the UNHOOKED path (states seen: only
+// 0/6/32, never 2/19): base dies f850, the firing run survives f850 (dies
+// f880) with $E1 pinned 1 vs 3. Trap-free, det-x2. The hooked kill-timing
+// knob stays force-only (dmg6-parity above); this pin locks the natural
+// encounter that bypasses it.
+async function runTasHeadFire(inject) {
+  let inst;
+  const hp = {};
+  const pr = await WebAssembly.instantiate(bytes, { env: { host_frame: f => {
+    let pd = f < tasHeadPads.length ? tasHeadPads[f] : 0;
+    if (inject && f >= 600 && f <= 1200 && ((f - 600) % 30) < 4) pd |= 2;
+    inst.exports.fq_set_pad(pd);
+    if (f % 50 === 0) hp[f] = inst.exports.fq_ram_rd(0x4E5);
+    if (f + 1 >= 1200) throw new Error("STOP");
+  } } });
+  inst = pr.instance; const ex = inst.exports;
+  const m = () => new Uint8Array(ex.memory.buffer);
+  m().set(prg, ex.fq_stage_ptr()); ex.fq_load_prg();
+  m().set(rom.slice(16 + 131072, 16 + 262144), ex.fq_stage_ptr()); ex.fq_load_chr();
+  ex.fq_stats_reset();
+  try { ex.fq_boot(); } catch (e) { if (e.message !== "STOP") throw e; }
+  return { trap: ex.fq_trap_flag(), hp };
+}
+const fB = await runTasHeadFire(false);
+const fI = await runTasHeadFire(true);
+const fI2 = await runTasHeadFire(true);
+ck(fB.trap === 0 && fI.trap === 0 && fI2.trap === 0, "live-tashead-fire-trap-free");
+ck(Object.keys(fI.hp).every(f => fI.hp[f] === fI2.hp[f]), "live-tashead-fire-det-x2");
+ck(fB.hp[850] === 0, "live-tashead-fire-base-death-f850", fB.hp[850]);
+ck(fI.hp[850] === 1, "live-tashead-fire-survives-f850", fI.hp[850]);
 // ---- kill-timing FORCE proof: staged bullet-hit encounter (2026-12-11) ----
 // 84AF idx2 -> 862B routes past the 9A70 collision gate only when enemy pos
 // (0309+X..030C+X) exactly equals 04F9-04FC (walk route: static 8,4,121,0).

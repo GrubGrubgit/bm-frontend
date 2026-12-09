@@ -57,31 +57,39 @@
 //   84B3 slot-index -> b7 C072 PLA/STA vector -> unreachable): vulnerable
 //   states outside natural flow exceed TU lift coverage. Knob verified
 //   correct-by-construction (reset-then-set ordering, all 6 sites loop on
-//   fq_enemy_dmg). Kill-timing needs a game area/route outside all tested
-//   tapes (buildings/later zones?) or a Mesen differential to rule out a
-//   dispatch lift bug. Mesen differential 2026-12-11 (REAL HW, Fester's Quest
+//   fq_enemy_dmg). Kill-timing: natural bullet-hit alignment on a live route
+//   still open (aimed combat TBD); force-delivery PROVEN (staged 9A70 hit,
+//   see below plus verifier live-force pins).
 //   USA, TAS-replay K=2000: tas vs tas+B-taps-f500+): first divergence f600 -
 //   tasB takes first blood EARLIER (hp 2->1 at f600 vs f700 tas-only); slots
 //   $030D diverge f600+ (f1000 tas 000001a287ff7900 vs tasB 010601018fff7a00),
 //   wave $31-38 identical; both die f900, both reset f1900 (e1=3/11=0/slots 02).
-//   So REAL HW routes bullet fire into enemy-slot state, while TU shows ZERO
-//   stock-vs-dmg6 divergence anywhere: the 6 hooked DECs are NOT the live
-//   bullet-damage path. Prime suspect is the unlifted indirect dispatch the TU
-//   force test traps into (b6 84B3 slot-index -> b7 C072 PLA/STA vector ->
-//   unreachable): bullet-hit dispatch is unlifted, so no lifted DEC can fire.
-//   NEXT (narrowed 2026-12-11 - table pinned, dispatch is lifted): 84AF dispatch
-//   TABLE from ROM (bank6 84C5..8506, 33 words): idx0-21 = 8510 8594 862B 86CF
-//   87AC 88DC 8982 8A32 8ADF 8B95 8C0F 8D0C 8DB7 8E42 8EF2 8F98 907C 90E3 8B95
-//   9187 9213 929F 9330; idx23-31 all 8510 (dead-slot skip: 8510->9A70->8513
-//   A=$0300+X CMP #$D0 ...); idx32 9802. C072 vector: Y=$030E-state*2+1 from
-//   base=return-1 (84C4). Only 2/6 hooked DECs are table targets (862B idx2,
-//   9187 idx19); 8855/8F1E/96CA/97B7 are NOT in this table. ALL targets lifted
-//   + vec-cased (incl 9802), so the all-X force trap came from INSIDE a target
-//   with unnatural regs, not the dispatch. NEXT: census live $030E states
-//   (which idx fire on combat routes), enumerate DECs inside THOSE targets,
-//   hook them (vendor work). Probes: statpay
-//   mesen_fqkill.mjs + mesen-fqkill-tas/tasB.txt (80 rows each: f,4E5,E1,11,
-//   wave,slots).
+//   TU tas-vs-tasB (same K=2000, statpay fq030eB probe) ALSO diverges f575 in
+//   the contiguous 030D slots (wave identical): the TU routes B-fire into slots
+//   too, but stock-vs-dmg6 stays identical everywhere, so the slot churn is
+//   spawn and state timing, not DEC damage. RESOLVED 2026-12-11 via an
+//   instrumented probe build (statpay fq-probe.wasm: probe_log at the 84B3
+//   dispatch read plus all 6 DEC loops plus all 17 WR 030D+X and 6 WR 030D+Y
+//   sites) with in-TU force-delivery: the DEC chain is FULLY lifted and
+//   correct; it is gated by the 9A70 collision check at each table-target
+//   entry (enemy pos 0309+X..030C+X vs 04F9-04FC, exact 16-bit match; miss
+//   runs 9ADD clear plus tailchain skip). Walk and TAS routes never align any
+//   030D-slotted enemy with the 04F9 point (walk: enemy 2,2,2,2 or 0 vs
+//   static 8,4,121,0), so the DEC never fires naturally there. Staged recipe
+//   (slot X=112, strided 0370): alive 1, 0308=0, 030F=128, state 030E=2
+//   (idx2 to 862B), HP 030D=3, pos = live 04F9-04FC bytes: dispatch visits
+//   from f436, 9A70 HITS, DEC burns 3 to 2 (dmg1) or 3 to 253 (dmg6) EVERY
+//   frame, trap-free, det-x2 (L868D clobbers 030F to 1 post-hit, hence the
+//   per-frame re-stage). 84AF table (ROM bank6 84C5..8506, 33 words) stays
+//   pinned: idx0-21 are 8510 8594 862B 86CF 87AC 88DC 8982 8A32 8ADF 8B95 8C0F
+//   8D0C 8DB7 8E42 8EF2 8F98 907C 90E3 8B95 9187 9213 929F 9330; idx23-31 all
+//   8510 dead-slot skip; idx32 is 9802; C072 vector Y = state times 2 plus 1.
+//   Old force tests failed only because they never set 030E (dispatch never
+//   routed) and staged guard-defeating values (0300=D8 skips L8658, 030F=01
+//   diverts). Verifier pins live-force-dmg1-burn-3to2, live-force-dmg6-
+//   burn-3to253, live-force-det-x2, live-force-trap-free via the shipped
+//   fq_ram_wr export. Probes: statpay fq030e, fq030eB, fqDmgB, fqForce2,
+//   fqForce3, fqSnap, fqProbe, fqProbe2, fqProbe3, fqProbe4, fqHit, pfq.
 // - Player HP: $4E5 (mirror $4E9), 2 = full (TAS-replay proven 2026-12-10).
 //   Arc: 2->1 f600 zone 0x50 (first blood, forest corridor) -> 1->0 f850
 //   zone 0x30 (death) -> zone 7/mode 0 transit -> inventory 0x56/01 with
@@ -212,7 +220,7 @@ export function setFqSiteByte(banks, bank, rel, v) {
 // Knob descriptors for the editor.
 export function fqStatKnobs() {
   return [
-    { key: "dmg", label: "enemy damage (per hit)", def: 1, min: 0, max: 16, effect: "live", note: "6x DEC $030D,X loops (wasm fq_enemy_dmg); needs bullet-hit (walk-tape + full TAS-70k route never fire DEC; parity pinned)" },
+    { key: "dmg", label: "enemy damage (per hit)", def: 1, min: 0, max: 16, effect: "live", note: "6x DEC $030D,X loops (wasm fq_enemy_dmg); force-proven live: staged collision-hit burns 3 to 2 (dmg1) / 3 to 253 (dmg6) every frame (verifier live-force pins); walk and TAS routes never align so the DEC never fires there (parity pinned)" },
   ];
 }
 

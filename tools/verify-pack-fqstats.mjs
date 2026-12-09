@@ -170,5 +170,49 @@ ck(t1.hp[1950] === 2 && t1.zm[1950] === 0x56 * 256 + 1, "live-tashead-restore-f1
 ck(t1.hp[2150] === 2 && t1.zm[2150] === 0 * 256 + 3, "live-tashead-respawn-f2150", t1.hp[2150] + " zm=" + t1.zm[2150].toString(16));
 const tDmg6 = await runTasHead(ex => ex.fq_stats_set_dmg(6), 2400);
 ck(tDmg6.trap === 0 && Object.keys(t1.hp).every(f => t1.hp[f] === tDmg6.hp[f]) && Object.keys(t1.zm).every(f => t1.zm[f] === tDmg6.zm[f]), "live-tashead-dmg6-parity");
+// ---- kill-timing FORCE proof: staged bullet-hit encounter (2026-12-11) ----
+// 84AF idx2 -> 862B routes past the 9A70 collision gate only when enemy pos
+// (0309+X..030C+X) exactly equals 04F9-04FC (walk route: static 8,4,121,0).
+// Stage slot X=112 (alive + guards + pos + HP=3); from f436 the dispatch
+// visits every frame and the hooked DEC burns 3->2 (dmg1) / 3->253 (dmg6).
+async function runForce(dmg) {
+  let inst;
+  const hp = {};
+  const pr = await WebAssembly.instantiate(bytes, { env: { host_frame: function(f) {
+    let pad = 0;
+    if (f >= 60 && f < 72) pad = 8;
+    else if (f >= 200 && f < 212) pad = 8;
+    else if (f >= 400) pad = 8;
+    inst.exports.fq_set_pad(pad);
+    if (f >= 436 && f <= 440) hp[f] = inst.exports.fq_ram_rd(0x37D);
+    if (f > 400) {
+      inst.exports.fq_ram_wr(0x370, 1);
+      inst.exports.fq_ram_wr(0x378, 0);
+      inst.exports.fq_ram_wr(0x37F, 128);
+      inst.exports.fq_ram_wr(0x37E, 2);
+      inst.exports.fq_ram_wr(0x37D, 3);
+      inst.exports.fq_ram_wr(0x379, 8);
+      inst.exports.fq_ram_wr(0x37A, 4);
+      inst.exports.fq_ram_wr(0x37B, 121);
+      inst.exports.fq_ram_wr(0x37C, 0);
+    }
+    if (f + 1 >= 441) throw new Error("STOP");
+  } } });
+  inst = pr.instance; const ex = inst.exports;
+  const m = function() { return new Uint8Array(ex.memory.buffer); };
+  m().set(prg, ex.fq_stage_ptr()); ex.fq_load_prg();
+  m().set(rom.slice(16 + 131072, 16 + 262144), ex.fq_stage_ptr()); ex.fq_load_chr();
+  ex.fq_stats_reset();
+  if (dmg !== 1) ex.fq_stats_set_dmg(dmg);
+  try { ex.fq_boot(); } catch (e) { if (e.message !== "STOP") throw e; }
+  return { trap: ex.fq_trap_flag(), hp: hp };
+}
+const f1 = await runForce(1);
+const f1b = await runForce(1);
+const f6 = await runForce(6);
+ck(f1.trap === 0 && f1b.trap === 0 && f6.trap === 0, "live-force-trap-free");
+ck([436,437,438,439,440].every(function(f) { return f1.hp[f] === 2; }), "live-force-dmg1-burn-3to2", JSON.stringify(f1.hp));
+ck([436,437,438,439,440].every(function(f) { return f1b.hp[f] === f1.hp[f]; }), "live-force-det-x2");
+ck([436,437,438,439,440].every(function(f) { return f6.hp[f] === 253; }), "live-force-dmg6-burn-3to253", JSON.stringify(f6.hp));
 console.log(fail ? "RESULT FAIL" : "RESULT ALL-GREEN");
 process.exit(fail);

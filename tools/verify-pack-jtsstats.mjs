@@ -68,6 +68,12 @@ ck(cnt(/A = jts_lives_init/g) === 3, "hook-lives-3");
 ck(cnt(/jts_dmg_ovr \? jts_dmg/g) === 3, "hook-dmg-3", cnt(/jts_dmg_ovr \? jts_dmg/g));
 ck(cnt(/jts_dmg_ovr \? jts_dmg : 2/g) === 1, "hook-dec-flag");
 ck(cnt(/_m = jts_heal/g) === 1, "hook-heal-1");
+// ---- regen trigger chain (static, shipped TU; live encounter not on confirm-tape) ----
+ck(tu.includes("b6_entry_A607"), "trig-A607-lifted");
+ck(tu.includes("A = 0x54; setZN(A);") && tu.includes("WR(0x18, A)"), "trig-54-staged");
+ck(tu.includes("b7_entry_E7D2") && tu.includes("b7_LE7F5"), "trig-E7D2-LE7F5");
+ck(tu.includes("b7_LE803") && tu.includes("b7_LE846") && tu.includes("b7_LE82C"), "trig-LE803-dispatch");
+ck(tu.includes("b7_LE846") && cnt(/jts_heal/g) >= 1 && cnt(/jts_hp_max/g) >= 2, "trig-LE846-heal-clamp");
 // ---- live: stock parity + edited effects (confirm-tape) ----
 const bytes = readFileSync("build/jts.wasm");
 async function runLive(setup, K, sampleAt) {
@@ -102,6 +108,11 @@ const e2 = await runLive(ex => ex.jts_stats_set(15, 3, 5), 1600, [420, 1260, 138
 ck(e2.trap === 0 && e2.out[1260][0] === 10 && e2.out[1500][0] === 0 && e2.out[1500][1] === 2, "live-dmg5-kill-life-loss", JSON.stringify(e2.out));
 const e3 = await runLive(ex => ex.jts_stats_set(15, 3, 0), 1600, [1260, 1500]);
 ck(e3.trap === 0 && e3.out[1260][0] === 15 && e3.out[1500][0] === 15, "live-dmg0-godmode", JSON.stringify(e3.out));
+// Heal knob is live-ready but its trigger ($18==0x54 pickup) never fires on the
+// confirm-tape (R damages without pickup, U/D/L avoid damage): heal=10 must be
+// stock-identical here (proves the hook is safe when the trigger is absent).
+const eH = await runLive(ex => ex.jts_stats_set_heal(10), 1600, [420, 1500]);
+ck(eH.trap === 0 && eH.out[420][0] === 15 && eH.out[1500][0] === 9, "live-heal10-parity-no-trigger", JSON.stringify(eH.out));
 // Code-lock proof still holds: bulk ROM patches cannot move baked values
 // (they now also cannot move hooked values: hooks read globals, not ROM).
 const bulk = Uint8Array.from(prg);

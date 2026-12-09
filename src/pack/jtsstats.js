@@ -23,9 +23,16 @@
 // - Damage knob: -1 = stock (passthrough), 0 = harmless enemies,
 //   1..16 = forced contact damage on all three paths (dmg5 live-proven:
 //   15->10->5->0 + life loss 3->2; dmg0 => god mode).
-// - Regen: lifted E846 (A=B0; CLC; ADC step; clamp to max). Step baked 2,
-//   hooked to jts_heal (default 2); trigger/caller OPEN. 06AE INC block is
-//   unlifted (ROM bytes only).
+// - Regen: lifted LE846 (A=B0; CLC; ADC step; clamp to max). Step baked 2,
+//   hooked to jts_heal (default 2). TRIGGER IDENTIFIED (static, shipped TU):
+//   pickup type $18==0x54 (spawner b6 A607 sets $18=0x54) -> E7D2 (checks
+//   $18==0x22/0x28/0x54 -> LE7F5) -> LE7F5 ($0509&8 -> LE803) -> LE803
+//   ($18==0x54 -> LE846; $18==0x22 -> LE82C B1+0x10; $18==0x28 -> LE82A
+//   reject). Live encounter NOT on confirm-tape (R damages 15->0 with no
+//   pickup, U/D/L avoid damage entirely; heal 2 vs 10 identical); heal hook
+//   is live-ready. Sibling B1 path ($18==0x22 -> LE82C B1+0x10 clamp 3F)
+//   is UNHOOKED (stock-only; B1 role OPEN). 06AE INC block is unlifted
+//   (ROM bytes only).
 // - Other-stage: 6x unlifted LDA $B0/SEC/SBC #$04/STA $B0 (E9 operands b6
 //   152E/1AB3/1B2C/1C46/200E/2F83, all $04) + variable SBC $03 (b6 2D3A) are
 //   inert in the current TU (no lifted reader). Their ROM bytes ARE editable
@@ -147,7 +154,7 @@ export function jtsStatKnobs() {
     { key: "hp", label: "player HP max", def: 15, min: 1, max: 255, effect: "live", note: "4 init LDAs + clamp CMP (ROM) + jts_hp_max (wasm)" },
     { key: "lives", label: "lives", def: 3, min: 1, max: 255, effect: "live", note: "3 init LDAs (ROM) + jts_lives_init (wasm)" },
     { key: "dmg", label: "contact damage", def: -1, min: -1, max: 16, effect: "live", note: "-1 = stock passthrough; else forced on DEC-pair + LAD35 + LEA36" },
-    { key: "heal", label: "regen step", def: 2, min: 0, max: 64, effect: "live", note: "E852 ADC step (ROM) + jts_heal (wasm); trigger OPEN" },
+    { key: "heal", label: "regen step", def: 2, min: 0, max: 64, effect: "live", note: "E852 ADC step (ROM) + jts_heal (wasm); trigger $18==0x54 pickup (A607->E7D2->LE803->LE846)" },
     { key: "dmg4", label: "other-stage SBC (6x, unlifted)", def: 4, min: 0, max: 255, effect: "rom-only", note: "ROM bytes only until lifted (Mesen/HW/future)" },
   ];
 }

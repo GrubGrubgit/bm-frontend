@@ -134,9 +134,21 @@ for (const [A, sub] of [[19, 45], [20, 46]]) {
   ck(JSON.stringify(noF(r1.areas)) === JSON.stringify([[0,0],[1,1],[16,1],[16,35],[15,34],[14,27]]), "a5end areas", JSON.stringify(noF(r1.areas)));
   ck(JSON.stringify(evNoF(r1.livesEv)) === JSON.stringify([[1,0,16],[0,2,16]]), "a5end lives", JSON.stringify(evNoF(r1.livesEv)));
   const s = r1.snaps[9400];
-  ck(s.a === 15 && s.s === 34 && s.lives === 0, "a5end lethal", JSON.stringify(s));
+  ck(s.a === 15 && s.s === 34 && s.lives === 0 && s.c8 === 16, "a5end lethal", JSON.stringify(s));
   const t = r1.snaps[9550];
   ck(t.a === 14 && t.s === 27 && t.lives === 2, "a5end fallthrough", JSON.stringify(t));
+  gcNow();
+}
+// ---- autoscroll-pit: force-13 idle -> genuine (12,22) drifts input-free, real hit, DIRECT-branch fall death ----
+{
+  const r1 = await runForce(13, 10500, "idle", [10000]);
+  const r2 = await runForce(13, 10500, "idle", [10000]);
+  ck(r1.trap === 0 && r2.trap === 0, "scrollfall trap-free");
+  ck(key(r1) === key(r2), "scrollfall deterministic");
+  ck(JSON.stringify(noF(r1.areas)) === JSON.stringify([[0,0],[1,1],[13,1],[13,23],[12,22]]), "scrollfall areas", JSON.stringify(noF(r1.areas)));
+  ck(JSON.stringify(evNoF(r1.livesEv)) === JSON.stringify([[1,0,255],[0,2,255]]), "scrollfall lives", JSON.stringify(evNoF(r1.livesEv)));
+  const s = r1.snaps[10000];
+  ck(s.a === 12 && s.s === 22 && s.lives === 2 && s.sc !== 0, "scrollfall drifted", JSON.stringify(s));
   gcNow();
 }
 console.log(fail ? "RESULT FAIL" : "RESULT ALL-GREEN");

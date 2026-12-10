@@ -143,10 +143,14 @@
 //   $77.7 clear @f9205 forces the DIRECT same-room branch (LE3E8, no latch)
 //   -- genuine re-entry with real combat, the only way to observe deep
 //   rooms. Forced rooms die hp/input-independent ~270f (forcing artifact,
-//   NOT a room property); genuine (12,22)/(15,34) kill idle hp-255 Ryu in
-//   ~270-390f via an hp-bypass path (cause OPEN; (15,34) death is
-//   frame-exact @f9491 x3, scripted-kill suspected); genuine boss rooms
-//   (18,19,20,21) survive and fight (scroll advances, hp declines by hits).
+//   NOT a room property). (12,22)=5-1 is an autoscroll-pit transit room:
+//   idle Ryu drifts input-free (sc 4f->5d), takes a real hit (hp 255->254),
+//   scroll reverses and falls, abrupt DIRECT-branch ($77=0) death -- the
+//   hp-bypass is a FALL, explained; not a boss. (15,34) differs: $8C stuck
+//   at 0x10 (landing) from entry, zero drift, $77 late-set, abrupt LE3DC
+//   latch @f9491 exact x3 -- spawn-defect vs boss-script OPEN pending
+//   spawn-code RE. Genuine boss rooms (18,19,20,21) survive and fight
+//   (scroll advances, hp declines by hits).
 // - Cinema SCRIPT mapping is CLOSED (src/pack/ngscene.js, 0.6.16): scene
 //   table @bank4 $8EE0 (14 scenes), stepper b7_entry_83F5 mapped, nge10.
 //   Cinema PALETTES are CLOSED (src/pack/ngcine.js): 120-triple pool
@@ -312,6 +316,7 @@ export function ngAreaRole(i, sub) {
   if (i === 2) return 'area 2 (spots validated live)';
   if (i === 4) return 'area $6D=4 sub 9, stage 2-3 boss-candidate (arena lock, proven live)';
   if (i === 7) return 'area $6D=7 sub 12, stage 3-3 boss-candidate (scroll-lock, proven live)';
+  if (i === 12) return 'area $6D=12 sub 22, stage 5-1 autoscroll transit (proven live)';
   if (i === 11) return 'area $6D=11 sub 21, stage 4-4 act end (proven live)';
   if (i === 15) return 'area $6D=15 sub 34, stage 5-4 act end (scripted-kill, proven live)';
   if (i === 19) return 'area $6D=19 sub 45, stage 6-4 boss (arena, proven live)';

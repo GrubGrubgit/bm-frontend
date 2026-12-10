@@ -1,41 +1,69 @@
 // src/pack/ngarea.js -- NG area-palette selector tables (bank 0). Pure model, no DOM.
 //
-// RE ground truth (device probes 2026-12-10, watchpoint-instrumented wasm):
-// - Bank7 b7_entry_F6B5 stages one area palette per room load into the $700
-//   PPU command buffer (`20 00 3f` + 32 palette bytes, subpalette index 0
-//   filled with $0F; a twin command at $724 is the fade driver's working
-//   copy). 8x JSR F745 each copy one pool triple (3B) to $704+X (X skips the
-//   index-0 slots); RD-watchpoint proven on the h21 room-1 load at f8942.
+// RE ground truth (device probes 2026-12-08..10, lift bank7 + watchpoint wasm + forced visits):
+// - Room entry latches (bank7 LE3DC/LE438, lifted): X = area; $6D = X;
+//   $6E = $AF2C+X (area->sub map, 22 entries, values 0..47); $60/$61/$64 = 0;
+//   $76 = 2. LE438 then inline-stages bg0 (pool idx0 triple 26,30,0f +
+//   slot0 fill, same bytes F6B5 stages) and runs the animator.
+// - Stager = bank7 b7_entry_F6B5, once per room load: 3x Y=RD($6D) reads
+//   T_bg1=$AF42+Y, T_bg2=$AF58+Y, T_bg3=$BFE0+Y (bg pool idx, 22 entries
+//   each); bank-switch to sp page; A=0/A=1 fixed (sp0/sp1: player sprite
+//   constant (07,22,35),(16,26,30)); 2x Y=RD($6E) reads T_sp2=$ACC0+Y,
+//   T_sp3=$ACF0+Y (sp pool idx, 48 entries each); X=RD($6E),
+//   A=$AC90+X, LSRx4, X=A, A=$B200+X (fill color from 9B block @0x3200:
+//   0f 21 38 2c 07 04 05 22 2b) written to all 8 slot-0 positions ($703
+//   $707 $70B $70F $713 $717 $71B $71F). 8x JSR F745 each copy one pool
+//   triple (3B, A*3+$01/$02 arithmetic) to $704+X (X skips index-0 slots).
+//   RD-watchpoint proven on the h21 room-1 load at f8942.
 // - Pool = bank0 rows (ngpal.js): bg 12 rows x 12B @0x3000 (48 triples),
 //   sp 5 rows x 12B @0x3100 (20 triples). Pool addr = base + index*3.
-// - Slots bg0/sp0/sp1 are FIXED indices 0/0/1 (C028 returns A>>5 = 0 for the
-//   bg0 call; A=0/A=1 hardcoded for sp0/sp1: the player sprite palette is
-//   constant (07,22,35),(16,26,30) in every live sample).
-// - Per-area selector (bank0, 22 entries each; $6D = room id, $6E = sub id):
-//     T_bg1 = $AF42+$6D, T_bg2 = $AF58+$6D, T_bg3 = $BFE0+$6D  (bg pool idx)
-//     T_sp2 = $ACC0+$6E, T_sp3 = $ACF0+$6E                    (sp pool idx)
-//     T_fill = $AC90+$6E, fill byte = FILL_BLK[(b>>4)] (low nibble don't-care)
-//   Fill block = 9 palette bytes @0x3200 (0f 21 38 2c 07 04 05 22 2b).
-// - Live-validated: (0,0) room-0 = bg0+sp0 rows; (1,1) room-1 base;
-//   (2,4): bg idx [0,6,7,8] + sp [0,1,5,4] match; (2,5) matches.
-//   EDIT-PROOF: T_bg1[1] 04->06 changes room-1 bg1 (02,14,33)->(07,10,20)
-//   live (trap-free, det x2). Areas with $6D>2 not visited live (room-1-exit
-//   engine work OPEN) but tables parse statically with valid ranges.
+// - $6E lanes: sp2/sp3/fillT tables are 48 entries (NOT 22): tiling proof
+//   fill+48 = sp2 ($2C90+48 = $2CC0), sp2+48 = sp3 ($2CC0+48 = $2CF0),
+//   sp3+48 = $2D20 (next data); every byte valid (sp<20, fill hi<9) on
+//   both ROMs. bg tables are 22 entries ($AF42+22 = $AF58, $AF58+22 =
+//   $AF6E). $AF2C values (entry subs) run 0..47, all <48.
+// - Canonical area palette: bg from $6D, sp/fill from $6E=$AF2C[$6D].
+//   The game recomputes live $6E from scroll after entry (LE625 tick),
+//   so forcing $6E via frame-end pokes races the stager (sp reads use the
+//   latched $AF2C value); forcing $6D persists (nothing recomputes it
+//   pre-stage). Forced-visit proof pokes $6D only and compares against
+//   the canonical ($6D,$AF2C[$6D]) model.
+// - Live-validated (h21 room-1 load, PPU pal RAM = ground truth; the $700
+//   PPU command buffer is transient scratch, reused by later uploads, and
+//   MUST NOT be pinned): forced $6D in {1,2,3,5,10,15,21} (subs
+//   1,2,6,10,17,34,47) stages the canonical 32B (slot0 = fill color,
+//   triples exact) trap-free, det x2. Natural (0,0)/(1,1) + (2,4)/(2,5)
+//   static spots stand. EDIT-PROOF (old): T_bg1[1] 04->06 changes room-1
+//   bg1 (02,14,33)->(07,10,20) live (trap-free, det x2).
 // - Palette animator (bank7 LE483, X=$1F sliding down): copies a 9B window
 //   [$B000+X..$B008+X] over bg subpals 1-3 every ~5 frames in gated zones.
 //   It reads the LIVE pool, so pool edits inherit; it owns no table.
-// - NOT this model (other systems, OPEN): intro-stage palette (triples not
-//   in pool), cutscene/boss palettes (bank7 inline), title (direct rows).
+// - LE438 runs the animator (X=$1F, LE483) at every room entry; base
+//   room-1 (1,1) drifts by f9500 (sp 8,5 -> 2,3 as $6E advances 1->5).
+// - NOT this model (other systems, OPEN except title): intro/cinema
+//   palettes (bank4 table @ $8BB8+: script engine b4_L835D stages via
+//   Lo/Hi pointer A=RD($8BB4+Y)->$02, A=RD($8BB5+Y)->$03; row0 bg =
+//   0f3036 0f2236 0f382b 0f1929 proven live = boot-cinema scene ~f2000;
+//   sp-half row mapping OPEN: staged row bytes give sp [0f,10,16],
+//   [0f,26,37], [0f,10,16], [35,26,16] but live shows [0f,10,16],
+//   [0f,26,37], [0f,30,36], [0f,30,36]), boss palettes (need deep
+//   gameplay; unreached), title rows (ngpal.js, direct, proven live -
+//   CLOSED). $AFC6 (22 entries -> RAM $0600 on the E429 path) is not
+//   decoded.
 // - Pack shape: value-edits only (in-place 1B index diffs over bank 0,
-//   same discipline as ngpal/fqpal). Table lengths fixed (22).
+//   same discipline as ngpal/fqpal). bg/map lengths 22, sp/fillT 48.
+//   Slot maxima: bg idx <48 (pool), sp idx <20 (pool), sub <48 (table),
+//   fillT byte hi<9 (block), fillBlk byte <0x40 (palette).
 export const NGAREA_BANK = 0;
 export const NGAREA_N = 22;
 export const NGAREA_T_BG1 = 0x2F42;
 export const NGAREA_T_BG2 = 0x2F58;
 export const NGAREA_T_BG3 = 0x3FE0;
+export const NGAREA_T_SUB = 0x2F2C;
 export const NGAREA_T_SP2 = 0x2CC0;
 export const NGAREA_T_SP3 = 0x2CF0;
-export const NGAREA_T_FILL = 0x2C90;
+export const NGAREA_T_FILLT = 0x2C90;
+export const NGAREA_SP_N = 48;
 export const NGAREA_BG_POOL = 0x3000;
 export const NGAREA_BG_TRIPLES = 48;
 export const NGAREA_SP_POOL = 0x3100;
@@ -50,6 +78,10 @@ export function isSafeSpIdx(v) {
   v |= 0;
   return v >= 0 && v < NGAREA_SP_TRIPLES;
 }
+export function isSafeSubIdx(v) {
+  v |= 0;
+  return v >= 0 && v < NGAREA_SP_N;
+}
 export function isSafeFillByte(v) {
   v |= 0;
   return v >= 0 && v <= 255 && ((v >> 4) | 0) < NGAREA_FILL_N;
@@ -57,44 +89,61 @@ export function isSafeFillByte(v) {
 function needBank0(bank0) {
   return bank0 instanceof Uint8Array && bank0.length === 16384;
 }
+function u8(arr) {
+  return Array.from(arr);
+}
 export function parseAreas(bank0) {
   const errors = [];
-  if (!needBank0(bank0)) return { ok: false, areas: null, errors: ['ngarea:need-16K'] };
+  if (!needBank0(bank0)) return { ok: false, s: null, errors: ['ngarea:need-16K'] };
   const t = (off, i) => bank0[off + i];
-  const areas = [];
+  const bg1 = [], bg2 = [], bg3 = [], map = [];
   for (let i = 0; i < NGAREA_N; i++) {
-    areas.push({
-      bg1: t(NGAREA_T_BG1, i), bg2: t(NGAREA_T_BG2, i), bg3: t(NGAREA_T_BG3, i),
-      sp2: t(NGAREA_T_SP2, i), sp3: t(NGAREA_T_SP3, i), fill: t(NGAREA_T_FILL, i),
-    });
+    bg1.push(t(NGAREA_T_BG1, i)); bg2.push(t(NGAREA_T_BG2, i)); bg3.push(t(NGAREA_T_BG3, i));
+    map.push(t(NGAREA_T_SUB, i));
+  }
+  const sp2 = [], sp3 = [], fillT = [];
+  for (let i = 0; i < NGAREA_SP_N; i++) {
+    sp2.push(t(NGAREA_T_SP2, i)); sp3.push(t(NGAREA_T_SP3, i)); fillT.push(t(NGAREA_T_FILLT, i));
   }
   for (let i = 0; i < NGAREA_N; i++) {
-    const a = areas[i];
-    if (!isSafeBgIdx(a.bg1)) errors.push('bg1:' + i);
-    if (!isSafeBgIdx(a.bg2)) errors.push('bg2:' + i);
-    if (!isSafeBgIdx(a.bg3)) errors.push('bg3:' + i);
-    if (!isSafeSpIdx(a.sp2)) errors.push('sp2:' + i);
-    if (!isSafeSpIdx(a.sp3)) errors.push('sp3:' + i);
-    if (!isSafeFillByte(a.fill)) errors.push('fill:' + i);
+    if (!isSafeBgIdx(bg1[i])) errors.push('bg1:' + i);
+    if (!isSafeBgIdx(bg2[i])) errors.push('bg2:' + i);
+    if (!isSafeBgIdx(bg3[i])) errors.push('bg3:' + i);
+    if (!isSafeSubIdx(map[i])) errors.push('sub:' + i);
   }
-  if (errors.length) return { ok: false, areas: null, errors };
-  return { ok: true, areas, errors };
+  for (let i = 0; i < NGAREA_SP_N; i++) {
+    if (!isSafeSpIdx(sp2[i])) errors.push('sp2:' + i);
+    if (!isSafeSpIdx(sp3[i])) errors.push('sp3:' + i);
+    if (!isSafeFillByte(fillT[i])) errors.push('fillT:' + i);
+  }
+  if (errors.length) return { ok: false, s: null, errors };
+  return { ok: true, s: { bg1: bg1, bg2: bg2, bg3: bg3, map: map, sp2: sp2, sp3: sp3, fillT: fillT }, errors };
 }
-export function serializeAreas(areas) {
-  if (!Array.isArray(areas) || areas.length !== NGAREA_N) throw new Error('ngarea:count');
+export function serializeAreas(s) {
+  if (!s) throw new Error('ngarea:s');
   const out = {};
-  const keys = ['bg1', 'bg2', 'bg3', 'sp2', 'sp3', 'fill'];
-  for (const k of keys) out[k] = new Uint8Array(NGAREA_N);
+  const take22 = (arr, name) => {
+    if (!Array.isArray(arr) || arr.length !== NGAREA_N) throw new Error('ngarea:count:' + name);
+    const o = new Uint8Array(NGAREA_N);
+    for (let i = 0; i < NGAREA_N; i++) { const v = arr[i] | 0; o[i] = v; }
+    return o;
+  };
+  const take48 = (arr, name) => {
+    if (!Array.isArray(arr) || arr.length !== NGAREA_SP_N) throw new Error('ngarea:count:' + name);
+    const o = new Uint8Array(NGAREA_SP_N);
+    for (let i = 0; i < NGAREA_SP_N; i++) { const v = arr[i] | 0; o[i] = v; }
+    return o;
+  };
+  out.bg1 = take22(s.bg1, 'bg1'); out.bg2 = take22(s.bg2, 'bg2'); out.bg3 = take22(s.bg3, 'bg3');
+  out.map = take22(s.map, 'map');
+  out.sp2 = take48(s.sp2, 'sp2'); out.sp3 = take48(s.sp3, 'sp3'); out.fillT = take48(s.fillT, 'fillT');
   for (let i = 0; i < NGAREA_N; i++) {
-    const a = areas[i];
-    if (!a) throw new Error('ngarea:row:' + i);
-    const bg1 = a.bg1 | 0, bg2 = a.bg2 | 0, bg3 = a.bg3 | 0;
-    const sp2 = a.sp2 | 0, sp3 = a.sp3 | 0, fill = a.fill | 0;
-    if (!isSafeBgIdx(bg1) || !isSafeBgIdx(bg2) || !isSafeBgIdx(bg3)) throw new Error('ngarea:bg:' + i);
-    if (!isSafeSpIdx(sp2) || !isSafeSpIdx(sp3)) throw new Error('ngarea:sp:' + i);
-    if (!isSafeFillByte(fill)) throw new Error('ngarea:fill:' + i);
-    out.bg1[i] = bg1; out.bg2[i] = bg2; out.bg3[i] = bg3;
-    out.sp2[i] = sp2; out.sp3[i] = sp3; out.fill[i] = fill;
+    if (!isSafeBgIdx(out.bg1[i]) || !isSafeBgIdx(out.bg2[i]) || !isSafeBgIdx(out.bg3[i])) throw new Error('ngarea:bg:' + i);
+    if (!isSafeSubIdx(out.map[i])) throw new Error('ngarea:sub:' + i);
+  }
+  for (let i = 0; i < NGAREA_SP_N; i++) {
+    if (!isSafeSpIdx(out.sp2[i]) || !isSafeSpIdx(out.sp3[i])) throw new Error('ngarea:sp:' + i);
+    if (!isSafeFillByte(out.fillT[i])) throw new Error('ngarea:fillT:' + i);
   }
   return out;
 }
@@ -103,26 +152,50 @@ export function tripleFromPool(bank0, kind, idx) {
   const o = base + (idx | 0) * 3;
   return [bank0[o], bank0[o + 1], bank0[o + 2]];
 }
-// 32B staged palette for one area (index-0 slots filled with $0F, as staged).
-// bg slots = [0, bg1, bg2, bg3]; sp slots = [0, 1, sp2, sp3].
+export function entrySub(s, area) {
+  return s.map[area | 0] | 0;
+}
+export function fillColorFor(bank0, fillTByte) {
+  return bank0[NGAREA_FILL_BLK + ((fillTByte >> 4) | 0)];
+}
+// Canonical staged palette for one area (index-0 slots = fill color, as staged).
+// bg slots = [0, bg1, bg2, bg3]; sp slots = [0, 1, sp2[sub], sp3[sub]].
+export function areaCanonical32(bank0, s, area) {
+  const a = area | 0;
+  const e = entrySub(s, a);
+  const bgIdx = [0, s.bg1[a] | 0, s.bg2[a] | 0, s.bg3[a] | 0];
+  const spIdx = [0, 1, s.sp2[e] | 0, s.sp3[e] | 0];
+  const fill = fillColorFor(bank0, s.fillT[e] | 0);
+  const out = new Uint8Array(32);
+  for (let k = 0; k < 4; k++) {
+    const t = tripleFromPool(bank0, 'bg', bgIdx[k]);
+    out[k * 4] = fill; out[k * 4 + 1] = t[0]; out[k * 4 + 2] = t[1]; out[k * 4 + 3] = t[2];
+    const u = tripleFromPool(bank0, 'sp', spIdx[k]);
+    out[16 + k * 4] = fill; out[16 + k * 4 + 1] = u[0]; out[16 + k * 4 + 2] = u[1]; out[16 + k * 4 + 3] = u[2];
+  }
+  return { bytes: out, sub: e, fill: fill };
+}
+// Legacy 22-window single-area view (byte windows, sub = area index).
+// Kept for byte-window checks; canonical (above) is the live model.
 export function areaPalette32(bank0, entry) {
   const bgIdx = [0, entry.bg1 | 0, entry.bg2 | 0, entry.bg3 | 0];
   const spIdx = [0, 1, entry.sp2 | 0, entry.sp3 | 0];
   const out = new Uint8Array(32);
-  for (let s = 0; s < 4; s++) {
-    const t = tripleFromPool(bank0, 'bg', bgIdx[s]);
-    out[s * 4] = 0x0F; out[s * 4 + 1] = t[0]; out[s * 4 + 2] = t[1]; out[s * 4 + 3] = t[2];
-    const u = tripleFromPool(bank0, 'sp', spIdx[s]);
-    out[16 + s * 4] = 0x0F; out[16 + s * 4 + 1] = u[0]; out[16 + s * 4 + 2] = u[1]; out[16 + s * 4 + 3] = u[2];
+  for (let k = 0; k < 4; k++) {
+    const t = tripleFromPool(bank0, 'bg', bgIdx[k]);
+    out[k * 4] = 0x0F; out[k * 4 + 1] = t[0]; out[k * 4 + 2] = t[1]; out[k * 4 + 3] = t[2];
+    const u = tripleFromPool(bank0, 'sp', spIdx[k]);
+    out[16 + k * 4] = 0x0F; out[16 + k * 4 + 1] = u[0]; out[16 + k * 4 + 2] = u[1]; out[16 + k * 4 + 3] = u[2];
   }
   return out;
 }
 export function fillColor(bank0, fillByte) {
   return bank0[NGAREA_FILL_BLK + ((fillByte >> 4) | 0)];
 }
-export function ngAreaRole(i) {
+export function ngAreaRole(i, sub) {
   if (i === 0) return 'room-0 stage 1-1 start (proven live)';
   if (i === 1) return 'room-1 (proven live)';
   if (i === 2) return 'area 2 (spots validated live)';
-  return 'area $6D=' + i + ' (static, trigger OPEN)';
+  const extra = (sub === undefined) ? '' : ' sub ' + sub;
+  return 'area $6D=' + i + extra + ' (forced-visit proven live)';
 }

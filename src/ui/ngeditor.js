@@ -4,7 +4,7 @@
 // stock banks (same discipline as the JTS screen field edits). Save-as-pack
 // writes prg overlay patches (bank 0 stats, bank 2 rooms/spawns/timelines,
 // bank 3 songs) + chr patches, active immediately via the pack selector.
-import { parseDamage, serializeDamage, isSafeDamageValue, ngKindLabel, NGDMG_COUNT, NGDMG_BANK, NGDMG_OFF, parseHp, serializeHp, isSafeHpValue, NGHP_COUNT, NGHP_BANK, NGHP_OFF, parseDefense, serializeDefense, isSafeDefenseValue, NGDEF_COUNT, NGDEF_BANK, NGDEF_OFF } from "../pack/ngstats.js";
+import { parseDamage, serializeDamage, isSafeDamageValue, ngKindLabel, NGDMG_COUNT, NGDMG_BANK, NGDMG_OFF, parseHp, serializeHp, isSafeHpValue, NGHP_COUNT, NGHP_BANK, NGHP_OFF, parseDefense, serializeDefense, isSafeDefenseValue, NGDEF_COUNT, NGDEF_BANK, NGDEF_OFF, ngStatsDocVals } from "../pack/ngstats.js";
 import { roomTable, room0Records, isSafeRoomByte, isSafeSpawnKind, spawnTablePtr, parseSpawnTriples, followerEntry, isSafeTableIdx, NGROOM_BANK, NGROOM_STAGE11_N, NGROOM1_POOL, NGROOM1_POOL_LEN, NGTHR_TBL, NGPOS_TBL, NGKIND_TBL, NGFOLLOW_MAX_ID, NGSENT_SCORE, NGSENT_BR0, NGSENT_BR1 } from "../pack/ngrooms.js";
 import { songTable, pulseTable, triTable, NGSONG_BANK, NGPULSE_BANK, NGSONG_N, NGPULSE_N, NGTRI_N } from "../pack/ngsongs.js";
 import { makePatch, newCustomId, diffRuns } from "../pack/overlay.js";
@@ -33,11 +33,11 @@ function cloneChr(c) {
   }
 }
 function snapState() {
-  return { dmg: S.dmg.slice(), hp: S.hp.slice(), def: S.def.slice(), b2: S.b2.slice(), b3: S.b3.slice(), chr: cloneChr(S.chr), pal: structuredClone(S.pal), areas: structuredClone(S.areas), fill: S.fill.slice() };
+  return { dmg: S.dmg.slice(), hp: S.hp.slice(), def: S.def.slice(), b2: S.b2.slice(), b3: S.b3.slice(), chr: cloneChr(S.chr), pal: structuredClone(S.pal), areas: structuredClone(S.areas), fill: S.fill.slice(), live: structuredClone(S.live) };
 }
 function restoreState(snap) {
   S.dmg = snap.dmg.slice(); S.hp = snap.hp.slice(); S.def = snap.def.slice();
-  S.b2 = snap.b2.slice(); S.b3 = snap.b3.slice(); S.chr = cloneChr(snap.chr); S.pal = structuredClone(snap.pal); S.areas = structuredClone(snap.areas); S.fill = snap.fill.slice(); S.chrStroke = null;
+  S.b2 = snap.b2.slice(); S.b3 = snap.b3.slice(); S.chr = cloneChr(snap.chr); S.pal = structuredClone(snap.pal); S.areas = structuredClone(snap.areas); S.fill = snap.fill.slice(); S.live = snap.live ? structuredClone(snap.live) : { kinds: {}, sword: 1 }; S.chrStroke = null;
 }
 function pushHist(label) {
   if (!S) return;
@@ -74,7 +74,11 @@ function banksDirty() {
   return false;
 }
 function statsDirty() {
-  return S.dmg.some(function (x, j) { return x !== S.dmgBase[j]; }) || S.hp.some(function (x, j) { return x !== S.hpBase[j]; }) || S.def.some(function (x, j) { return x !== S.defBase[j]; });
+  return S.dmg.some(function (x, j) { return x !== S.dmgBase[j]; }) || S.hp.some(function (x, j) { return x !== S.hpBase[j]; }) || S.def.some(function (x, j) { return x !== S.defBase[j]; }) || liveDirty();
+}
+function liveDirty() {
+  if (!S || !S.live) return false;
+  return S.live.sword !== 1 || Object.keys(S.live.kinds).length > 0;
 }
 function palDirty() {
   if (!S || !S.pal || !S.stock) return false;
@@ -169,16 +173,81 @@ function hexInput(pos, bank, lo, hi, tag) {
   });
   return inp;
 }
+function liveKindVal(kind, field, base) {
+  if (!S || !S.live) return base;
+  var e = S.live.kinds[String(kind)];
+  return (e && e[field] !== undefined) ? e[field] : base;
+}
+function isLiveKindEdited(kind, field) {
+  if (!S || !S.live) return false;
+  var e = S.live.kinds[String(kind)];
+  return !!(e && e[field] !== undefined);
+}
+function setLiveKind(kind, field, v, base) {
+  var k = String(kind);
+  var e = S.live.kinds[k];
+  if (v === base) {
+    if (e) { delete e[field]; if (e.hp === undefined && e.dmg === undefined) delete S.live.kinds[k]; }
+  } else {
+    if (!e) { e = {}; S.live.kinds[k] = e; }
+    e[field] = v;
+  }
+}
+function liveKindInput(kind, field, baseArr) {
+  var inp = document.createElement("input");
+  inp.type = "text"; inp.size = 4;
+  inp.value = String(liveKindVal(kind, field, baseArr[kind]));
+  inp.style.cssText = "width:56px";
+  if (isLiveKindEdited(kind, field)) inp.style.background = "#243";
+  inp.dataset.kind = String(kind); inp.dataset.field = field;
+  var pendSnap = null;
+  inp.addEventListener("focus", function () { pendSnap = snapState(); });
+  inp.addEventListener("change", function () {
+    var k = parseInt(inp.dataset.kind, 10), f = inp.dataset.field;
+    var base = (f === "hp") ? S.hpBase[k] : S.dmgBase[k];
+    var v = parseInt(inp.value, 10);
+    if (!(v >= 0 && v <= 255)) { inp.value = String(liveKindVal(k, f, base)); say("range 0-255"); return; }
+    if (pendSnap) { S.undo.push({ label: "live-" + f + " " + k, snap: pendSnap }); if (S.undo.length > 60) S.undo.shift(); S.redo.length = 0; pendSnap = null; }
+    setLiveKind(k, f, v, base);
+    inp.style.background = isLiveKindEdited(k, f) ? "#243" : "";
+    updateHistBtns(); refreshInfos();
+  });
+  return inp;
+}
+function liveSwordInput() {
+  var inp = document.createElement("input");
+  inp.type = "text"; inp.size = 4;
+  inp.value = String(S.live.sword);
+  inp.style.cssText = "width:56px";
+  if (S.live.sword !== 1) inp.style.background = "#243";
+  var pendSnap = null;
+  inp.addEventListener("focus", function () { pendSnap = snapState(); });
+  inp.addEventListener("change", function () {
+    var v = parseInt(inp.value, 10);
+    if (!(v >= 1 && v <= 16)) { inp.value = String(S.live.sword); say("range 1-16"); return; }
+    if (pendSnap) { S.undo.push({ label: "live-sword", snap: pendSnap }); if (S.undo.length > 60) S.undo.shift(); S.redo.length = 0; pendSnap = null; }
+    S.live.sword = v;
+    inp.style.background = (v !== 1) ? "#243" : "";
+    updateHistBtns(); refreshInfos();
+  });
+  return inp;
+}
+function liveInfoText() {
+  if (!S || !S.live) return "";
+  var n = Object.keys(S.live.kinds).length;
+  if (!n && S.live.sword === 1) return "";
+  return "; live " + n + " kind(s)" + (S.live.sword !== 1 ? " + sword " + S.live.sword : "") + " (wasm override now)";
+}
 function refreshInfos() {
   var inf = el("ngDmgInfo");
-  if (inf) inf.textContent = dirty() ? "modified (unsaved)" : "stock tables (dmg 50 + hp 48 + def 48 kinds)";
+  if (inf) inf.textContent = (dirty() ? "modified (unsaved)" : "stock tables (dmg 50 + hp 48 + def 48 kinds)") + liveInfoText();
 }
 function renderStats() {
   var t = el("ngDmgTbl");
   if (!t || !S) return;
   while (t.firstChild) t.removeChild(t.firstChild);
   var head = document.createElement("tr");
-  var hs = ["kind", "enemy", "dmg", "hp", "def", "stock"];
+  var hs = ["kind", "enemy", "dmg", "hp", "def", "stock", "lhp", "ldmg"];
   for (var hi = 0; hi < hs.length; hi++) {
     var th = document.createElement("th");
     th.textContent = hs[hi];
@@ -186,6 +255,18 @@ function renderStats() {
     head.appendChild(th);
   }
   t.appendChild(head);
+  (function () {
+    var tr = document.createElement("tr");
+    var c0 = document.createElement("td"); c0.textContent = "-"; tr.appendChild(c0);
+    var c1 = document.createElement("td"); c1.textContent = "sword"; tr.appendChild(c1);
+    var c2 = document.createElement("td"); c2.textContent = "-"; tr.appendChild(c2);
+    var c3 = document.createElement("td"); c3.textContent = "-"; tr.appendChild(c3);
+    var c4 = document.createElement("td"); c4.textContent = "-"; tr.appendChild(c4);
+    var c5 = document.createElement("td"); c5.textContent = "stock 1"; tr.appendChild(c5);
+    var c6 = document.createElement("td"); c6.appendChild(liveSwordInput()); tr.appendChild(c6);
+    var c7 = document.createElement("td"); c7.textContent = "per hit"; tr.appendChild(c7);
+    t.appendChild(tr);
+  })();
   for (var i = 0; i < NGDMG_COUNT; i++) {
     var tr = document.createElement("tr");
     var tdK = document.createElement("td");
@@ -211,6 +292,13 @@ function renderStats() {
     tdS.textContent = String(S.dmgBase[i]) + (i < NGHP_COUNT ? "/" + S.hpBase[i] : "") + (i < NGDEF_COUNT ? "/" + S.defBase[i] : "");
     tdS.style.cssText = "padding:2px 8px;color:#9c9";
     tr.appendChild(tdS);
+    var tdLh = document.createElement("td");
+    if (i < NGHP_COUNT) tdLh.appendChild(liveKindInput(i, "hp", S.hpBase));
+    else tdLh.textContent = "-";
+    tr.appendChild(tdLh);
+    var tdLd = document.createElement("td");
+    tdLd.appendChild(liveKindInput(i, "dmg", S.dmgBase));
+    tr.appendChild(tdLd);
     t.appendChild(tr);
   }
   refreshInfos();
@@ -508,7 +596,7 @@ function render() {
   renderChr();
   updateHistBtns();
 }
-export function buildNgDoc(stock, dmg, hp, def, name) {
+export function buildNgDoc(stock, dmg, hp, def, name, live) {
   if (!stock) throw new Error("no stock pack (pick a ROM first)");
   var patches = [];
   var dBytes = serializeDamage(dmg);
@@ -527,7 +615,9 @@ export function buildNgDoc(stock, dmg, hp, def, name) {
   for (var k = 0; k < fBytes.length; k++) if (fBytes[k] !== fBase[k]) { fSame = false; break; }
   if (!fSame) patches.push(makePatch("prg", NGDEF_BANK, NGDEF_OFF, fBytes));
   var id = newCustomId();
-  return { customVersion: 1, id: id, name: name, baseCrc: stock.meta.crc32, patches: patches, editorVersion: "nge2", builtAt: new Date().toISOString() };
+  var doc = { customVersion: 1, id: id, name: name, baseCrc: stock.meta.crc32, patches: patches, editorVersion: "nge2", builtAt: new Date().toISOString() };
+  if (live) { var lv = null; try { lv = ngStatsDocVals(live.kinds || {}, live.sword); } catch (e) { lv = null; } if (lv && (lv.kinds || lv.sword !== undefined)) { doc.stats = { ng: lv }; doc.editorVersion = "nge6"; } }
+  return doc;
 }
 export function ngBankPatches(stock, b2, b3) {
   var out = [];
@@ -543,8 +633,18 @@ export function ngChrPatches(stockChr, baseChr, chrEdits) {
   for (var i = 0; i < ds.length; i++) out.push({ bank: ds[i].bank, off: ds[i].offset, bytes: ds[i].bytes });
   return out;
 }
+function liveKindsForDoc() {
+  var out = {};
+  for (var k in S.live.kinds) {
+    var e = S.live.kinds[k], entry = {};
+    if (e.hp !== undefined && e.hp !== S.hpBase[+k]) entry.hp = e.hp;
+    if (e.dmg !== undefined && e.dmg !== S.dmgBase[+k]) entry.dmg = e.dmg;
+    if (entry.hp !== undefined || entry.dmg !== undefined) out[k] = entry;
+  }
+  return out;
+}
 function fullDoc(name) {
-  var doc = buildNgDoc(S.stock, S.dmg, S.hp, S.def, name);
+  var doc = buildNgDoc(S.stock, S.dmg, S.hp, S.def, name, { kinds: liveKindsForDoc(), sword: S.live.sword });
   var runs = ngBankPatches(S.stock, S.b2, S.b3);
   for (var i = 0; i < runs.length; i++) doc.patches.push(makePatch("prg", runs[i].bank, runs[i].off, runs[i].bytes));
   if (S.baseChr) {
@@ -559,7 +659,7 @@ function fullDoc(name) {
     var ars = ngAreaPatches(S.stock.prg[NGAREA_BANK], S.areas, S.fill);
     for (var q = 0; q < ars.length; q++) doc.patches.push(makePatch("prg", ars[q].bank, ars[q].off, ars[q].bytes));
   }
-  doc.editorVersion = "nge5";
+  if (!doc.stats) doc.editorVersion = "nge5";
   return doc;
 }
 function ngDocName() {
@@ -570,7 +670,7 @@ async function exportNgJson() {
   try {
     if (!S || !S.stock) throw new Error("no stock pack (pick a ROM first)");
     var doc = fullDoc(ngDocName());
-    if (!doc.patches.length) { say("no changes to export"); return; }
+    if (!doc.patches.length && !doc.stats) { say("no changes to export"); return; }
     await downloadPackJson(api, doc, "ng-pack");
     say("exported json " + doc.id);
   } catch (e) { say("export failed: " + String((e && e.message) || e).slice(0, 120)); }
@@ -589,7 +689,7 @@ async function saveAsPack() {
   var name = ngDocName();
   try {
     var doc = fullDoc(name);
-    if (!doc.patches.length) { say("no changes to save"); return; }
+    if (!doc.patches.length && !doc.stats) { say("no changes to save"); return; }
     if (api.saveCustomPack) await api.saveCustomPack(doc);
     else await saveCustomPack(doc);
     try { await api.refreshPacks(); } catch (e) {}
@@ -602,7 +702,7 @@ function resetToStock() {
   pushHist("reset");
   S.dmg = S.dmgBase.slice(); S.hp = S.hpBase.slice(); S.def = S.defBase.slice();
   S.b2 = S.stock.prg[NGROOM_BANK].slice(); S.b3 = S.stock.prg[NGSONG_BANK].slice(); S.pal = parsePalettes(S.stock.prg[NGPAL_BANK]).tables; S.areas = parseAreas(S.stock.prg[NGAREA_BANK]).areas; S.fill = S.stock.prg[NGAREA_BANK].slice(NGAREA_FILL_BLK, NGAREA_FILL_BLK + NGAREA_FILL_N);
-  S.chr = {}; S.chrStroke = null;
+  S.chr = {}; S.chrStroke = null; S.live = { kinds: {}, sword: 1 };
   render();
   say("reset to stock");
 }
@@ -706,7 +806,7 @@ export async function openNGEditor(a, opts) {
   if (!parsedP.ok) { say("palette parse failed: " + parsedP.errors.join(" ")); return false; }
   var parsedA = parseAreas(stock.prg[NGAREA_BANK]);
   if (!parsedA.ok) { say("area parse failed: " + parsedA.errors.join(" ")); return false; }
-  S = { stock: stock, baseChr: baseChr, dmgBase: parsed.values.slice(), dmg: parsed.values.slice(), hpBase: parsedH.values.slice(), hp: parsedH.values.slice(), defBase: parsedF.values.slice(), def: parsedF.values.slice(), b2: stock.prg[NGROOM_BANK].slice(), b3: stock.prg[NGSONG_BANK].slice(), timelineId: 0x1A, chr: {}, chrBank: 0, chrTile: 0, chrInk: 3, chrStroke: null, undo: [], redo: [], pal: parsedP.tables, areas: parsedA.areas, fill: stock.prg[NGAREA_BANK].slice(NGAREA_FILL_BLK, NGAREA_FILL_BLK + NGAREA_FILL_N) };
+  S = { stock: stock, baseChr: baseChr, dmgBase: parsed.values.slice(), dmg: parsed.values.slice(), hpBase: parsedH.values.slice(), hp: parsedH.values.slice(), defBase: parsedF.values.slice(), def: parsedF.values.slice(), b2: stock.prg[NGROOM_BANK].slice(), b3: stock.prg[NGSONG_BANK].slice(), timelineId: 0x1A, chr: {}, chrBank: 0, chrTile: 0, chrInk: 3, chrStroke: null, undo: [], redo: [], pal: parsedP.tables, areas: parsedA.areas, fill: stock.prg[NGAREA_BANK].slice(NGAREA_FILL_BLK, NGAREA_FILL_BLK + NGAREA_FILL_N), live: { kinds: {}, sword: 1 } };
   wireTabs();
   loadNgTab();
   render();

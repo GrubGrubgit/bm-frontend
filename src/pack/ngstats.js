@@ -154,6 +154,6 @@ export function ngStatsDocVals(kinds, sword) {
     if (Object.keys(entry).length) ko[k] = entry;
   }
   if (Object.keys(ko).length) o.kinds = ko;
-  if (sword !== undefined && Number.isInteger(sword) && sword >= NGSWORD_MIN && sword <= NGSWORD_MAX) o.sword = sword | 0;
+  if (sword !== undefined && Number.isInteger(sword) && sword >= NGSWORD_MIN && sword <= NGSWORD_MAX && sword !== NGSWORD_MIN) o.sword = sword | 0;
   return o;
 }

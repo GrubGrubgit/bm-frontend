@@ -1,3 +1,9 @@
+## 2026-12-10 SURVEY -- NG cinema scene sequencer (OPEN unit, data recorded)
+- Boot-cinema live palette survey (no pads, f1500-4000 every 100f, trap-free, work/ng-cine-survey.log): scenes A (f1500-1800) -> B (f1900-2100, == bank4 row0 @0x8BB8 bg triples, slot0 fill 01) -> C (f2200-3100) -> blank (f3200, all 0f transition) -> D (f3300-3900) -> next (f4000). Each scene has DISTINCT bg triples; sp slots vary per scene (dynamic cast sprites suspected for slots 2-3).
+- Scene B sp live [(0f,26,37),(0f,10,16),(0f,30,36),(0f,30,36)] vs row0 staged [(0f,10,16),(0f,26,37),(0f,10,16),(35,26,16)]: live[0]=staged[1], live[1]=staged[0], live[2..3]=(0f,30,36) (== a bg triple). Points at the L8370 X&3-strided stager ($03A3+X) placing row bytes at rotated slots + later dynamic overwrite, NOT at row-data error.
+- NEXT: disassemble the scene sequencer (bank4 $038C/Y selector + L8370 stager dest mapping + scene timing/order), then model per-scene rows + editor + verifier pins (same AFC6/area discipline).
+
+
 ## 2026-12-10 DONE -- NG $AFC6 area-seed table decoded + staged live + editor (in 0.6.14)
 - $AFC6 (bank0 @0x2FC6, 22 entries, values = enemy kinds <50 = NG_KIND_N, identical both ROMs incl. redux) stages to RAM $0600 (bank3 enemy-slot base) on every area load: 5 bank7 paths (LC0A6 game-start, LE409/E429 death-return, LE4F6/E511, E526, LE8A8), all X=$6D, A=[AFC6+X]->$0600. Plain room transits (LE438 latch) stage $6E only, never touch $0600.
 - Stock-identical AFC6-log hook (ng_api.c statics + getters/reset, ng_vendor.py 5 sites, builds print 5): records (pc,X,A) per staging; game state untouched, trap count unchanged (120), all existing suites stay green.

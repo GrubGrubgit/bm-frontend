@@ -49,8 +49,31 @@
 //   hook, stock-identical observer): f667 E526 (0,3) game start, f4354 E429
 //   (0,3) area-0 return, f8942 LE8A8 (1,6) room-1 entry; trap-free, det x2.
 //   Frame-boundary $0600 always reads 0: bank3 (b3_entry_8000 slot loop)
-//   consumes the seed same-frame (spawn vs 0x25-clear). Which kind spawns
-//   per seed value (bank3 win_L8243 mapping) stays OPEN.
+//   consumes the seed same-frame (spawn vs 0x25-clear). Per-seed kind
+//   mapping is CLOSED (src/pack/ngspawn.js: $877D table + win_L8243
+//   stream records, proven live for 17 kinds).
+// - Death/lives return paths (bank7 lift + live h21 TAS, CLOSED): $76 =
+//   lives (2 = full). Death enters b7_entry_E3C9: A=RD($77); bit7 set ->
+//   LE3DC re-latch ($6E=$AF2C[X], $6D=X with X=$6D-1 for $6D<$13;
+//   observed $6D/$6E 1->0) and bit7 clear (AND $7F); bit7 clear -> LE3E8
+//   directly (same room, $6D/$6E untouched). $77.7 is set by the D32D/D35B
+//   task-dispatch entries (ORA $80; exact setting task stays OPEN) --
+//   observed 0->128 across the room-1 entry (f8919-9183). LE3E8: fixed
+//   seed WR $0600=$23, hp WR $65=$10, DEC $76: lives remain -> LE409
+//   (AFC6[$6D]->$0600 at E429 + F6B5 full palette staging); lives
+//   exhausted ($76 0->$FF) -> b7_LE438-direct latch ($6E, $60/$61/$64=0,
+//   lives reset 2, inline bg0 + animator), NO seed, NO F6B5: the game-over
+//   branch. Live (trap-free, det x2): death1 ~f41xx lives 2->1 ($77.7=0
+//   direct, latch f4140 hp16 $64 5->2 via LSR, E429 (0,3) @f4354); death2
+//   f9183 lives 1->0 ($77=128, relatch @f9217, $64 27->13, E429 (0,3)
+//   @~f9431 -- staging lands ~200f after the visible latch, same ~214f
+//   gap as death1); death3 hp=0 @f11454 lives 0->2 @f11492 ($64=0, hp16,
+//   no event in (9431,26996]: game-over stages nothing); title-tail E511
+//   (0,3) area-load @f26996 (attract/continue path; exact trigger OPEN).
+//   WR-$6D census is complete
+//   (advance INC x2, LE3DC latch, LE8A8 advance): death1's $6D=0
+//   persistence independently confirms the direct branch (LE3DC with
+//   X=0 would underflow to $FF).
 // - BOSS PALETTES CLOSED (no boss-specific staging path exists): bank7
 //   census shows exactly two pool->PPU readers -- the F6B5 room-entry
 //   stager (sole caller of the F745 pool-copy; all 8 F745 call sites sit

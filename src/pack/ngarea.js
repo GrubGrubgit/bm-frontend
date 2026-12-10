@@ -112,10 +112,41 @@
 //   functions (F47E 18, LE438 11, F6B5 11, LE483 9, EAC1 7, LC12A 6, LEA97 5,
 //   F8F0 4, LF808 3, LF50B 3); no gated/boss-only writer. Every stage's
 //   palette -- boss rooms included -- stages through F6B5, proven live for
-//   all 22 $6D above. Which $6D values are boss rooms is STAGING-AGNOSTIC
-//   and stays OPEN: $6D 0..21 groups as acts of 4+3+3+3+4+5, predicting
-//   bosses at {3,6,9,12,16,21} (hypothesis only); ngAreaRole stays generic
-//   until a boss room is named by gameplay, not by palette.
+//   all 22 $6D above. Boss rooms are named by gameplay below (ngAreaRole);
+//   palettes stay staging-agnostic (no gated/boss-only writer exists).
+// - ACT MAP + DEATH/CHECKPOINT RULES CLOSED (tools/verify-ngacts.mjs ALL-GREEN):
+//   AF2C area->sub golden (22B, both ROMs incl. redux): 00 01 02 06 09 0a 0b
+//   0c 0d 10 11 15 16 17 1b 22 23 24 29 2d 2e 2f. Room->STAGE text read from
+//   genuine-respawn renders (forced windows stage palettes but keep bar
+//   geometry; the LE3DC/LE409 death-return path transports genuinely):
+//   (0,0)=1-1 (1,1)=1-2 (2,2)=2-1 (3,6)=2-2 (4,9)=2-3 (5,10)=3-1 (6,11)=3-2
+//   (7,12)=3-3 (8,13)=4-1 (9,16)=4-2 (10,17)=4-3 (11,21)=4-4 (12,22)=5-1
+//   (13,23)=5-2 (14,27)=5-3 (16,35)=6-1 (17,36)=6-2 (18,41)=6-3 (19,45)=6-4
+//   (20,46)=6-4 (21,47)=6-5; (15,34) banner unobserved (still stale 1-2 at
+//   +186f), inferred 5-4 by position (act-5 end). So acts are 1:{0,1}
+//   2:{2,3,4} 3:{5,6,7} 4:{8..11} 5:{12..15} 6:{16..21} (the old
+//   {3,6,9,12,16,21} hypothesis was WRONG: those are act second rooms).
+//   The 6-4 boss zone spans two rooms (19,45)+(20,46): same arena art +
+//   ENEMY boss bar in both, both genuinely reachable (DIRECT77) and fought.
+// - Boss evidence grades (gameplay, never palette): (21,47)=6-5 FINAL BOSS
+//   CONFIRMED (giant head visual + ENEMY bar + real combat hp 16->14 +
+//   act-6 checkpoint target); (19,45)+(20,46)=6-4 boss complex CONFIRMED
+//   (arena art + ENEMY bar + combat); (7,12)=3-3 STRONG (scroll-0 arena
+//   lock ~1000f alive + red figure + act-3 end); (4,9)=2-3 PROBABLE ($8C=3
+//   lock 4000f+ alive, hp 16->11 stable, act-2 end); (15,34) PROBABLE
+//   (act-5 end + scripted hp-bypass kill @f9491 exact x3, bar-brawl room);
+//   (11,21)=4-4 PROBABLE (act-4 end, brutal); (1,1) OPEN (1hp-entry
+//   survival-gated). Boss rooms named by gameplay above (ngAreaRole).
+// - Death/return rules (RAM-logic pins, det x2): force-A stages (A,AF2C[A])
+//   @f8942; death ~f9214 -> (A-1,AF2C[A-1]) lives 1->0 (minus-1, A<19);
+//   A in {19,20} -> (16,35) act-6 checkpoint (double-death -> lives 2);
+//   $77.7 clear @f9205 forces the DIRECT same-room branch (LE3E8, no latch)
+//   -- genuine re-entry with real combat, the only way to observe deep
+//   rooms. Forced rooms die hp/input-independent ~270f (forcing artifact,
+//   NOT a room property); genuine (12,22)/(15,34) kill idle hp-255 Ryu in
+//   ~270-390f via an hp-bypass path (cause OPEN; (15,34) death is
+//   frame-exact @f9491 x3, scripted-kill suspected); genuine boss rooms
+//   (18,19,20,21) survive and fight (scroll advances, hp declines by hits).
 // - Cinema SCRIPT mapping is CLOSED (src/pack/ngscene.js, 0.6.16): scene
 //   table @bank4 $8EE0 (14 scenes), stepper b7_entry_83F5 mapped, nge10.
 //   Cinema PALETTES are CLOSED (src/pack/ngcine.js): 120-triple pool
@@ -279,6 +310,13 @@ export function ngAreaRole(i, sub) {
   if (i === 0) return 'room-0 stage 1-1 start (proven live)';
   if (i === 1) return 'room-1 (proven live)';
   if (i === 2) return 'area 2 (spots validated live)';
+  if (i === 4) return 'area $6D=4 sub 9, stage 2-3 boss-candidate (arena lock, proven live)';
+  if (i === 7) return 'area $6D=7 sub 12, stage 3-3 boss-candidate (scroll-lock, proven live)';
+  if (i === 11) return 'area $6D=11 sub 21, stage 4-4 act end (proven live)';
+  if (i === 15) return 'area $6D=15 sub 34, stage 5-4 act end (scripted-kill, proven live)';
+  if (i === 19) return 'area $6D=19 sub 45, stage 6-4 boss (arena, proven live)';
+  if (i === 20) return 'area $6D=20 sub 46, stage 6-4 boss (arena, proven live)';
+  if (i === 21) return 'area $6D=21 sub 47, stage 6-5 FINAL BOSS (proven live)';
   const extra = (sub === undefined) ? '' : ' sub ' + sub;
   return 'area $6D=' + i + extra + ' (forced-visit proven live)';
 }

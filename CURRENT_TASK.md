@@ -1,4 +1,4 @@
-## 2026-12-10 WIP -- NG $AFC6 area-seed table decoded + staged live + editor (uncommitted)
+## 2026-12-10 DONE -- NG $AFC6 area-seed table decoded + staged live + editor (in 0.6.14)
 - $AFC6 (bank0 @0x2FC6, 22 entries, values = enemy kinds <50 = NG_KIND_N, identical both ROMs incl. redux) stages to RAM $0600 (bank3 enemy-slot base) on every area load: 5 bank7 paths (LC0A6 game-start, LE409/E429 death-return, LE4F6/E511, E526, LE8A8), all X=$6D, A=[AFC6+X]->$0600. Plain room transits (LE438 latch) stage $6E only, never touch $0600.
 - Stock-identical AFC6-log hook (ng_api.c statics + getters/reset, ng_vendor.py 5 sites, builds print 5): records (pc,X,A) per staging; game state untouched, trap count unchanged (120), all existing suites stay green.
 - Frame-boundary $0600 always reads 0 on every route probed (boot idle 3k, h21 room-1 entry +-30f, death/return window): bank3 b3_entry_8000 slot loop (X=5..0, spawn win_L8243 vs 0x25-clear) consumes the seed same-frame. Which kind spawns per seed value stays OPEN; f9217 lives-decrement return path stages no AFC6 (room-latch path, noted OPEN).

@@ -151,6 +151,38 @@
 //   latch @f9491 exact x3 -- spawn-defect vs boss-script OPEN pending
 //   spawn-code RE. Genuine boss rooms (18,19,20,21) survive and fight
 //   (scroll advances, hp declines by hits).
+// - $8C ACTOR-STATE CENSUS + STUCK-LANDING MECHANISM (bank7 lift, live differential):
+//   all $8C refs are bank7-local (25: 9 WR + 16 RD). WR census: LE6D8 clear-gate
+//   (A=0 STA $8C when ($03|$04)&$0A != 0 -- the grounded/gameplay release, via
+//   table[$E782+Y] fetches into $03/$04); LE75F bit4-setter ($8C=($8C&$F5)|$10,
+//   reached from LE739 when table[$E782+Y]&$10); LE705/LE71F bit7 accumulators
+//   ($8C |= ($8F&$23), $8C |= ($04&$0C), $8C |= $80); LE67E bit7-keeper
+//   ($8C &= $80); E9E0 room-entry bulk-clear ($8C=0 with $50/$51/$A0-$A3/$AC/$AD).
+//   Entry $8C=0x10 is a normal landing (m1-5 shows it +86f post-entry); healthy
+//   rooms release it via LE6D8. Genuine (15,34) never releases: per-frame gate
+//   bytes frozen ($03=0xb0,$04=0,$02=7,$07=a4, nat room-1 control churns every
+//   frame) so ($03|$04)&$0A==0 fails every frame for 270f+, LE75F reasserts
+//   $10 each frame, $77 late-sets (~9320-9440), abrupt LE3DC latch @f9491
+//   exact x3 (walker + idle + bossrooms). Same b0/0 bytes occur transiently in
+//   healthy landings -- the discriminator is DURATION (frozen9300+frozen9480
+//   verifier pins). WHY the fetches freeze is OPEN: spawn-in-void vs actor
+//   update not dispatched vs $E782+Y degeneracy (EAC1 area-entry tables
+//   $AFB0/$AF84/$AF00 identified as the next RE target; note $AF00 lies in the
+//   switchable slot, bank mapping TBD). $4E identity likewise OPEN (0 in stuck
+//   rooms, 0xb0 healthy entries -- position vs state unknown, not pinned).
+// - $8A FUSE: THE (15,34) KILLER, CLOSED (bank7 lift + live gate bytes): E3C9
+//   has 4 callers: E3B4's 3 gates ($63==$FF; $8B.7 via ($63&$8B)N-test; $84.0)
+//   and LD5BD's fuse ($8A >= $F8, after the hp==0 check). Live at the kill:
+//   $63=0x95 (not FF), $8B=0 (N clear), $84=0x04 (bit0 clear) -- E3B4 gates
+//   all CLEAR -- while $8A=0xF8 EXACTLY at f9491 (gates sampled f9490: F2,
+//   rising +5-6/f; exact x5 runs walker+idle+direct). LD5BD gate 1 fires ->
+//   E3C9 ($77.7 set) -> LE3DC ($6D=14) -> LE3E8 -> LE438-direct (lives 0->2,
+//   $6E latch (14,27)). $8A drivers: LEC20 DEC (unless $8E.5) / LEC2D INC /
+//   bulk writers E9E0(entry 0)/LEA1A/EB7B/LF069; E677 also keys on $8A>=$48.
+//   Full $8A driver chain (why frozen d0 then run-up +5/f) stays OPEN, as
+//   does the slot7 kind-30 stalker (delay 1d->06, pos 41->5d, arrives with
+//   the fuse -- prime suspect for the scripted grab, unproven). Pinned:
+//   a5end fuse snap {a14,s27,lives2,h8a 248} @f9491 det x2.
 // - Cinema SCRIPT mapping is CLOSED (src/pack/ngscene.js, 0.6.16): scene
 //   table @bank4 $8EE0 (14 scenes), stepper b7_entry_83F5 mapped, nge10.
 //   Cinema PALETTES are CLOSED (src/pack/ngcine.js): 120-triple pool
@@ -318,7 +350,7 @@ export function ngAreaRole(i, sub) {
   if (i === 7) return 'area $6D=7 sub 12, stage 3-3 boss-candidate (scroll-lock, proven live)';
   if (i === 12) return 'area $6D=12 sub 22, stage 5-1 autoscroll transit (proven live)';
   if (i === 11) return 'area $6D=11 sub 21, stage 4-4 act end (proven live)';
-  if (i === 15) return 'area $6D=15 sub 34, stage 5-4 act end (scripted-kill, proven live)';
+  if (i === 15) return 'area $6D=15 sub 34, stage 5-4 act end (scripted $8A-fuse kill, proven live)';
   if (i === 19) return 'area $6D=19 sub 45, stage 6-4 boss (arena, proven live)';
   if (i === 20) return 'area $6D=20 sub 46, stage 6-4 boss (arena, proven live)';
   if (i === 21) return 'area $6D=21 sub 47, stage 6-5 FINAL BOSS (proven live)';

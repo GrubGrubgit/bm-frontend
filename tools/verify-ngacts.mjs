@@ -52,7 +52,7 @@ async function runForce(A, K, mode, snapFrames) {
       if (lLives === -1) lLives = lives;
       else if (lives !== lLives) { livesEv.push([f, lLives, lives, g(0x65)]); lLives = lives; }
     }
-    if (snapFrames.includes(f)) snaps[f] = { a: s6d, s: s6e, sc: g(0x51) | (g(0x52) << 8), hp: g(0x65), lives, c8: g(0x8C) };
+    if (snapFrames.includes(f)) snaps[f] = { a: s6d, s: s6e, h8a: g(0x8A), z3: g(3), z4: g(4), sc: g(0x51) | (g(0x52) << 8), hp: g(0x65), lives, c8: g(0x8C) };
     if (f + 1 >= K) throw new Error("STOP");
   } } });
   inst = p;
@@ -127,14 +127,22 @@ for (const [A, sub] of [[19, 45], [20, 46]]) {
 }
 // ---- act-5 end: force-16 -> (15,34) hyper-lethal, falls through to (14,27) ----
 {
-  const r1 = await runForce(16, 9600, "walk", [9400, 9550]);
-  const r2 = await runForce(16, 9600, "walk", [9400, 9550]);
+  const r1 = await runForce(16, 9600, "walk", [9300, 9400, 9440, 9480, 9491, 9550]);
+  const r2 = await runForce(16, 9600, "walk", [9300, 9400, 9440, 9480, 9491, 9550]);
   ck(r1.trap === 0 && r2.trap === 0, "a5end trap-free");
   ck(key(r1) === key(r2), "a5end deterministic");
   ck(JSON.stringify(noF(r1.areas)) === JSON.stringify([[0,0],[1,1],[16,1],[16,35],[15,34],[14,27]]), "a5end areas", JSON.stringify(noF(r1.areas)));
   ck(JSON.stringify(evNoF(r1.livesEv)) === JSON.stringify([[1,0,16],[0,2,16]]), "a5end lives", JSON.stringify(evNoF(r1.livesEv)));
   const s = r1.snaps[9400];
-  ck(s.a === 15 && s.s === 34 && s.lives === 0 && s.c8 === 16, "a5end lethal", JSON.stringify(s));
+  ck(s.a === 15 && s.s === 34 && s.lives === 0 && s.c8 === 16 && s.z3 === 176 && s.z4 === 0, "a5end lethal", JSON.stringify(s));
+  const f1 = r1.snaps[9300], f2 = r1.snaps[9480];
+  ck(f1.a === 15 && f1.s === 34 && f1.lives === 0 && f1.c8 === 16 && f1.z3 === 176 && f1.z4 === 0, "a5end frozen9300", JSON.stringify(f1));
+  const f3 = r1.snaps[9440];
+  ck(f3.a === 15 && f3.s === 34 && f3.lives === 0 && f3.c8 === 16, "a5end frozen9440", JSON.stringify(f3));
+  const f4 = r1.snaps[9480];
+  ck(f4.a === 15 && f4.s === 34 && f4.lives === 0 && f4.c8 === 0 && f4.hp === 16, "a5end thawed9480", JSON.stringify(f4));
+  const f5 = r1.snaps[9491];
+  ck(f5.a === 14 && f5.s === 27 && f5.lives === 2 && f5.h8a === 248, "a5end fuse", JSON.stringify(f5));
   const t = r1.snaps[9550];
   ck(t.a === 14 && t.s === 27 && t.lives === 2, "a5end fallthrough", JSON.stringify(t));
   gcNow();

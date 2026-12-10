@@ -1,3 +1,12 @@
+## 2026-12-10 DONE -- NG spawn-RE part 1 CLOSED (EAC1 + 63-timer + slot7 + C2-variation, 120 pins)
+- EAC1 decoded (lift): X=$6D stages $63/$C2/$44-49/$59/$5A/$0200-03/$A7/$0700-06 from $AFB0/$AF84/$AF00/$AF16/$AF6E tables (see ngarea.js header for full decode). Callers: E526 boot, LE8A8 (X=$6D+1), LE409 death-return (X=relatched $6D -- EAC1 reloads X itself). Bank0 @ $8000, golden both ROMs incl. redux.
+- $63/$62 TIMER (LF7E4): ~62f/$63-step ungated, <$0A seeds kind 27, $FF arms E3B4->E3C9 time-over (bar f18240 in-phase). LE409 restages $96.
+- SLOT7 ($0407 bank7-managed): t9071 CCA5 spawns kind $17; t9433 thaw spawns kind $1E (same task signature); kind-30 live enemy frozen at fuse kill -- NOT the kill, NOT a grab. t9433 setter PC OPEN.
+- $C2 VARIATION OBSERVED: LE409 death-return EAC1 with relatched X -- force-4 f9215 latch (3,6), f9405: $C2 67->61, $5A 01->05, $45 80->84, $63->96. E8A0-forward leg still UNOBSERVED (skill-gated).
+- Shipped: verify-ngacts.mjs 81->120 PASS ALL-GREEN (+14 table statics, +25 spawn-live incl. c2ret) + ngarea.js header. No wasm/editor/index.html changes. Neighbors re-green (ngareas 134, ngeditor 127).
+- Probes archived: work/ng-actmap/ += ng-c2walk/c2sweep/c2full/eac1/slot7/slot7b/f8942/f8943/f894b/boot/nat8941/c2ret .mjs + logs.
+- Still OPEN: f8941/f8942 latch actors; mid-frame call order (PC-trap observer); t9433 setter PC; (1,1) naming; bar survival.
+
 ## 2026-12-10 DONE -- NG $8A driver chain CLOSED (EB7B ramp + LD5BD/E3B4 gates + 81 pins)
 - Staging E9E0/EA1A ($86/$8A from ROM tables by $6E; room-27 stages $F8/$F0). Freeze/thaw = $84.2 gating EB7B ($52 frozen $D0; thaw t9441). Ramp = EB7B 1x/frame ($8A += signed $89; LEB90 $87 += $37 carry; preset $89=$FC @t9441; FC->06). Trim arms EC20/EC2D/LF069/LF031 all INERT here ($28 never bits 2/3). Thaw context @t9433: $77.7 set, $84 40->00, $8C 00->10, $80=$01.
 - Checks per-frame INDEPENDENT of $77.7: LD5BD triple fuse ($8A>=$F8 @f9491 natural; $63=$FF forced next-frame; $65==0 loses to hp-refresh) + E3B4 gates ($8B.7 forced next-frame). $77.7 routes handling: SET -> LE3DC (14,27) -> LE3E8 (DEC 0->$FF) -> LE438 (lives 0->2); CLEAR -> LE3E8-direct ($76--) or LE438 game-over arm (reset 2, same room). $77-clear parks $8A=$F8; $84-clear delays death 20f (9491->9512); fuse fires at first $8A>=$F8 ($FC seen). Full path: LD5BD->LD632->E3C9->LE3DB/C->LE3E8->LE438.

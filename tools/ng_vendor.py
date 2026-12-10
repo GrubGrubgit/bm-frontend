@@ -68,3 +68,13 @@ s = s.replace(old_spr, old_spr + chr(10) + "ng_sprec_log(A);")
 print("ng spawn record hook: 1")
 
 TU.write_text(s)
+
+# 6. $77 write-PC log (11x bank7 WR $77 -> ng_w77_log; stock-identical observer).
+old_w77 = "WR(0x77, A);"
+new_w77 = "WR(0x77, A); ng_w77_log(nmi_pc, A);"
+n_w77 = s.count(old_w77)
+assert n_w77 == 11, n_w77
+s = s.replace(old_w77, new_w77)
+print("ng w77 hooks:", n_w77)
+TU.write_text(s)
+print("w77 TU rewritten")

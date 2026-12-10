@@ -56,9 +56,15 @@
 //   lives (2 = full). Death enters b7_entry_E3C9: A=RD($77); bit7 set ->
 //   LE3DC re-latch ($6E=$AF2C[X], $6D=X with X=$6D-1 for $6D<$13;
 //   observed $6D/$6E 1->0) and bit7 clear (AND $7F); bit7 clear -> LE3E8
-//   directly (same room, $6D/$6E untouched). $77.7 is set by the D32D/D35B
-//   task-dispatch entries (ORA $80; exact setting task stays OPEN) --
-//   observed 0->128 across the room-1 entry (f8919-9183). LE3E8: fixed
+//   directly (same room, $6D/$6E untouched). $77.7 is set by the room-1
+//   enemy-init task b7_entry_CCA5 (PC CCA7: LDA #$80; STA $77), state-0
+//   entry of task vector table @CC95 (master task table @C1C3): fires once
+//   @f9071 on h21 (slot-7 spawn, AFC6[1]=6; $79|=1 + 2x JSR E285 spawn).
+//   Full-run $77 PC census (ng_w77_log observer, all 11 bank7 WR-$77
+//   sites, verifier-pinned): exactly 2 writes -- CCA7@9071 (0->$80) and
+//   E3CF@9217 (E3C9 AND $7F, $80->0). D32D/D35B (ORA $80), siblings
+//   CD41/CE7F/CFB6/D0F7 (STA $80), D443 (STA $83), D60C (AND $7F), DF6B
+//   (ORA 1/2) never fire on this route. LE3E8: fixed
 //   seed WR $0600=$23, hp WR $65=$10, DEC $76: lives remain -> LE409
 //   (AFC6[$6D]->$0600 at E429 + F6B5 full palette staging); lives
 //   exhausted ($76 0->$FF) -> b7_LE438-direct latch ($6E, $60/$61/$64=0,
@@ -69,7 +75,14 @@
 //   @~f9431 -- staging lands ~200f after the visible latch, same ~214f
 //   gap as death1); death3 hp=0 @f11454 lives 0->2 @f11492 ($64=0, hp16,
 //   no event in (9431,26996]: game-over stages nothing); title-tail E511
-//   (0,3) area-load @f26996 (attract/continue path; exact trigger OPEN).
+//   (0,3) area-load @f26996 = game-over cascade completion (CLOSED):
+//   lives $FF -> LE438-direct ($6E latch, lives reset 2, inline bg0,
+//   X=$1F) -> LE483 animator cascade (32 outer steps; each LE4CA runs
+//   5x(LF104+LF5A2+EB64); tail $59=$10, F768, E7DC; ~15.5k frames
+//   f11500->26994 on h21: GAME OVER presentation) -> LE4F6 (E4F6_top
+//   spins on $29&$10) -> $29.4 clears f26995 ($A3 $48->0, $5A->$10
+//   transient) -> X=$6D=0, AFC6[0]=3->$0600 @E511. Input-independent
+//   (tail held-input ignored). Pins: afc6[4] + $A3/$29 release.
 //   WR-$6D census is complete
 //   (advance INC x2, LE3DC latch, LE8A8 advance): death1's $6D=0
 //   persistence independently confirms the direct branch (LE3DC with
@@ -87,8 +100,8 @@
 //   and stays OPEN: $6D 0..21 groups as acts of 4+3+3+3+4+5, predicting
 //   bosses at {3,6,9,12,16,21} (hypothesis only); ngAreaRole stays generic
 //   until a boss room is named by gameplay, not by palette.
-// - NOT this model (still OPEN): cinema SCRIPT mapping (scene table @0x8EE0,
-//   script @~0x8FFC+, $0388 scene counter: code, not asset tables).
+// - Cinema SCRIPT mapping is CLOSED (src/pack/ngscene.js, 0.6.16): scene
+//   table @bank4 $8EE0 (14 scenes), stepper b7_entry_83F5 mapped, nge10.
 //   Cinema PALETTES are CLOSED (src/pack/ngcine.js): 120-triple pool
 //   @bank4 0x8BB8, 8 selectors in $038C + fill $038B (both script-driven),
 //   staged by b4_L8340 (Lo/Hi $8BB4->$8BB8, $8BB6->$8CB7=pool triple 85).

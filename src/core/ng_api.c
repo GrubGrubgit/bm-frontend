@@ -113,6 +113,14 @@ static void ng_sprec_log(uint8_t b) { if (ng_spr_n < 512) ng_spr_b[ng_spr_n]=b; 
 void ng_spr_reset(void) { ng_spr_n = 0; }
 int ng_spr_n_get(void) { return ng_spr_n; }
 int ng_spr_b_get(int i) { return (i>=0&&i<512)?ng_spr_b[i]:-1; }
+// ---- NG $77 write PC log (stock-identical observer) ----
+// Every WR $77 in bank7 (11 sites) logs (nmi_pc, A); game state untouched.
+static int ng_w77_n; static uint16_t ng_w77_pc[64]; static uint8_t ng_w77_a[64];
+static void ng_w77_log(uint16_t pc, uint8_t a) { if (ng_w77_n < 64) { ng_w77_pc[ng_w77_n]=pc; ng_w77_a[ng_w77_n]=a; } ng_w77_n++; }
+void ng_w77_reset(void) { ng_w77_n = 0; }
+int ng_w77_n_get(void) { return ng_w77_n; }
+int ng_w77_pc_get(int i) { return (i>=0&&i<64)?ng_w77_pc[i]:-1; }
+int ng_w77_a_get(int i) { return (i>=0&&i<64)?ng_w77_a[i]:-1; }
 #include "combined_ng.c"
 // ---- harness state (same pattern as fq_api.c) ----
 static uint8_t stage[131072];

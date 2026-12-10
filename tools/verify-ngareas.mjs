@@ -62,9 +62,11 @@ const prg = rom.slice(16, 16 + 131072), chr = rom.slice(16 + 131072, 16 + 262144
 const b0 = prg.slice(0, 16384);
 const s0 = parseAreas(b0).s;
 const bytes = readFileSync("build/ng.wasm");
+const mod = await WebAssembly.compile(bytes);
+const gcNow = () => { if (global.gc) global.gc(); };
 async function runTo(prgBytes, frame, force6d) {
   let inst, pal = null, trap = 0;
-  const p = await WebAssembly.instantiate(bytes, { env: { host_frame: f => {
+  const p = await WebAssembly.instantiate(mod, { env: { host_frame: f => {
     if (force6d >= 0 && f >= 8920 && f <= 8945) inst.exports.ng_ram_wr(0x6D, force6d);
     if (f === frame) {
       const ex = inst.exports;
@@ -75,7 +77,7 @@ async function runTo(prgBytes, frame, force6d) {
     }
     if (f + 1 >= frame + 5) throw new Error("STOP");
   } } });
-  inst = p.instance;
+  inst = p;
   const ex = inst.exports;
   const mem0 = new Uint8Array(ex.memory.buffer);
   mem0.set(pads, ex.ng_tape_ptr());
@@ -113,11 +115,11 @@ const palMatchCanon = (palHex, c) => {
 // ---- live: boot-cinema scene bg == bank4 row0 bg12 (trap-free, det x2) ----
 async function runBootCinema() {
   let inst, pal = null, trap = 0;
-  const q = await WebAssembly.instantiate(bytes, { env: { host_frame: f => {
+  const q = await WebAssembly.instantiate(mod, { env: { host_frame: f => {
     if (f === 2000) { inst.exports.ng_snap(); const mem = new Uint8Array(inst.exports.memory.buffer); const sp = inst.exports.ng_stage_ptr(); pal = [...mem.slice(sp + 4096, sp + 4096 + 32)].map(hx).join(""); }
     if (f + 1 >= 2100) throw new Error("STOP");
   } } });
-  inst = q.instance;
+  inst = q;
   const ex = inst.exports;
   const mem0 = new Uint8Array(ex.memory.buffer);
   mem0.set(new Uint8Array(131072), ex.ng_tape_ptr());
@@ -155,13 +157,13 @@ async function runStages(prgBytes) {
   let inst, last = 0;
   const stages = [];
   let trap = 0;
-  const q = await WebAssembly.instantiate(bytes, { env: { host_frame: f => {
+  const q = await WebAssembly.instantiate(mod, { env: { host_frame: f => {
     const ex = inst.exports;
     const n = ex.ng_afc6_n_get();
     while (last < n) { stages.push([f, ex.ng_afc6_pc_get(last), ex.ng_afc6_x_get(last), ex.ng_afc6_a_get(last)]); last++; }
     if (f + 1 >= 9350) throw new Error("STOP");
   } } });
-  inst = q.instance;
+  inst = q;
   const ex = inst.exports;
   const mem0 = new Uint8Array(ex.memory.buffer);
   mem0.set(pads, ex.ng_tape_ptr());
@@ -213,6 +215,7 @@ for (const a of [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 
   ck(r1.trap === 0 && r2.trap === 0, "force" + a + " trap-free", "sub=" + c.sub + " fill=" + hx(c.fill));
   ck(r1.pal === r2.pal, "force" + a + " deterministic");
   ck(palMatchCanon(r1.pal, c), "force" + a + " == canonical", "sub=" + c.sub + " live=" + (r1.pal || "?").slice(0, 32));
+  gcNow();
 }
 console.log(fail ? "RESULT FAIL" : "RESULT ALL-GREEN");
 process.exit(fail ? 1 : 0);

@@ -222,4 +222,102 @@ async function runDriver(force, K, snapFrames) {
   ck(JSON.stringify(lastA(R.c77g63)) === JSON.stringify([15, 34]) && reset02(R.c77g63), "drv-c77g63-gameover", JSON.stringify([lastA(R.c77g63), R.c77g63.livesEv.map(e => [e[1], e[2]])]));
   gcNow();
 }
+// ---- spawn-RE part 1: EAC1 staging + 63 timer + slot7 + f8942 latch (det x2) ----
+const AF84_GOLD = "67675f616762636764655f6760605f6766605f676767";
+const AFB0_GOLD = "96969696969696969696969696969696969696969696";
+const AF00_GOLD = "000000041709040905170e0909131313130e0e161613";
+const AF16_GOLD = "08081828283828381868583838484848485858686878";
+const AF6E_GOLD = "11122122233132334142434451525354616263646465";
+const AF9A_GOLD = "0001ffff02ffff0304ffff05ffff0607ffff08090a0b";
+for (const fn of ["ng-usa.nes", "ng-redux-v1.nes"]) {
+  const rom = new Uint8Array(readFileSync(R + fn));
+  const b0 = rom.slice(16, 16 + 16384);
+  ck(hex(b0.slice(0x2F84, 0x2F84 + 22)) === AF84_GOLD, fn + "-af84-golden");
+  ck(hex(b0.slice(0x2FB0, 0x2FB0 + 22)) === AFB0_GOLD, fn + "-afb0-golden");
+  ck(hex(b0.slice(0x2F00, 0x2F00 + 22)) === AF00_GOLD, fn + "-af00-golden");
+  ck(hex(b0.slice(0x2F16, 0x2F16 + 22)) === AF16_GOLD, fn + "-af16-golden");
+  ck(hex(b0.slice(0x2F6E, 0x2F6E + 22)) === AF6E_GOLD, fn + "-af6e-golden");
+  ck(hex(b0.slice(0x2F9A, 0x2F9A + 22)) === AF9A_GOLD, fn + "-af9a-golden");
+  ck(b0[0x2D51] === 0x20 && b0[0x2D52] === 0x20 && b0[0x2D81] === 0xD0, fn + "-ad50e9e0-spots", [b0[0x2D51], b0[0x2D52], b0[0x2D81]].map(x => x.toString(16)).join(","));
+}
+async function runSpawn(A, K, snapFrames, mode) {
+  let inst, trap = 0;
+  const areas = [], snaps = {};
+  let l6d = -1, l6e = -1;
+  const p = await WebAssembly.instantiate(mod, { env: { host_frame: f => {
+    const ex = inst.exports, g = a => ex.ng_ram_rd(a);
+    if (mode !== "nat" && f >= 8920 && f <= 8945) ex.ng_ram_wr(0x6D, A);
+    if (mode === "walk" && f >= 8946) { let pad = 0x80; if ((f % 60) < 12) pad |= 0x01; if ((f % 45) < 3) pad |= 0x02; ex.ng_set_pad(pad); if (g(0x65) < 200) ex.ng_ram_wr(0x65, 255); }
+    if (mode === "idle" && f >= 8946) { ex.ng_set_pad(0); if (g(0x65) < 200) ex.ng_ram_wr(0x65, 255); }
+    const s6d = g(0x6D), s6e = g(0x6E);
+    if (f >= 8900 && (s6d !== l6d || s6e !== l6e)) { areas.push([f, s6d, s6e]); l6d = s6d; l6e = s6e; }
+    if (snapFrames.includes(f)) snaps[f] = { a: s6d, s: s6e, c2: g(0xC2), h63: g(0x63), h44: g(0x44), h45: g(0x45), h86: g(0x86), h8a: g(0x8A), h59: g(0x59), h5a: g(0x5A), h407: g(0x0407), h77: g(0x77), h79: g(0x79), lives: g(0x76) };
+    if (f + 1 >= K) throw new Error("STOP");
+  } } });
+  inst = p;
+  const ex = inst.exports;
+  const mem0 = new Uint8Array(ex.memory.buffer);
+  mem0.set(pads, ex.ng_tape_ptr());
+  mem0.set(prg, ex.ng_stage_ptr()); ex.ng_load_prg();
+  mem0.set(chr, ex.ng_stage_ptr()); ex.ng_load_chr();
+  try { ex.ng_boot(); } catch (e) { if (e.message !== "STOP") throw e; }
+  trap = ex.ng_trap_flag();
+  return { areas, snaps, trap };
+}
+const skey = r => JSON.stringify({ a: r.areas.map(e => [e[1], e[2]]), s: r.snaps });
+{
+  const r1 = await runSpawn(0, 8960, [8919, 8941, 8942], "nat");
+  const r2 = await runSpawn(0, 8960, [8919, 8941, 8942], "nat");
+  ck(r1.trap === 0 && r2.trap === 0, "sp-entry trap-free");
+  ck(skey(r1) === skey(r2), "sp-entry deterministic");
+  ck(r1.snaps[8919].a === 1 && r1.snaps[8919].s === 1 && r1.snaps[8919].c2 === 0x67 && r1.snaps[8919].h63 === 0x96 && r1.snaps[8919].h44 === 0 && r1.snaps[8919].h45 === 0x80, "sp-entry-eac1x1", JSON.stringify(r1.snaps[8919]));
+  ck(r1.snaps[8941].a === 1 && r1.snaps[8941].s === 1 && r1.snaps[8941].h86 === 0x20 && r1.snaps[8941].c2 === 0x67, "sp-entry-e9e0", JSON.stringify(r1.snaps[8941]));
+  ck(r1.snaps[8942].a === 1 && r1.snaps[8942].s === 1 && r1.snaps[8942].c2 === 0x67, "sp-entry-nolatch", JSON.stringify(r1.snaps[8942]));
+  gcNow();
+}
+{
+  const r1 = await runSpawn(1, 9230, [8919, 9214], "walk");
+  const r2 = await runSpawn(1, 9230, [8919, 9214], "walk");
+  ck(r1.trap === 0 && r2.trap === 0, "sp-timer trap-free");
+  ck(skey(r1) === skey(r2), "sp-timer deterministic");
+  ck(r1.snaps[8919].h63 === 0x96, "sp-timer-staged", JSON.stringify(r1.snaps[8919]));
+  ck(r1.snaps[9214].a === 0 && r1.snaps[9214].s === 0 && r1.snaps[9214].h63 === 0x93, "sp-timer-ticked", JSON.stringify(r1.snaps[9214]));
+  gcNow();
+}
+{
+  const r1 = await runSpawn(2, 9600, [8942, 9214, 9566], "walk");
+  const r2 = await runSpawn(2, 9600, [8942, 9214, 9566], "walk");
+  ck(r1.trap === 0 && r2.trap === 0, "sp-c2a2 trap-free");
+  ck(skey(r1) === skey(r2), "sp-c2a2 deterministic");
+  ck(r1.snaps[8942].a === 2 && r1.snaps[8942].s === 2 && r1.snaps[8942].c2 === 0x67, "sp-c2a2-latch", JSON.stringify(r1.snaps[8942]));
+  ck(r1.snaps[9214].c2 === 0x67 && r1.snaps[9566].c2 === 0x67, "sp-c2a2-invariant", JSON.stringify([r1.snaps[9214], r1.snaps[9566]]));
+  gcNow();
+}
+{
+  const r1 = await runSpawn(3, 9300, [8942], "walk");
+  const r2 = await runSpawn(3, 9300, [8942], "walk");
+  ck(r1.trap === 0 && r2.trap === 0, "sp-c2a3 trap-free");
+  ck(skey(r1) === skey(r2), "sp-c2a3 deterministic");
+  ck(r1.snaps[8942].a === 3 && r1.snaps[8942].s === 6 && r1.snaps[8942].c2 === 0x67 && r1.snaps[8942].h59 === 0x10 && r1.snaps[8942].h5a === 0x01, "sp-c2a3-noeac1", JSON.stringify(r1.snaps[8942]));
+  gcNow();
+}
+{
+  const r1 = await runSpawn(16, 9520, [9071, 9433, 9491], "idle");
+  const r2 = await runSpawn(16, 9520, [9071, 9433, 9491], "idle");
+  ck(r1.trap === 0 && r2.trap === 0, "sp-slot7 trap-free");
+  ck(skey(r1) === skey(r2), "sp-slot7 deterministic");
+  ck(r1.snaps[9071].h407 === 0x17 && r1.snaps[9071].h77 === 0x80, "sp-slot7-t9071", JSON.stringify(r1.snaps[9071]));
+  ck(r1.snaps[9433].h407 === 0x1E && r1.snaps[9433].h77 === 0x80, "sp-slot7-t9433", JSON.stringify(r1.snaps[9433]));
+  ck(r1.snaps[9491].h407 === 0x1E && r1.snaps[9491].a === 14 && r1.snaps[9491].s === 27 && r1.snaps[9491].lives === 2, "sp-slot7-frozen", JSON.stringify(r1.snaps[9491]));
+  gcNow();
+}
+{
+  const r1 = await runSpawn(4, 9450, [9214, 9405], "walk");
+  const r2 = await runSpawn(4, 9450, [9214, 9405], "walk");
+  ck(r1.trap === 0 && r2.trap === 0, "sp-c2ret trap-free");
+  ck(skey(r1) === skey(r2), "sp-c2ret deterministic");
+  ck(r1.snaps[9214].a === 3 && r1.snaps[9214].s === 6 && r1.snaps[9214].c2 === 0x67 && r1.snaps[9214].h63 === 0x93, "sp-c2ret-latch", JSON.stringify(r1.snaps[9214]));
+  ck(r1.snaps[9405].a === 3 && r1.snaps[9405].s === 6 && r1.snaps[9405].c2 === 0x61 && r1.snaps[9405].h5a === 0x05 && r1.snaps[9405].h45 === 0x84 && r1.snaps[9405].h63 === 0x96, "sp-c2ret-eac1x3", JSON.stringify(r1.snaps[9405]));
+  gcNow();
+}
 console.log(fail ? "RESULT FAIL" : "RESULT ALL-GREEN");

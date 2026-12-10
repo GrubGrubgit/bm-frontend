@@ -165,11 +165,12 @@
 //   $10 each frame, $77 late-sets (~9320-9440), abrupt LE3DC latch @f9491
 //   exact x3 (walker + idle + bossrooms). Same b0/0 bytes occur transiently in
 //   healthy landings -- the discriminator is DURATION (frozen9300+frozen9480
-//   verifier pins). WHY the fetches freeze is OPEN: spawn-in-void vs actor
-//   update not dispatched vs $E782+Y degeneracy (EAC1 area-entry tables
-//   $AFB0/$AF84/$AF00 identified as the next RE target; note $AF00 lies in the
-//   switchable slot, bank mapping TBD). $4E identity likewise OPEN (0 in stuck
-//   rooms, 0xb0 healthy entries -- position vs state unknown, not pinned).
+//   verifier pins). WHY the fetches freeze is CLOSED: not spawn tables but
+//   the $84.2-gated EB7B freeze (see $8A chain below); the EAC1
+//   area-entry tables $AFB0/$AF84/$AF00 + $AF16/$AF6E/$AF9A
+//   are decoded (see SPAWN-RE below), bank0 @ $8000 golden both ROMs
+//   incl. redux. $4E identity stays OPEN (0 in stuck rooms, 0xb0
+//   healthy entries -- position vs state unknown).
 // - $8A DRIVER CHAIN: CLOSED (bank7 lift + live force-probes, det x2).
 //   Staging E9E0/EA1A ($86/$8A from ROM tables indexed by $6E at room
 //   entry; room-27 stages $8A=$F8/$86=$F0); freeze/thaw = $84.2 gating
@@ -201,8 +202,42 @@
 //   park+gameover-reset, c77 same-room resets). Mid-frame call order
 //   (LC0BB-EB7B vs LD5BD-EB7B single application; E677/EFF1/LF031 routing;
 //   $8C $10 mid-frame vs $00 boundary) stays OPEN pending a PC-trap
-//   observer, as do the slot7 kind-30 grab suspect + $AF00 bank mapping
-//   (spawn-RE thread).
+//   observer. SPAWN-RE PART 1: EAC1 + $63 TIMER + SLOT7 (bank7 lift + live,
+//   det x2). EAC1 (X=$6D): $63=[$AFB0+X] (22x $96, golden),
+//   $C2=[$AF84+X], Y=[$AF00+X]: $45=(Y&$1C)+$80, $44=0,
+//   $47=(Y&3)+$B0, $49=2(Y&3)+$A4, $43=4(Y&3)+$A0,
+//   $46=$42=0; $5A=[$AF16+X]>>3 ($01 at X=1), $59=$10,
+//   $0200=$26/01=0/02=$20/03=$A0, $A7=8; $0700=3/01=$96/
+//   02=$20/03=[$AF6E+X]>>4/04=$18/05=[$AF6E+X]&$0F/06=0; tail F90C.
+//   Callers: E526 boot (X=$6D=0), LE8A8 transitions (X=$6D+1), LE409
+//   death-return (X=current $6D: 190x LF104/LF5A2/EB64 loop (X=$BE->0),
+//   F8F0/EAC1/E902 + AFC6 seed @E429; EAC1 reads the relatched $6D). Entries:
+//   X in {0,1} ($C2=$67); death-returns: X=relatched $6D (observed
+//   $61 for X=3 @f9405: $5A $01->$05, $45 $80->$84, $63->$96).
+//   $C2 varies via E8A0 forward transitions (X=$6D+1; AF84 = 67 67 5F 61
+//   67 62 63 67 64 65 5F 67 60 60 5F 67 66 60 5F 67 67 67; E8A0 leg UNOBSERVED
+//   (no probed route advances naturally; skill-gated)) AND via LE409
+//   death-returns (X=relatched $6D, OBSERVED).
+//   $AF tables golden both ROMs incl. redux (pins: af84/afb0/af00/af16/af6e/af9a-golden + ad50-spots).
+//   $63/$62 TIMER (LF7E4, per-frame via LC0BB while $4C.6 clear): DEC $62;
+//   on wrap $62=$3C + $63-- + CMP $0A: $63<$0A -> $0600=$1B
+//   (kind 27) else LF7FC. $63 ticks 150->0 (~62f/step ungated), seeds kind-27
+//   ~10 wraps, then $63=$FF -> E3B4 gate -> E3C9 = the ~150s stage
+//   time-over (bar entry f8919 + ~9362f ~= f18240 observed, within $62-phase
+//   slop). Live: boot $96 -> $51 @f8900 (deaths restage $96), entry $96
+//   @f8919, $93 @f9214. E3B4 $63==$FF unreachable except via timer.
+//   SLOT7 ($0407, bank7-task-managed; bank3 loop covers X=5..0 only): t9071
+//   CCA5 task ($77.7 setter, route-independent frame) spawns kind $17 ($77=$80,
+//   $79 00->01->41, $0427=$01, $0467=$D0); t9433 thaw (second
+//   $77.7-set, same signature, $79 00->$41) spawns kind $1E ($0427=$1F,
+//   $0467=$40). Kind-30 is a live enemy (delay ticks down, pos advances),
+//   frozen at the t9491 fuse kill -- NOT the kill (kill is the LD5BD $8A-fuse,
+//   hp-independent) and NOT a kill grab. t9433 setter PC OPEN (8 STA-$80
+//   candidates; needs forced-route PC census). Pinned (verifier spawn pins).
+//   OPEN: f8941/f8942 actors (E902-family $86-stage by $6E=1 @f8941 every run;
+//   $6E=[$AF2C+$6D] latch @f8942, $6D unchanged, no EAC1/lives/
+//   $60-64/$0600 change -- matches NO lifted site: LE438 zeroes+lives=2,
+//   E526/LE8A8 run EAC1, LE3DC moves $6D, E8D2 is +1 only).
 // - Cinema SCRIPT mapping is CLOSED (src/pack/ngscene.js, 0.6.16): scene
 //   table @bank4 $8EE0 (14 scenes), stepper b7_entry_83F5 mapped, nge10.
 //   Cinema PALETTES are CLOSED (src/pack/ngcine.js): 120-triple pool

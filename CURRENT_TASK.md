@@ -1,3 +1,11 @@
+## 2026-12-10 DONE -- NG spawn-RE part 2 CLOSED (f8941/f8942 latch + mid-frame order + t9433 setter, 138 pins)
+- f8941/f8942 single LE8A8 call f8919 to f8942 det x2. PCE exact-9 nat K8960 win8850: e8a8@8919=0 e8ab@8919=1 e8b5@8919=1 eac1@8919=0 e902@8922=0 e9e0@8941=0 e9f4@8941=0 ea11@8941=32 e8c7@8942=1. f8922 E902 from LE8A8-E8BA only; other 5 callers excluded. f8941 X=1 E9E0 path: E9F4 $8C=0 EA11 $86=$20 $8A=$D0. f8942 E8C7 latch $6E=1 AFC6[1]=6 tail F653. C028 mapper. Tables AD50 AD80 ADB0 ADE0 AF2C golden both ROMs.
+- Mid-frame 79f post-thaw win9441 det x2 626 events: EB7B E677 E682 E70B E725 plus E765 plus EFF1 F031 plus E864 every frame; LD5BD never; EB7B gated f8919-f8941. E682 keeper E70B E725 accumulators E864 churn. $8C E9F4 bulk 0 entry E682 keeper E765 landing 10 E701 never.
+- t9433 setter CLOSED task-vector D0F7 b7_entry_D0F7 LDA $80 STA $77 D0F9 JSR E285 same vec table CCA5. W77 drain forced-16 idle det x2 cca7=80 e3cf=00 d0f9=80 e3cf=00 t9432 00 to t9433 80.
+- Shipped: verify-ngacts.mjs 120 to 138 PASS ALL-GREEN (+8 AD goldens +10 pce) + ngarea.js header + consts + new wasm 1152360B pce hooks stock-identical. Neighbors re-green ngareas 134 ngeditor 127.
+- Probes archived: work/ng-actmap/ ng-pce pce2 pce3 pce4 disc w77f16 w77f16w + logs pce-rerun pce3 pce2c w77f16b 8adrvL.
+- Still OPEN: (1,1) naming; bar survival.
+
 ## 2026-12-10 DONE -- NG spawn-RE part 1 CLOSED (EAC1 + 63-timer + slot7 + C2-variation, 120 pins)
 - EAC1 decoded (lift): X=$6D stages $63/$C2/$44-49/$59/$5A/$0200-03/$A7/$0700-06 from $AFB0/$AF84/$AF00/$AF16/$AF6E tables (see ngarea.js header for full decode). Callers: E526 boot, LE8A8 (X=$6D+1), LE409 death-return (X=relatched $6D -- EAC1 reloads X itself). Bank0 @ $8000, golden both ROMs incl. redux.
 - $63/$62 TIMER (LF7E4): ~62f/$63-step ungated, <$0A seeds kind 27, $FF arms E3B4->E3C9 time-over (bar f18240 in-phase). LE409 restages $96.

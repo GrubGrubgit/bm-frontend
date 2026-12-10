@@ -87,6 +87,22 @@
 //   (advance INC x2, LE3DC latch, LE8A8 advance): death1's $6D=0
 //   persistence independently confirms the direct branch (LE3DC with
 //   X=0 would underflow to $FF).
+// - Bar 1-2 input-death is CLOSED (no gating; dead-actor + pin-freeze +
+//   time-over, tools/verify-ng-bar.mjs 13 pins ALL-GREEN): STAGE 1-2 bar
+//   is area (1,1), single-screen (scroll 0 throughout), NMI timer ~150s.
+//   h21 enters @f8919 with hp=1 (hit @f8753 in area 0); unshifted tape
+//   never exits (3f phase: dies f8439 area-0). Post-entry A/U/D look dead
+//   because the actor IS dead: (i) lethal hit starts the death sequence
+//   (C 11->1->3-lock @f9426, whole room halts incl. enemies) and the
+//   live-hp pin (5 forced 16) stalls its hp==0 advance -- living corpse,
+//   pad ignored; (ii) post-death lives==0 is playable last-life gameplay
+//   (scroll advances), but the old walker harness START-mashed at lives==0
+//   (START only valid at lives==255 = game over; mashing toggles pause).
+//   Door-entry C 10/0 cycles are normal landing, not a gate. The timer
+//   (NMI-side, ~1/sec) bypasses the stall: time-over (1,1)->(0,0) @f18240
+//   with hp=16, lives 1->0. Natural survival past the bar (1hp entry +
+//   thug room + ~150s clock) remains gameplay-skill matter, NOT a model
+//   gap; every palette in (1,1) stages through the same F6B5 path.
 // - BOSS PALETTES CLOSED (no boss-specific staging path exists): bank7
 //   census shows exactly two pool->PPU readers -- the F6B5 room-entry
 //   stager (sole caller of the F745 pool-copy; all 8 F745 call sites sit

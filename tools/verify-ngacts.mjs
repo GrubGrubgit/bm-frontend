@@ -4,7 +4,7 @@
 // Units: AF2C golden + act ends (statics) | minus-1 rule (5,12) | act-6 checkpoint
 // (19,20) | DIRECT77 same-room branch (21) | arena lock (7,12) | idle/hp-independence (12).
 import { readFileSync } from 'fs';
-import { NGAREA_T_SUB } from "../src/pack/ngarea.js";
+import { NGAREA_T_SUB, NGAREA_T_AD50, NGAREA_T_AD80, NGAREA_T_ADB0, NGAREA_T_ADE0 } from "../src/pack/ngarea.js";
 const R = "/data/data/com.termux/files/home/storage/AiAgent/def7cmrvqe/work/roms-new/";
 const D = "/data/data/com.termux/files/home/storage/AiAgent/def7cmrvqe";
 let fail = 0;
@@ -229,6 +229,10 @@ const AF00_GOLD = "000000041709040905170e0909131313130e0e161613";
 const AF16_GOLD = "08081828283828381868583838484848485858686878";
 const AF6E_GOLD = "11122122233132334142434451525354616263646465";
 const AF9A_GOLD = "0001ffff02ffff0304ffff05ffff0607ffff08090a0b";
+const AD50_GOLD = "2020209b9b9bd05b";
+const AD80_GOLD = "d0d0d0e8e8e8c058";
+const ADB0_GOLD = "ffff9b9b9bff5b3b";
+const ADE0_GOLD = "ffff585858ffe858";
 for (const fn of ["ng-usa.nes", "ng-redux-v1.nes"]) {
   const rom = new Uint8Array(readFileSync(R + fn));
   const b0 = rom.slice(16, 16 + 16384);
@@ -239,6 +243,10 @@ for (const fn of ["ng-usa.nes", "ng-redux-v1.nes"]) {
   ck(hex(b0.slice(0x2F6E, 0x2F6E + 22)) === AF6E_GOLD, fn + "-af6e-golden");
   ck(hex(b0.slice(0x2F9A, 0x2F9A + 22)) === AF9A_GOLD, fn + "-af9a-golden");
   ck(b0[0x2D51] === 0x20 && b0[0x2D52] === 0x20 && b0[0x2D81] === 0xD0, fn + "-ad50e9e0-spots", [b0[0x2D51], b0[0x2D52], b0[0x2D81]].map(x => x.toString(16)).join(","));
+  ck(hex(b0.slice(NGAREA_T_AD50, NGAREA_T_AD50 + 8)) === AD50_GOLD, fn + "-ad50-golden");
+  ck(hex(b0.slice(NGAREA_T_AD80, NGAREA_T_AD80 + 8)) === AD80_GOLD, fn + "-ad80-golden");
+  ck(hex(b0.slice(NGAREA_T_ADB0, NGAREA_T_ADB0 + 8)) === ADB0_GOLD, fn + "-adb0-golden");
+  ck(hex(b0.slice(NGAREA_T_ADE0, NGAREA_T_ADE0 + 8)) === ADE0_GOLD, fn + "-ade0-golden");
 }
 async function runSpawn(A, K, snapFrames, mode) {
   let inst, trap = 0;
@@ -318,6 +326,153 @@ const skey = r => JSON.stringify({ a: r.areas.map(e => [e[1], e[2]]), s: r.snaps
   ck(skey(r1) === skey(r2), "sp-c2ret deterministic");
   ck(r1.snaps[9214].a === 3 && r1.snaps[9214].s === 6 && r1.snaps[9214].c2 === 0x67 && r1.snaps[9214].h63 === 0x93, "sp-c2ret-latch", JSON.stringify(r1.snaps[9214]));
   ck(r1.snaps[9405].a === 3 && r1.snaps[9405].s === 6 && r1.snaps[9405].c2 === 0x61 && r1.snaps[9405].h5a === 0x05 && r1.snaps[9405].h45 === 0x84 && r1.snaps[9405].h63 === 0x96, "sp-c2ret-eac1x3", JSON.stringify(r1.snaps[9405]));
+  gcNow();
+}
+// ---- spawn-RE part 2: f8941/f8942 + mid-frame order + w77 drain (det x2) ----
+async function runPce(K, win, force, idle) {
+  let inst, trap = 0;
+  const p = await WebAssembly.instantiate(mod, { env: { host_frame: f => {
+    const ex = inst.exports, g = a => ex.ng_ram_rd(a);
+    if (force >= 0 && f >= 8920 && f <= 8945) ex.ng_ram_wr(0x6D, force);
+    if (force >= 0 && f >= 8946) {
+      if (idle) { ex.ng_set_pad(0); if (g(0x65) < 200) ex.ng_ram_wr(0x65, 255); }
+      else { let pad = 0x80; if ((f % 60) < 12) pad |= 0x01; if ((f % 45) < 3) pad |= 0x02; ex.ng_set_pad(pad); if (g(0x65) < 200) ex.ng_ram_wr(0x65, 255); }
+    }
+    if (f + 1 >= K) throw new Error("STOP");
+  } } });
+  inst = p;
+  const ex = inst.exports;
+  ex.ng_pce_win_set(win); ex.ng_pce_reset();
+  const mem0 = new Uint8Array(ex.memory.buffer);
+  mem0.set(pads, ex.ng_tape_ptr());
+  mem0.set(prg, ex.ng_stage_ptr()); ex.ng_load_prg();
+  mem0.set(chr, ex.ng_stage_ptr()); ex.ng_load_chr();
+  try { ex.ng_boot(); } catch (e) { if (e.message !== "STOP") throw e; }
+  trap = ex.ng_trap_flag();
+  const n = ex.ng_pce_n_get(), ev = [];
+  for (let i = 0; i < n; i++) ev.push(ex.ng_pce_pc_get(i).toString(16) + "@" + ex.ng_pce_fr_get(i) + "=" + ex.ng_pce_v_get(i));
+  const wn = ex.ng_w77_n_get(), wev = [];
+  for (let i = 0; i < wn; i++) wev.push(ex.ng_w77_pc_get(i).toString(16) + "=" + ex.ng_w77_a_get(i).toString(16).padStart(2, "0"));
+  return { trap, n, ev, wn, wev };
+}
+const ORDER_GOLD = [
+  "f9441 eb7b,e677,e682,e70b,e725,e765(v16),eff1,f031,e864(v45)",
+  "f9442 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v47)",
+  "f9443 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v48)",
+  "f9444 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v50)",
+  "f9445 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v51)",
+  "f9446 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v53)",
+  "f9447 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v54)",
+  "f9448 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v56)",
+  "f9449 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v57)",
+  "f9450 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v59)",
+  "f9451 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v60)",
+  "f9452 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v62)",
+  "f9453 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v63)",
+  "f9454 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v65)",
+  "f9455 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v66)",
+  "f9456 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v68)",
+  "f9457 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v69)",
+  "f9458 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v71)",
+  "f9459 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v72)",
+  "f9460 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v74)",
+  "f9461 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v75)",
+  "f9462 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v77)",
+  "f9463 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v78)",
+  "f9464 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v80)",
+  "f9465 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v81)",
+  "f9466 eb7b,e677,e682,e70b,e725,eff1,f031,e872(v80)",
+  "f9467 eb7b,e677,e682,e70b,e725,eff1,f031,e872(v79)",
+  "f9468 eb7b,e677,e682,e70b,e725,eff1,f031,e872(v79)",
+  "f9469 eb7b,e677,e682,e70b,e725,eff1,f031,e872(v78)",
+  "f9470 eb7b,e677,e682,e70b,e725,eff1,f031,e872(v78)",
+  "f9471 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v78)",
+  "f9472 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v80)",
+  "f9473 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v81)",
+  "f9474 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v83)",
+  "f9475 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v84)",
+  "f9476 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v86)",
+  "f9477 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v87)",
+  "f9478 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v89)",
+  "f9479 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v90)",
+  "f9480 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v92)",
+  "f9481 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v93)",
+  "f9482 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v95)",
+  "f9483 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v96)",
+  "f9484 eb7b,e677,e682,e70b,e725,e765(v16),eff1,f031,e864(v98)",
+  "f9485 eb7b,e677,e682,e70b,e725,e765(v16),eff1,f031,e864(v99)",
+  "f9486 eb7b,e677,e682,e70b,e725,e765(v16),eff1,f031,e864(v101)",
+  "f9487 eb7b,e677,e682,e70b,e725,e765(v16),eff1,f031,e864(v102)",
+  "f9488 eb7b,e677,e682,e70b,e725,e765(v16),eff1,f031,e864(v104)",
+  "f9489 eb7b,e677,e682,e70b,e725,e765(v16),eff1,f031,e864(v105)",
+  "f9490 eb7b,e677,e682,e70b,e725,e765(v16),eff1,f031,e864(v107)",
+  "f9491 eb7b,e677,e682,e70b,e725,e765(v16),eff1,f031,e864(v108)",
+  "f9492 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v110)",
+  "f9493 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v111)",
+  "f9494 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v113)",
+  "f9495 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v114)",
+  "f9496 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v116)",
+  "f9497 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v117)",
+  "f9498 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v119)",
+  "f9499 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v120)",
+  "f9500 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v122)",
+  "f9501 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v123)",
+  "f9502 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v125)",
+  "f9503 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v126)",
+  "f9504 eb7b,e677,e682,e70b,e725,eff1,f031,e864(v128)",
+  "f9505 eb7b,e677,e682,e70b,e725,eff1,f031",
+  "f9506 eb7b,e677,e682,e70b,e725,eff1,f031",
+  "f9507 eb7b,e677,e682,e70b,e725,eff1,f031",
+  "f9508 eb7b,e677,e682,e70b,e725,eff1,f031",
+  "f9509 eb7b,e677,e682,e70b,e725,eff1,f031",
+  "f9510 eb7b,e677,e682,e70b,e725,eff1,f031",
+  "f9511 eb7b,e677,e682,e70b,e725,eff1,f031",
+  "f9512 eb7b,e677,e682,e70b,e725,eff1,f031",
+  "f9513 eb7b,e677,e682,e70b,e725,eff1,f031",
+  "f9514 eb7b,e677,e682,e70b,e725,eff1,f031",
+  "f9515 eb7b,e677,e682,e70b,e725,eff1,f031",
+  "f9516 eb7b,e677,e682,e70b,e725,eff1,f031",
+  "f9517 eb7b,e677,e682,e70b,e725,eff1,f031",
+  "f9518 eb7b,e677,e682,e70b,e725,eff1,f031",
+  "f9519 eb7b,e677,e682,e70b,e725,eff1,f031",
+];
+const PCE9_GOLD = "e8a8@8919=0 e8ab@8919=1 e8b5@8919=1 eac1@8919=0 e902@8922=0 e9e0@8941=0 e9f4@8941=0 ea11@8941=32 e8c7@8942=1";
+const W77_GOLD = "cca7=80 e3cf=00 d0f9=80 e3cf=00";
+{
+  const r1 = await runPce(8960, 8850, -1, false);
+  const r2 = await runPce(8960, 8850, -1, false);
+  ck(r1.trap === 0 && r2.trap === 0, "sp-pce9 trap-free");
+  ck(r1.ev.join(" ") === r2.ev.join(" "), "sp-pce9 deterministic");
+  ck(r1.ev.join(" ") === PCE9_GOLD, "sp-pce9 exact-9", r1.ev.join(" "));
+  gcNow();
+}
+{
+  const r1 = await runPce(9520, 9441, -1, false);
+  const r2 = await runPce(9520, 9441, -1, false);
+  ck(r1.trap === 0 && r2.trap === 0, "sp-pce-order trap-free");
+  ck(r1.n === r2.n && r1.ev.join(" ") === r2.ev.join(" "), "sp-pce-order deterministic");
+  const byFr = {};
+  for (const s of r1.ev) {
+    const at = s.indexOf("@");
+    const eq = s.indexOf("=");
+    const pc = s.slice(0, at);
+    const fr = s.slice(at + 1, eq);
+    const v = s.slice(eq + 1);
+    const tok = v === "0" ? pc : pc + "(v" + v + ")";
+    if (!byFr[fr]) byFr[fr] = [];
+    byFr[fr].push(tok);
+  }
+  const seq = Object.keys(byFr).sort((a, b) => a - b).map(fr => "f" + fr + " " + byFr[fr].join(","));
+  ck(seq.length === 79, "sp-pce-order exact-79-frames", "" + seq.length);
+  ck(JSON.stringify(seq) === JSON.stringify(ORDER_GOLD), "sp-pce-order exact-sequence");
+  gcNow();
+}
+{
+  const r1 = await runPce(9520, 99999, 16, true);
+  const r2 = await runPce(9520, 99999, 16, true);
+  ck(r1.trap === 0 && r2.trap === 0, "sp-pce-w77 trap-free");
+  ck(r1.wev.join(" ") === r2.wev.join(" "), "sp-pce-w77 deterministic");
+  ck(r1.wev.join(" ") === W77_GOLD, "sp-pce-w77 exact-4", r1.wev.join(" "));
   gcNow();
 }
 console.log(fail ? "RESULT FAIL" : "RESULT ALL-GREEN");

@@ -121,6 +121,7 @@ void ng_w77_reset(void) { ng_w77_n = 0; }
 int ng_w77_n_get(void) { return ng_w77_n; }
 int ng_w77_pc_get(int i) { return (i>=0&&i<64)?ng_w77_pc[i]:-1; }
 int ng_w77_a_get(int i) { return (i>=0&&i<64)?ng_w77_a[i]:-1; }
+static void ng_pce_log(uint16_t pc, uint8_t v);
 #include "combined_ng.c"
 // ---- harness state (same pattern as fq_api.c) ----
 static uint8_t stage[131072];
@@ -131,6 +132,23 @@ uint32_t ng_hash(void);
 __attribute__((import_module("env"))) __attribute__((import_name("host_frame"))) void host_frame(int frame);
 static int apu_tail;
 static int ng_frame_no;
+// ---- NG PC/write event log: f8941/f8942 attribution + mid-frame order (stock-identical) ----
+// ng_pce_log records (nmi_pc, frame, value); game state untouched. Frame window
+// (ng_pce_win, default 0 = log everything) keeps per-frame entry PCs affordable.
+static int ng_pce_n; static int ng_pce_win;
+static uint16_t ng_pce_pc[4096]; static int ng_pce_fr[4096]; static uint8_t ng_pce_v[4096];
+static void ng_pce_log(uint16_t pc, uint8_t v) {
+  if (ng_frame_no < ng_pce_win) return;
+  if (ng_pce_n < 4096) { ng_pce_pc[ng_pce_n]=pc; ng_pce_fr[ng_pce_n]=ng_frame_no; ng_pce_v[ng_pce_n]=v; }
+  ng_pce_n++;
+}
+void ng_pce_reset(void) { ng_pce_n = 0; }
+void ng_pce_win_set(int f) { ng_pce_win = f < 0 ? 0 : f; }
+int ng_pce_n_get(void) { return ng_pce_n; }
+int ng_pce_pc_get(int i) { return (i>=0&&i<4096)?ng_pce_pc[i]:-1; }
+int ng_pce_fr_get(int i) { return (i>=0&&i<4096)?ng_pce_fr[i]:-1; }
+int ng_pce_v_get(int i) { return (i>=0&&i<4096)?ng_pce_v[i]:-1; }
+
 static uint32_t dbg_f2000, dbg_f2001, dbg_f2005, dbg_fmmc;
 int ng_ppu_dbg(void) {
   unsigned d0 = dbg_f2000 & 0xFFu;

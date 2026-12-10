@@ -78,3 +78,56 @@ s = s.replace(old_w77, new_w77)
 print("ng w77 hooks:", n_w77)
 TU.write_text(s)
 print("w77 TU rewritten")
+
+# 7. f8941/f8942 + mid-frame order observer (stock-identical).
+# (a) $86/$6E/$6D write attribution: log (nmi_pc, frame, value).
+old86 = "WR(0x86, A);"
+new86 = "WR(0x86, A); ng_pce_log(nmi_pc, A);"
+n86 = s.count(old86)
+assert n86 == 4, n86
+s = s.replace(old86, new86)
+print("ng pce w86 hooks:", n86)
+old6e = "WR(0x6E, A);"
+new6e = "WR(0x6E, A); ng_pce_log(nmi_pc, A);"
+n6e = s.count(old6e)
+assert n6e == 5, n6e
+s = s.replace(old6e, new6e)
+print("ng pce w6e hooks:", n6e)
+old6d = "WR(0x6D, X);"
+new6d = "WR(0x6D, X); ng_pce_log(nmi_pc, X);"
+n6d = s.count(old6d)
+assert n6d == 2, n6d
+s = s.replace(old6d, new6d)
+print("ng pce w6d hooks:", n6d)
+old6di = "{ uint8_t _v = (uint8_t)(RD(0x6D) + 1); WR(0x6D, _v); setZN(_v); }"
+assert s.count(old6di) == 2, s.count(old6di)
+s = s.replace("WR(0x6D, _v); setZN(_v); }", "WR(0x6D, _v); setZN(_v); ng_pce_log(nmi_pc, _v); }")
+print("ng pce w6d-inc hooks: 2")
+old6ei = "{ uint8_t _v = (uint8_t)(RD(0x6E) + 1); WR(0x6E, _v); setZN(_v); }"
+assert s.count(old6ei) == 1, s.count(old6ei)
+s = s.replace("WR(0x6E, _v); setZN(_v); }", "WR(0x6E, _v); setZN(_v); ng_pce_log(nmi_pc, _v); }")
+old6ed = "{ uint8_t _v = (uint8_t)(RD(0x6E) - 1); WR(0x6E, _v); setZN(_v); }"
+pass  # folded into the WR(0x6E, _v) replace above (both RMW forms share the tail)
+print("ng pce w6e-rmw hooks: 2")
+# (b) function-entry PCs (E902 family + mid-frame order set), frame-windowed.
+for _pc, _fn in (("0xE902","b7_entry_E902"), ("0xE9E0","b7_entry_E9E0"),
+    ("0xEA1A","b7_LEA1A"), ("0xE8A8","b7_LE8A8"), ("0xE8A0","b7_entry_E8A0"),
+    ("0xEAC1","b7_entry_EAC1"), ("0xEB7B","b7_entry_EB7B"),
+    ("0xD5BD","b7_LD5BD"), ("0xE677","b7_entry_E677"),
+    ("0xEFF1","b7_entry_EFF1"), ("0xF031","b7_LF031")):
+    _old = _fn + "(void) {" + chr(10) + "nmi_pc = " + _pc + ";"
+    assert s.count(_old) == 1, (_pc, _fn, s.count(_old))
+    s = s.replace(_old, _old + chr(10) + "ng_pce_log(" + _pc + ", 0);")
+print("ng pce entry hooks: 11")
+TU.write_text(s)
+print("pce TU rewritten")
+
+# 8. $8C write routing (mid-frame $10 vs boundary $00; stock-identical).
+old8c = "WR(0x8C, A);"
+new8c = "WR(0x8C, A); ng_pce_log(nmi_pc, A);"
+n8c = s.count(old8c)
+assert n8c == 9, n8c
+s = s.replace(old8c, new8c)
+print("ng pce w8c hooks:", n8c)
+TU.write_text(s)
+print("pce8c TU rewritten")

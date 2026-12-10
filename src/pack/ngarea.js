@@ -199,10 +199,16 @@
 //   Full t9491 path: LD5BD CMP -> LD632 (slot wipe) -> E3C9 -> LE3DB/C
 //   -> LE3E8 -> LE438. Pinned (verify-ngacts.mjs, 14 drv pins ALL-GREEN:
 //   b87/g63 next-frame kills, hp0 refresh-wins, clr84 20f delay, clr77
-//   park+gameover-reset, c77 same-room resets). Mid-frame call order
-//   (LC0BB-EB7B vs LD5BD-EB7B single application; E677/EFF1/LF031 routing;
-//   $8C $10 mid-frame vs $00 boundary) stays OPEN pending a PC-trap
-//   observer. SPAWN-RE PART 1: EAC1 + $63 TIMER + SLOT7 (bank7 lift + live,
+//   park+gameover-reset, c77 same-room resets). MID-FRAME ORDER CLOSED
+//   (bank7 lift + live 79f post-thaw win9441 det x2 626 events): every
+//   frame EB7B E677 E682 E70B E725 plus E765 plus EFF1 F031 plus E864;
+//   LD5BD never fires; EB7B gated off f8919-f8941 $84=$52. E682 LE67E
+//   keeper $8C and $80; E70B E725 accumulators OR 0 here; E864 LE858 WR
+//   $86 churn $2D $2F $30 $32 and up. $8C routing: E9F4 bulk $8C=0 entry
+//   $00 boundary; E682 keeper plus E70B E725 per frame; E765 LE75F
+//   reasserts $10 landing frames; E701 clear-gate never fires room-1
+//   post-thaw. Pinned verifier sp-pce-order.
+//   SPAWN-RE PART 1: EAC1 + $63 TIMER + SLOT7 (bank7 lift + live,
 //   det x2). EAC1 (X=$6D): $63=[$AFB0+X] (22x $96, golden),
 //   $C2=[$AF84+X], Y=[$AF00+X]: $45=(Y&$1C)+$80, $44=0,
 //   $47=(Y&3)+$B0, $49=2(Y&3)+$A4, $43=4(Y&3)+$A0,
@@ -226,18 +232,31 @@
 //   time-over (bar entry f8919 + ~9362f ~= f18240 observed, within $62-phase
 //   slop). Live: boot $96 -> $51 @f8900 (deaths restage $96), entry $96
 //   @f8919, $93 @f9214. E3B4 $63==$FF unreachable except via timer.
-//   SLOT7 ($0407, bank7-task-managed; bank3 loop covers X=5..0 only): t9071
-//   CCA5 task ($77.7 setter, route-independent frame) spawns kind $17 ($77=$80,
-//   $79 00->01->41, $0427=$01, $0467=$D0); t9433 thaw (second
-//   $77.7-set, same signature, $79 00->$41) spawns kind $1E ($0427=$1F,
-//   $0467=$40). Kind-30 is a live enemy (delay ticks down, pos advances),
-//   frozen at the t9491 fuse kill -- NOT the kill (kill is the LD5BD $8A-fuse,
-//   hp-independent) and NOT a kill grab. t9433 setter PC OPEN (8 STA-$80
-//   candidates; needs forced-route PC census). Pinned (verifier spawn pins).
-//   OPEN: f8941/f8942 actors (E902-family $86-stage by $6E=1 @f8941 every run;
-//   $6E=[$AF2C+$6D] latch @f8942, $6D unchanged, no EAC1/lives/
-//   $60-64/$0600 change -- matches NO lifted site: LE438 zeroes+lives=2,
-//   E526/LE8A8 run EAC1, LE3DC moves $6D, E8D2 is +1 only).
+//   SLOT7 ($0407, bank7-task-managed; bank3 loop X5 to 0 only): t9071
+//   CCA5 task $77.7 setter route-independent frame spawns kind $17
+//   ($77=$80 $79 00 to 01 to 41 $0427=$01 $0467=$D0); t9433 thaw second
+//   $77.7-set same signature $79 00 to $41 spawns kind $1E ($0427=$1F
+//   $0467=$40). Kind-30 live enemy delay ticks down pos advances
+//   frozen at t9491 fuse kill not the kill: kill is LD5BD $8A-fuse
+//   hp-independent not a kill grab. t9433 setter CLOSED equals
+//   task-vector state D0F7 b7_entry_D0F7 LDA $80 STA $77 at D0F9
+//   JSR E285 slot staging same vec_0000 table as CCA5. W77 drain
+//   forced-16 idle det x2: cca7=80 e3cf=00 d0f9=80 e3cf=00. Reg
+//   transition t9432 $77=00 to t9433 $80. Pinned verifier sp-slot7
+//   plus sp-pce-w77.
+//   CLOSED: f8941/f8942 single LE8A8 call f8919 to f8942 (bank7 lift + live,
+//   det x2). PCE exact-9 nat K8960 win8850: e8a8@8919=0 e8ab@8919=1
+//   e8b5@8919=1 eac1@8919=0 e902@8922=0 e9e0@8941=0 e9f4@8941=0
+//   ea11@8941=32 e8c7@8942=1. f8922 E902 from LE8A8-E8BA only
+//   continuation reaching E8C7; other 5 E902 callers excluded
+//   structurally: LE409-E421 LE4F6 E526 E8D2-E8E3 E8EA-tail.
+//   f8941: X=$6E=1 $6F.7=0 E9E0 path not LEA1A: E9F4 bulk $8C=0,
+//   EA11 $86=[$AD50+1]=$20 $8A=[$AD80+1]=$D0. f8942: E8C7 latch
+//   $6E=[$AF2C+$6D]=1 plus AFC6[1]=6 to $0600 tail F653.
+//   C028 pre-read bank mapper WR $5C plus C02A $FFFF. Tables
+//   golden both ROMs: AD50 2020209b9b9bd05b AD80 d0d0d0e8e8e8c058
+//   ADB0 ffff9b9b9bff5b3b ADE0 ffff585858ffe858 AF2C canonical.
+//   Pinned verifier sp-pce9 sp-pce-order sp-pce-w77.
 // - Cinema SCRIPT mapping is CLOSED (src/pack/ngscene.js, 0.6.16): scene
 //   table @bank4 $8EE0 (14 scenes), stepper b7_entry_83F5 mapped, nge10.
 //   Cinema PALETTES are CLOSED (src/pack/ngcine.js): 120-triple pool
@@ -258,6 +277,10 @@ export const NGAREA_T_SP2 = 0x2CC0;
 export const NGAREA_T_SP3 = 0x2CF0;
 export const NGAREA_T_FILLT = 0x2C90;
 export const NGAREA_T_AFC6 = 0x2FC6;
+export const NGAREA_T_AD50 = 0x2D50;
+export const NGAREA_T_AD80 = 0x2D80;
+export const NGAREA_T_ADB0 = 0x2DB0;
+export const NGAREA_T_ADE0 = 0x2DE0;
 export const NGAREA_SP_N = 48;
 export const NGAREA_BG_POOL = 0x3000;
 export const NGAREA_BG_TRIPLES = 48;

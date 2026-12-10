@@ -1,0 +1,48 @@
+# tools/ng_vendor.py -- NG stats override (build-time C rewrite).
+# Runs from build_ng.sh after the trap rewrite, before clang (same hook idea
+# as BM tools/patch_hook7.py + FQ tools/fq_vendor.py + JTS tools/jts_vendor.py).
+# The static recomp bakes the kind-indexed HP table reads (LDA $B530,Y, 16x
+# bank7 spawn sites) + the single contact-damage SBC $B560,Y (b7_LE188,
+# A=$65 player HP minus kind damage) + the sword-hit SBC #$01 (b7_LDEB3,
+# slot HP $0490+X minus 1) into wasm. This turns each spawn HP read into
+# ng_kind_hp(Y, STOCK), the damage-table SBC operand into
+# ng_kind_dmg(Y, STOCK), and the sword decrement into an ng_sword_dmg loop,
+# all defined in src/core/ng_api.c with stock defaults => bit-identical
+# boots. Keyed by enemy KIND (00-49): NG tables are kind-indexed, so
+# class-wide overrides are faithful (unlike FQ where HP bytes double as
+# state). Y at every site holds the enemy kind ($0400+X slot kind).
+# Counts asserted (lift coverage changes fail loudly).
+import pathlib
+FE = pathlib.Path(__file__).resolve().parent.parent
+TU = FE / "build" / "vendor_ng" / "combined_ng.c"
+s = TU.read_text()
+# 1. spawn HP: A = RD(0xB530+Y) -> A = ng_kind_hp(Y, RD(0xB530+Y))
+old_spawn = "A = RD((uint16_t)(0xB530 + Y)); setZN(A);"
+new_spawn = "A = ng_kind_hp(Y, RD((uint16_t)(0xB530 + Y))); setZN(A);"
+n_spawn = s.count(old_spawn)
+assert n_spawn == 16, n_spawn
+s = s.replace(old_spawn, new_spawn)
+print("ng stats spawn hooks:", n_spawn)
+# 2. contact damage: _m = RD(0xB560+Y) -> _m = ng_kind_dmg(Y, RD(0xB560+Y))
+old_dmg = "{ uint8_t _m = RD((uint16_t)(0xB560 + Y));"
+new_dmg = "{ uint8_t _m = ng_kind_dmg(Y, RD((uint16_t)(0xB560 + Y)));"
+n_dmg = s.count(old_dmg)
+assert n_dmg == 1, n_dmg
+s = s.replace(old_dmg, new_dmg)
+print("ng stats damage hooks: 1")
+# 3. hit decrements (b7_LDEB3 + b7_LDF1F): single SBC #$01 -> ng_sword_dmg loop.
+# Two hit-resolution chains end in an identical SBC #$01 on slot HP $0490+X:
+# LDEB3 (sword chain via LDE9E) and LDF1F (second chain via LDEFA).
+# Both get the loop. Repeating the SBC preserves the carry chain exactly
+# (first iter C=1 from the preceding SEC, later iters from each result).
+SBC = "{ uint8_t _m = 0x01; uint16_t _r = (uint16_t)A - _m - ((P & 1) ? 0 : 1); uint8_t _R = (uint8_t)_r; P = (uint8_t)((P & 0x3C) | (_R == 0 ? 0x02 : 0) | (_R & 0x80) | ((_r & 0x100) ? 0 : 0x01) | ((((A ^ _m) & (A ^ _R)) & 0x80) ? 0x40 : 0)); A = _R; }"
+LOOP = "{ uint8_t _k; for (_k = 0; _k < ng_sword_dmg; _k++) " + SBC + " }"
+n_sword = 0
+for _pc, _fn in (("0xDEB7", "b7_LDEB3"), ("0xDF23", "b7_LDF1F")):
+  _old = "nmi_pc = " + _pc + ";" + chr(10) + "nmi_poll(" + chr(34) + _fn + chr(34) + ");" + chr(10) + SBC
+  assert s.count(_old) == 1, (_pc, s.count(_old))
+  s = s.replace(_old, "nmi_pc = " + _pc + ";" + chr(10) + "nmi_poll(" + chr(34) + _fn + chr(34) + ");" + chr(10) + LOOP)
+  n_sword += 1
+assert n_sword == 2, n_sword
+print("ng stats sword hooks: 2")
+TU.write_text(s)

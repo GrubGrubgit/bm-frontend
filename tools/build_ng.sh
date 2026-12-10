@@ -27,6 +27,7 @@ body = body.replace("__builtin_trap();", "ng_trap(__func__);")
 open(vd + "/combined_ng.c", "w").write('#include "runtime.h"' + chr(10) + body)
 print("ng traps rewritten:", n)
 PYEOF
+python3 tools/ng_vendor.py
 clang --target=wasm32-unknown-unknown ${O_LEVEL:--O1} -mtail-call -ffreestanding -nostdlib -c -Itools/wasm-shim -Ibuild/vendor_ng src/core/ng_api.c -o build/ng.o
 wasm-ld --no-entry --export-all --no-gc-sections --allow-undefined build/ng.o -o build/ng.wasm
 ls -la build/ng.wasm

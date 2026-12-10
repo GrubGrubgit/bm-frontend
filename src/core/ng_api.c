@@ -42,6 +42,45 @@ void ng_trap(const char *name) {
 }
 int ng_trap_flag(void) { return ng_trap_seen; }
 int ng_trap_namep(void) { return (int)(intptr_t)ng_trap_name; }
+// ---- NG stats override (editor-driven; hook pattern like FQ siteovr) ----
+// The static recomp bakes the kind-indexed HP table reads (LDA $B530,Y,
+// 16x bank7 spawn sites) + the single contact-damage SBC $B560,Y + the
+// two hit-resolution SBC #$01 decrements (b7_LDEB3 + b7_LDF1F) into wasm. The vendor rewrite
+// (tools/ng_vendor.py) turns each spawn HP read into ng_kind_hp(Y, STOCK),
+// the damage-table SBC operand into ng_kind_dmg(Y, STOCK), and the sword
+// decrement into an ng_sword_dmg loop (stock defaults => bit-identical
+// with no pack). Keyed by enemy KIND (00-49): NG tables are kind-indexed,
+// so class-wide overrides are faithful here (unlike FQ where HP bytes
+// double as enemy state). Sticky config, NOT reset in ng_boot (host calls
+// ng_stats_reset at spawn; headless scripts call it explicitly).
+#define NG_KIND_N 50
+static uint8_t ng_hp_has[NG_KIND_N];
+static uint8_t ng_hp_val[NG_KIND_N];
+static uint8_t ng_dmg_has[NG_KIND_N];
+static uint8_t ng_dmg_val[NG_KIND_N];
+static uint8_t ng_sword_dmg = 1;
+static uint8_t ng_kind_hp(uint8_t kind, uint8_t stock) {
+  if (kind < NG_KIND_N && ng_hp_has[kind]) return ng_hp_val[kind];
+  return stock;
+}
+static uint8_t ng_kind_dmg(uint8_t kind, uint8_t stock) {
+  if (kind < NG_KIND_N && ng_dmg_has[kind]) return ng_dmg_val[kind];
+  return stock;
+}
+void ng_stats_reset(void) {
+  uint8_t i;
+  for (i = 0; i < NG_KIND_N; i++) { ng_hp_has[i] = 0; ng_dmg_has[i] = 0; }
+  ng_hp_val[0] = 0; ng_dmg_val[0] = 0;
+  ng_sword_dmg = 1;
+}
+void ng_kind_set(int kind, int hp, int dmg) {
+  if (kind < 0 || kind >= NG_KIND_N) return;
+  if (hp < 0 || hp > 255) { ng_hp_has[kind] = 0; } else { ng_hp_has[kind] = 1; ng_hp_val[kind] = (uint8_t)hp; }
+  if (dmg < 0 || dmg > 255) { ng_dmg_has[kind] = 0; } else { ng_dmg_has[kind] = 1; ng_dmg_val[kind] = (uint8_t)dmg; }
+}
+void ng_stats_set_sword(int n) {
+  if (n >= 1 && n <= 16) ng_sword_dmg = (uint8_t)n;
+}
 #include "combined_ng.c"
 // ---- harness state (same pattern as fq_api.c) ----
 static uint8_t stage[131072];

@@ -155,6 +155,15 @@ GameHost.prototype.spawn = async function (pack, wasmUrl) {
         }
         if (("dmg" in fs) && typeof ex.fq_stats_set_dmg === "function") ex.fq_stats_set_dmg(fs.dmg | 0);
       }
+      if (this.game === "ng" && typeof ex.ng_stats_reset === "function") {
+        ex.ng_stats_reset();
+        var ns = stm.ng || {};
+        if (ns.kinds) for (var nsk in ns.kinds) {
+          var nk = ns.kinds[nsk], nkKind = +nsk;
+          ex.ng_kind_set(nkKind, (nk && ("hp" in nk)) ? nk.hp | 0 : -1, (nk && ("dmg" in nk)) ? nk.dmg | 0 : -1);
+        }
+        if (("sword" in ns) && typeof ex.ng_stats_set_sword === "function") ex.ng_stats_set_sword(ns.sword | 0);
+      }
     }
   } catch (eStats) {}
 

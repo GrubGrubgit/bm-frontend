@@ -49,15 +49,13 @@
 //   Frame-boundary $0600 always reads 0: bank3 (b3_entry_8000 slot loop)
 //   consumes the seed same-frame (spawn vs 0x25-clear). Which kind spawns
 //   per seed value (bank3 win_L8243 mapping) stays OPEN.
-// - NOT this model (other systems, OPEN except title): intro/cinema
-//   palettes (bank4 table @ $8BB8+: script engine b4_L835D stages via
-//   Lo/Hi pointer A=RD($8BB4+Y)->$02, A=RD($8BB5+Y)->$03; row0 bg =
-//   0f3036 0f2236 0f382b 0f1929 proven live = boot-cinema scene ~f2000;
-//   sp-half row mapping OPEN: staged row bytes give sp [0f,10,16],
-//   [0f,26,37], [0f,10,16], [35,26,16] but live shows [0f,10,16],
-//   [0f,26,37], [0f,30,36], [0f,30,36]), boss palettes (need deep
-//   gameplay; unreached), title rows (ngpal.js, direct, proven live -
-//   CLOSED).
+// - NOT this model (other systems, OPEN): boss palettes (need deep
+//   gameplay; unreached); cinema SCRIPT mapping (scene table @0x8EE0,
+//   script @~0x8FFC+, $0388 scene counter: code, not asset tables).
+//   Cinema PALETTES are CLOSED (src/pack/ngcine.js): 120-triple pool
+//   @bank4 0x8BB8, 8 selectors in $038C + fill $038B (both script-driven),
+//   staged by b4_L8340 (Lo/Hi $8BB4->$8BB8, $8BB6->$8CB7=pool triple 85).
+//   Old row0 = pool triples 0-7 (boot scene B). Title rows = ngpal (CLOSED).
 // - Pack shape: value-edits only (in-place 1B index diffs over bank 0,
 //   same discipline as ngpal/fqpal). bg/map/afc6 lengths 22, sp/fillT 48.
 //   Slot maxima: bg idx <48 (pool), sp idx <20 (pool), sub <48 (table),

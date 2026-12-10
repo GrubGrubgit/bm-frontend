@@ -8,7 +8,7 @@ function fakeEl() {
     removeChild(c) { this.children = this.children.filter(x => x !== c); },
     addEventListener(t, fn) { this.listeners[t] = fn; } };
 }
-const ids = ["ngDmgTbl", "ngDmgInfo", "ngEdStatus", "ngPackName", "ngSaveBtn", "ngExportBtn", "ngIpsBtn", "ngResetBtn", "ngUndoBtn", "ngRedoBtn", "ngEditorCtn", "ngTabStats", "ngTabRooms", "ngTabSpawns", "ngTabTimelines", "ngTabSongs", "ngTabChr", "ngSecStats", "ngSecRooms", "ngSecSpawns", "ngSecTimelines", "ngSecSongs", "ngSecChr", "ngRoomInfo", "ngRoomTbl", "ngRoom1Info", "ngRoom1Tbl", "ngSpawnInfo", "ngSpawnTbl", "ngTimelineId", "ngTimelineInfo", "ngTimelineTbl", "ngSongInfo", "ngSongTbl", "ngPulseInfo", "ngPulseTbl", "ngTriInfo", "ngTriTbl", "ngChrBank", "ngChrInfo", "ngChrGrid", "ngChrTile", "ngChrInk", "ngImpGame", "ngImpBank", "ngChrImpBtn", "ngChrImpInfo", "ngChrImpPrev", "ngTabPal", "ngSecPal", "ngPalTbl", "ngPalInfo", "ngTabAreas", "ngSecAreas", "ngAreaTbl", "ngAreaInfo", "ngAreaFillTbl", "ngAreaSp2Tbl", "ngAreaSp3Tbl", "ngAreaFillTTbl"];
+const ids = ["ngDmgTbl", "ngDmgInfo", "ngEdStatus", "ngPackName", "ngSaveBtn", "ngExportBtn", "ngIpsBtn", "ngResetBtn", "ngUndoBtn", "ngRedoBtn", "ngEditorCtn", "ngTabStats", "ngTabRooms", "ngTabSpawns", "ngTabTimelines", "ngTabSongs", "ngTabChr", "ngSecStats", "ngSecRooms", "ngSecSpawns", "ngSecTimelines", "ngSecSongs", "ngSecChr", "ngRoomInfo", "ngRoomTbl", "ngRoom1Info", "ngRoom1Tbl", "ngSpawnInfo", "ngSpawnTbl", "ngTimelineId", "ngTimelineInfo", "ngTimelineTbl", "ngSongInfo", "ngSongTbl", "ngPulseInfo", "ngPulseTbl", "ngTriInfo", "ngTriTbl", "ngChrBank", "ngChrInfo", "ngChrGrid", "ngChrTile", "ngChrInk", "ngImpGame", "ngImpBank", "ngChrImpBtn", "ngChrImpInfo", "ngChrImpPrev", "ngTabPal", "ngSecPal", "ngPalTbl", "ngPalInfo", "ngTabAreas", "ngSecAreas", "ngAreaTbl", "ngAreaInfo", "ngAreaFillTbl", "ngAreaSp2Tbl", "ngAreaSp3Tbl", "ngAreaFillTTbl", "ngCineTbl", "ngCineInfo", "ngCinePrev"];
 const byId = {};
 for (const id of ids) byId[id] = fakeEl();
 globalThis.document = {
@@ -204,6 +204,37 @@ ck("ngarea saved bank0 patch", saved && saved.patches.length === 1 && saved.patc
 ck("ngarea doc version", saved && saved.editorVersion === "nge8");
 ck("ngarea fill table", byId.ngAreaFillTbl.children.length === 2 && byId.ngAreaFillTbl.children[1].children.length === 9, "got=" + byId.ngAreaFillTbl.children.length);
 ck("ngarea undo", ed.undoNg() === true);
+import { parseCine as ngParseCine, serializeCine as ngSerCine, cineScene32 as ngCineScene32, isSafeCineByte as ngCineOk, NGCINE_POOL_OFF as NGCPOFF, NGCINE_POOL_LEN as NGCPLEN } from "../src/pack/ngcine.js";
+const ngBank4 = rom.slice(16 + 4 * 16384, 16 + 5 * 16384);
+const ngCi = ngParseCine(ngBank4);
+ck("ngcine parse ok", ngCi.ok && ngCi.pool.length === NGCPLEN);
+ck("ngcine t0 golden", ngCi.pool[0] === 15 && ngCi.pool[1] === 48 && ngCi.pool[2] === 54);
+ck("ngcine all valid", ngCi.pool.every(ngCineOk));
+const ngCineRows = ed.ngCineRowDescs(ngCi.pool);
+ck("ngcine 360 rows", ngCineRows.length === 360, "got=" + ngCineRows.length);
+ck("ngcine row0", ngCineRows[0].idx === 0 && ngCineRows[0].v === 15);
+ck("ngcine no-change no patches", ed.ngCinePatches(ngBank4, ngCi.pool).length === 0);
+const ngCineEdit = ngCi.pool.slice();
+ngCineEdit[0] = 7; ngCineEdit[1] = 16; ngCineEdit[2] = 32;
+const ngCineRuns = ed.ngCinePatches(ngBank4, ngCineEdit);
+ck("ngcine edit one run", ngCineRuns.length === 1 && ngCineRuns[0].bank === 4 && ngCineRuns[0].off === NGCPOFF && ngCineRuns[0].bytes.length === 3 && ngCineRuns[0].bytes[0] === 7, JSON.stringify(ngCineRuns.map(function (r) { return [r.bank, r.off]; })));
+const ngCineTbl = byId.ngCineTbl;
+ck("ngcine grid rendered", ngCineTbl.children.length === 24 && ngCineTbl.children[1].children.length === 17, "got=" + ngCineTbl.children.length + "/" + ngCineTbl.children[1].children.length);
+const ngCinePrev = byId.ngCinePrev;
+ck("ngcine preview scene B", ngCinePrev.textContent.slice(2, 8) === "0f3036", ngCinePrev.textContent.slice(0, 16));
+ngCineTbl.children[1].children[1].children[0].value = "07";
+ngCineTbl.children[1].children[1].children[0].onchange();
+ngCineTbl.children[1].children[2].children[0].value = "10";
+ngCineTbl.children[1].children[2].children[0].onchange();
+ngCineTbl.children[1].children[3].children[0].value = "20";
+ngCineTbl.children[1].children[3].children[0].onchange();
+ck("ngcine preview updates", ngCinePrev.textContent.slice(2, 8) === "071020", ngCinePrev.textContent.slice(0, 16));
+ck("ngcine info", byId.ngCineInfo.textContent.indexOf("120 triples") >= 0);
+byId.ngSaveBtn.onclick();
+await new Promise(r => setTimeout(r, 50));
+ck("ngcine saved bank4 patch", saved && saved.patches.length === 1 && saved.patches[0].bank === 4 && saved.patches[0].offset === NGCPOFF, JSON.stringify(saved && saved.patches.map(function (p) { return [p.bank, p.offset]; })));
+ck("ngcine doc version", saved && saved.editorVersion === "nge9");
+ck("ngcine undo", ed.undoNg() === true);
 
 ed.closeNGEditor();
 console.log(fail ? "RESULT FAIL" : "RESULT ALL-GREEN");

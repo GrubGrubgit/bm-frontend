@@ -205,7 +205,8 @@ async function runStages(prgBytes) {
   ck(trap === 0 && l3[2] === 1 && l3[3] === 9, "afc6e2e live staging", JSON.stringify(l3));
 }
 // ---- forced $6D visits: canonical ($6D,$AF2C[$6D]) palette live, trap-free, det x2 ----
-for (const a of [2, 3, 5, 10, 15, 21]) {
+// stage 1 covered by the natural room-1 live pin above; all other 21 forced here (22/22 total)
+for (const a of [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]) {
   const c = areaCanonical32(b0, s0, a);
   const r1 = await runTo(prg, 9100, a);
   const r2 = await runTo(prg, 9100, a);

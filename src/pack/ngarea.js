@@ -30,11 +30,13 @@
 //   the canonical ($6D,$AF2C[$6D]) model.
 // - Live-validated (h21 room-1 load, PPU pal RAM = ground truth; the $700
 //   PPU command buffer is transient scratch, reused by later uploads, and
-//   MUST NOT be pinned): forced $6D in {1,2,3,5,10,15,21} (subs
-//   1,2,6,10,17,34,47) stages the canonical 32B (slot0 = fill color,
-//   triples exact) trap-free, det x2. Natural (0,0)/(1,1) + (2,4)/(2,5)
-//   static spots stand. EDIT-PROOF (old): T_bg1[1] 04->06 changes room-1
-//   bg1 (02,14,33)->(07,10,20) live (trap-free, det x2).
+//   MUST NOT be pinned): forced $6D over stages 0..21 except 1 (subs 0,2,
+//   6,9,10,11,12,13,16,17,21,22,23,27,34,35,36,41,45,46,47; stage 1 is
+//   covered by the natural room-1 live pin) stages the canonical 32B
+//   (slot0 = fill color, triples exact) trap-free, det x2 -- 22/22
+//   match, trap-free (sweep 2026-12-10). Natural (0,0)/(1,1) + (2,4)/
+//   (2,5) static spots stand. EDIT-PROOF (old): T_bg1[1] 04->06 changes
+//   room-1 bg1 (02,14,33)->(07,10,20) live (trap-free, det x2).
 // - Palette animator (bank7 LE483, X=$1F sliding down): copies a 9B window
 //   [$B000+X..$B008+X] over bg subpals 1-3 every ~5 frames in gated zones.
 //   It reads the LIVE pool, so pool edits inherit; it owns no table.
@@ -49,8 +51,20 @@
 //   Frame-boundary $0600 always reads 0: bank3 (b3_entry_8000 slot loop)
 //   consumes the seed same-frame (spawn vs 0x25-clear). Which kind spawns
 //   per seed value (bank3 win_L8243 mapping) stays OPEN.
-// - NOT this model (other systems, OPEN): boss palettes (need deep
-//   gameplay; unreached); cinema SCRIPT mapping (scene table @0x8EE0,
+// - BOSS PALETTES CLOSED (no boss-specific staging path exists): bank7
+//   census shows exactly two pool->PPU readers -- the F6B5 room-entry
+//   stager (sole caller of the F745 pool-copy; all 8 F745 call sites sit
+//   inside F6B5) and the LE483 animator (sliding $B000+X window over live
+//   pool bytes) -- plus title/cinema paths (ngpal/ngcine, CLOSED). A 76-site
+//   literal-write census of $0700-$071F maps every site into room-entry-orbit
+//   functions (F47E 18, LE438 11, F6B5 11, LE483 9, EAC1 7, LC12A 6, LEA97 5,
+//   F8F0 4, LF808 3, LF50B 3); no gated/boss-only writer. Every stage's
+//   palette -- boss rooms included -- stages through F6B5, proven live for
+//   all 22 $6D above. Which $6D values are boss rooms is STAGING-AGNOSTIC
+//   and stays OPEN: $6D 0..21 groups as acts of 4+3+3+3+4+5, predicting
+//   bosses at {3,6,9,12,16,21} (hypothesis only); ngAreaRole stays generic
+//   until a boss room is named by gameplay, not by palette.
+// - NOT this model (still OPEN): cinema SCRIPT mapping (scene table @0x8EE0,
 //   script @~0x8FFC+, $0388 scene counter: code, not asset tables).
 //   Cinema PALETTES are CLOSED (src/pack/ngcine.js): 120-triple pool
 //   @bank4 0x8BB8, 8 selectors in $038C + fill $038B (both script-driven),

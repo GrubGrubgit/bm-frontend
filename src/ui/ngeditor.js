@@ -18,6 +18,7 @@ import { parsePalettes, isSafePalVal, serializePalettes, NGPAL_BANK, NGPAL_BG_OF
 import { parseAreas, serializeAreas, areaCanonical32, entrySub, ngAreaRole, isSafeBgIdx, isSafeSpIdx, isSafeSubIdx, isSafeFillByte, NGAREA_BANK, NGAREA_N, NGAREA_SP_N, NGAREA_T_BG1, NGAREA_T_BG2, NGAREA_T_BG3, NGAREA_T_SUB, NGAREA_T_SP2, NGAREA_T_SP3, NGAREA_T_FILLT, NGAREA_T_AFC6, NGAREA_FILL_BLK, NGAREA_FILL_N, isSafeAfc6 } from "../pack/ngarea.js";
 import { parseCine, serializeCine, isSafeCineByte, cineScene32, NGCINE_BANK, NGCINE_POOL_OFF, NGCINE_TRIPLES, NGCINE_POOL_LEN } from "../pack/ngcine.js";
 import { parseScenes, serializeSceneTable, sceneRangeBank, isScenePtr, NGSCENE_BANK, NGSCENE_TAB_OFF, NGSCENE_TAB_LEN, NGSCENE_N, NGSCENE_END, NGSCENE_CONSUMED } from "../pack/ngscene.js";
+import { parseSpawns, serializeSpawnTable, spawnRecPreview, isSpawnPtr, NGSPAWN_BANK, NGSPAWN_TAB_OFF, NGSPAWN_TAB_LEN, NGSPAWN_N } from "../pack/ngspawn.js";
 var api = null;
 var S = null;
 var NG_TABS = ["stats", "rooms", "spawns", "timelines", "songs", "pal", "areas", "chr"];
@@ -45,12 +46,21 @@ function parseSceneBlobs(bank4) {
   for (var i = 0; i < NGSCENE_N; i++) { var r = sceneRangeBank(q.ptrs, i); blobs.push(bank4.slice(r[0], r[1])); }
   return { ptrs: q.ptrs.slice(), stockPtrs: q.ptrs.slice(), blobs: blobs };
 }
+function cloneSpawn(sp) {
+  if (!sp) return sp;
+  return { ptrs: sp.ptrs.slice(), stockPtrs: sp.stockPtrs.slice() };
+}
+function parseSpawnPtrs(bank3) {
+  var q = parseSpawns(bank3);
+  if (!q.ok) return null;
+  return { ptrs: q.ptrs.slice(), stockPtrs: q.ptrs.slice() };
+}
 function snapState() {
-  return { dmg: S.dmg.slice(), hp: S.hp.slice(), def: S.def.slice(), b2: S.b2.slice(), b3: S.b3.slice(), chr: cloneChr(S.chr), pal: structuredClone(S.pal), cine: S.cine.slice(), scenes: cloneScenes(S.scenes), areas: structuredClone(S.areas), fill: S.fill.slice(), live: structuredClone(S.live) };
+  return { dmg: S.dmg.slice(), hp: S.hp.slice(), def: S.def.slice(), b2: S.b2.slice(), b3: S.b3.slice(), chr: cloneChr(S.chr), pal: structuredClone(S.pal), cine: S.cine.slice(), scenes: cloneScenes(S.scenes), spawn: cloneSpawn(S.spawn), areas: structuredClone(S.areas), fill: S.fill.slice(), live: structuredClone(S.live) };
 }
 function restoreState(snap) {
   S.dmg = snap.dmg.slice(); S.hp = snap.hp.slice(); S.def = snap.def.slice();
-  S.b2 = snap.b2.slice(); S.b3 = snap.b3.slice(); S.chr = cloneChr(snap.chr); S.pal = structuredClone(snap.pal); S.cine = snap.cine.slice(); S.scenes = cloneScenes(snap.scenes); S.areas = structuredClone(snap.areas); S.fill = snap.fill.slice(); S.live = snap.live ? structuredClone(snap.live) : { kinds: {}, sword: 1 }; S.chrStroke = null;
+  S.b2 = snap.b2.slice(); S.b3 = snap.b3.slice(); S.chr = cloneChr(snap.chr); S.pal = structuredClone(snap.pal); S.cine = snap.cine.slice(); S.scenes = cloneScenes(snap.scenes); S.spawn = cloneSpawn(snap.spawn); S.areas = structuredClone(snap.areas); S.fill = snap.fill.slice(); S.live = snap.live ? structuredClone(snap.live) : { kinds: {}, sword: 1 }; S.chrStroke = null;
 }
 function pushHist(label) {
   if (!S) return;
@@ -607,6 +617,7 @@ function render() {
   renderPal();
   renderCine();
   renderScene();
+  renderSpawnPtrs();
   renderAreas();
   renderChr();
   updateHistBtns();
@@ -688,7 +699,13 @@ function fullDoc(name) {
     nSceneRuns = srs.length;
     for (var s = 0; s < srs.length; s++) doc.patches.push(makePatch("prg", srs[s].bank, srs[s].off, srs[s].bytes));
   }
-  if (!doc.stats) doc.editorVersion = nSceneRuns ? "nge10" : (nCineRuns ? "nge9" : (nAreaRuns ? "nge8" : "nge5"));
+  if (!doc.stats) var nSpawnRuns = 0;
+  if (S.spawn) {
+    var prs = ngSpawnPatches(S.stock.prg[NGSPAWN_BANK], S.spawn);
+    nSpawnRuns = prs.length;
+    for (var p = 0; p < prs.length; p++) doc.patches.push(makePatch("prg", prs[p].bank, prs[p].off, prs[p].bytes));
+  }
+  if (!doc.stats) doc.editorVersion = nSpawnRuns ? "nge11" : (nSceneRuns ? "nge10" : (nCineRuns ? "nge9" : (nAreaRuns ? "nge8" : "nge5")));
   return doc;
 }
 function ngDocName() {
@@ -730,7 +747,7 @@ function resetToStock() {
   if (!S) return;
   pushHist("reset");
   S.dmg = S.dmgBase.slice(); S.hp = S.hpBase.slice(); S.def = S.defBase.slice();
-  S.b2 = S.stock.prg[NGROOM_BANK].slice(); S.b3 = S.stock.prg[NGSONG_BANK].slice(); S.pal = parsePalettes(S.stock.prg[NGPAL_BANK]).tables; S.cine = parseCine(S.stock.prg[NGCINE_BANK]).pool; S.scenes = parseSceneBlobs(S.stock.prg[NGSCENE_BANK]); S.areas = parseAreas(S.stock.prg[NGAREA_BANK]).s; S.fill = S.stock.prg[NGAREA_BANK].slice(NGAREA_FILL_BLK, NGAREA_FILL_BLK + NGAREA_FILL_N);
+  S.b2 = S.stock.prg[NGROOM_BANK].slice(); S.b3 = S.stock.prg[NGSONG_BANK].slice(); S.pal = parsePalettes(S.stock.prg[NGPAL_BANK]).tables; S.cine = parseCine(S.stock.prg[NGCINE_BANK]).pool; S.scenes = parseSceneBlobs(S.stock.prg[NGSCENE_BANK]); S.spawn = parseSpawnPtrs(S.stock.prg[NGSPAWN_BANK]); S.areas = parseAreas(S.stock.prg[NGAREA_BANK]).s; S.fill = S.stock.prg[NGAREA_BANK].slice(NGAREA_FILL_BLK, NGAREA_FILL_BLK + NGAREA_FILL_N);
   S.chr = {}; S.chrStroke = null; S.live = { kinds: {}, sword: 1 };
   render();
   say("reset to stock");
@@ -836,9 +853,11 @@ export async function openNGEditor(a, opts) {
   if (!parsedP.ok) { say("palette parse failed: " + parsedP.errors.join(" ")); return false; }
   var parsedA = parseAreas(stock.prg[NGAREA_BANK]);
   var parsedS = parseSceneBlobs(stock.prg[NGSCENE_BANK]);
+  var parsedSpawn = parseSpawnPtrs(stock.prg[NGSPAWN_BANK]);
+  if (!parsedSpawn) { say("spawn parse failed"); return false; }
   if (!parsedS) { say("scene parse failed"); return false; }
   if (!parsedA.ok) { say("area parse failed: " + parsedA.errors.join(" ")); return false; }
-  S = { stock: stock, baseChr: baseChr, dmgBase: parsed.values.slice(), dmg: parsed.values.slice(), hpBase: parsedH.values.slice(), hp: parsedH.values.slice(), defBase: parsedF.values.slice(), def: parsedF.values.slice(), b2: stock.prg[NGROOM_BANK].slice(), b3: stock.prg[NGSONG_BANK].slice(), timelineId: 0x1A, chr: {}, chrBank: 0, chrTile: 0, chrInk: 3, chrStroke: null, undo: [], redo: [], pal: parsedP.tables, cine: parsedC.pool, scenes: parsedS, areas: parsedA.s, fill: stock.prg[NGAREA_BANK].slice(NGAREA_FILL_BLK, NGAREA_FILL_BLK + NGAREA_FILL_N), live: { kinds: {}, sword: 1 } };
+  S = { stock: stock, baseChr: baseChr, dmgBase: parsed.values.slice(), dmg: parsed.values.slice(), hpBase: parsedH.values.slice(), hp: parsedH.values.slice(), defBase: parsedF.values.slice(), def: parsedF.values.slice(), b2: stock.prg[NGROOM_BANK].slice(), b3: stock.prg[NGSONG_BANK].slice(), timelineId: 0x1A, chr: {}, chrBank: 0, chrTile: 0, chrInk: 3, chrStroke: null, undo: [], redo: [], pal: parsedP.tables, cine: parsedC.pool, scenes: parsedS, spawn: parsedSpawn, areas: parsedA.s, fill: stock.prg[NGAREA_BANK].slice(NGAREA_FILL_BLK, NGAREA_FILL_BLK + NGAREA_FILL_N), live: { kinds: {}, sword: 1 } };
   wireTabs();
   loadNgTab();
   render();
@@ -1081,6 +1100,55 @@ function renderScene() {
   if (bi2 && !bi2.textContent) bi2.textContent = "pick scene + bank-off hex + val hex";
 }
 
+export function ngSpawnPatches(stockBank3, sp) {
+  var out = [];
+  if (!sp || !sp.ptrs) return out;
+  var ser = serializeSpawnTable(sp.ptrs);
+  var ref = stockBank3.slice(NGSPAWN_TAB_OFF, NGSPAWN_TAB_OFF + NGSPAWN_TAB_LEN);
+  for (var run of diffRuns(ref, ser)) out.push({ bank: NGSPAWN_BANK, off: NGSPAWN_TAB_OFF + run.off, bytes: run.bytes });
+  return out;
+}
+export function ngSpawnRowDescs(sp) {
+  var rows = [];
+  for (var i = 0; i < NGSPAWN_N; i++) rows.push({ kind: i + 1, ptr: sp.ptrs[i] });
+  return rows;
+}
+function renderSpawnPtrs() {
+  var tbl = el("ngSpawnPtrTbl");
+  if (!tbl || !S || !S.spawn) return;
+  while (tbl.firstChild) tbl.removeChild(tbl.firstChild);
+  var head = document.createElement("tr");
+  var hs = ["kind", "ptr", "stock", "rec0-7", "label"];
+  for (var hi = 0; hi < hs.length; hi++) { var th = document.createElement("th"); th.textContent = hs[hi]; head.appendChild(th); }
+  tbl.appendChild(head);
+  var b3 = S.stock.prg[NGSPAWN_BANK];
+  for (var i = 0; i < NGSPAWN_N; i++) {
+    (function (ki) {
+      var tr = document.createElement("tr");
+      var c0 = document.createElement("td"); c0.textContent = String(ki + 1); tr.appendChild(c0);
+      var td = document.createElement("td");
+      var inp = document.createElement("input");
+      inp.type = "text"; inp.size = 6; inp.value = hex4(S.spawn.ptrs[ki]); inp.style.width = "70px";
+      inp.onchange = function () {
+        var v = parseInt(inp.value, 16);
+        if (!isSpawnPtr(v)) { inp.value = hex4(S.spawn.ptrs[ki]); say("ptr range 8000-bfff"); return; }
+        pushHist("spawn");
+        S.spawn.ptrs[ki] = v;
+        renderSpawnPtrs();
+      };
+      td.appendChild(inp); tr.appendChild(td);
+      var cs = document.createElement("td"); cs.textContent = hex4(S.spawn.stockPtrs[ki]); tr.appendChild(cs);
+      var cr = document.createElement("td");
+      var pv = spawnRecPreview(b3, S.spawn.ptrs[ki]);
+      cr.textContent = pv ? Array.prototype.map.call(pv, hex2).join("") : "oob";
+      tr.appendChild(cr);
+      var cl = document.createElement("td"); cl.textContent = ngKindLabel(ki + 1); tr.appendChild(cl);
+      tbl.appendChild(tr);
+    })(i);
+  }
+  var info = el("ngSpawnPtrInfo");
+  if (info) info.textContent = "85 kind->record pointers @0x877D bank3 (kind k = entry k-1); ptr-only edits, kind3<->kind4 swap proven live; records read-only (stream language OPEN); save writes bank-3 patches";
+}
 export function ngAreaRowDescs(s) {
   var rows = [];
   for (var i = 0; i < NGAREA_N; i++) {

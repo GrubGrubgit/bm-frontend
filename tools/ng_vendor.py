@@ -54,5 +54,17 @@ n_afc6 = s.count(old_afc6)
 assert n_afc6 == 5, n_afc6
 s = s.replace(old_afc6, new_afc6)
 print("ng afc6 hooks:", n_afc6)
+# 5. Spawn-table fetch + record-entry observers (bank3 seed->spawn path).
+# b3_L8243: after ($877D+Y)->$F0/$F1, log (slot X, Y, F0, F1).
+# b3_L8266: at record-parse entry, log record byte0.
+# Stock-identical observers: log arrays only, game state untouched.
+old_spf = "nmi_pc = 0x8256;" + chr(10) + "nmi_poll(" + chr(34) + "b3_L8243" + chr(34) + ");" + chr(10) + "WR(0xF1, A);"
+assert s.count(old_spf) == 1, s.count(old_spf)
+s = s.replace(old_spf, old_spf + chr(10) + "ng_spfetch_log(X, Y, RD(0xF0), A);")
+print("ng spawn fetch hook: 1")
+old_spr = "nmi_poll(" + chr(34) + "b3_L8266" + chr(34) + ");" + chr(10) + "WR(0xF4, A);"
+assert s.count(old_spr) == 1, s.count(old_spr)
+s = s.replace(old_spr, old_spr + chr(10) + "ng_sprec_log(A);")
+print("ng spawn record hook: 1")
 
 TU.write_text(s)

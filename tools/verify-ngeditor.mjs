@@ -8,7 +8,7 @@ function fakeEl() {
     removeChild(c) { this.children = this.children.filter(x => x !== c); },
     addEventListener(t, fn) { this.listeners[t] = fn; } };
 }
-const ids = ["ngDmgTbl", "ngDmgInfo", "ngEdStatus", "ngPackName", "ngSaveBtn", "ngExportBtn", "ngIpsBtn", "ngResetBtn", "ngUndoBtn", "ngRedoBtn", "ngEditorCtn", "ngTabStats", "ngTabRooms", "ngTabSpawns", "ngTabTimelines", "ngTabSongs", "ngTabChr", "ngSecStats", "ngSecRooms", "ngSecSpawns", "ngSecTimelines", "ngSecSongs", "ngSecChr", "ngRoomInfo", "ngRoomTbl", "ngRoom1Info", "ngRoom1Tbl", "ngSpawnInfo", "ngSpawnTbl", "ngTimelineId", "ngTimelineInfo", "ngTimelineTbl", "ngSongInfo", "ngSongTbl", "ngPulseInfo", "ngPulseTbl", "ngTriInfo", "ngTriTbl", "ngChrBank", "ngChrInfo", "ngChrGrid", "ngChrTile", "ngChrInk", "ngImpGame", "ngImpBank", "ngChrImpBtn", "ngChrImpInfo", "ngChrImpPrev", "ngTabPal", "ngSecPal", "ngPalTbl", "ngPalInfo", "ngTabAreas", "ngSecAreas", "ngAreaTbl", "ngAreaInfo", "ngAreaFillTbl", "ngAreaSp2Tbl", "ngAreaSp3Tbl", "ngAreaFillTTbl", "ngCineTbl", "ngCineInfo", "ngCinePrev", "ngSceneTbl", "ngSceneSel", "ngSceneOff", "ngSceneVal", "ngSceneSetBtn", "ngSceneInfo", "ngSceneByteInfo"];
+const ids = ["ngDmgTbl", "ngDmgInfo", "ngEdStatus", "ngPackName", "ngSaveBtn", "ngExportBtn", "ngIpsBtn", "ngResetBtn", "ngUndoBtn", "ngRedoBtn", "ngEditorCtn", "ngTabStats", "ngTabRooms", "ngTabSpawns", "ngTabTimelines", "ngTabSongs", "ngTabChr", "ngSecStats", "ngSecRooms", "ngSecSpawns", "ngSecTimelines", "ngSecSongs", "ngSecChr", "ngRoomInfo", "ngRoomTbl", "ngRoom1Info", "ngRoom1Tbl", "ngSpawnInfo", "ngSpawnTbl", "ngTimelineId", "ngTimelineInfo", "ngTimelineTbl", "ngSongInfo", "ngSongTbl", "ngPulseInfo", "ngPulseTbl", "ngTriInfo", "ngTriTbl", "ngChrBank", "ngChrInfo", "ngChrGrid", "ngChrTile", "ngChrInk", "ngImpGame", "ngImpBank", "ngChrImpBtn", "ngChrImpInfo", "ngChrImpPrev", "ngTabPal", "ngSecPal", "ngPalTbl", "ngPalInfo", "ngTabAreas", "ngSecAreas", "ngAreaTbl", "ngAreaInfo", "ngAreaFillTbl", "ngAreaSp2Tbl", "ngAreaSp3Tbl", "ngAreaFillTTbl", "ngCineTbl", "ngCineInfo", "ngCinePrev", "ngSceneTbl", "ngSceneSel", "ngSceneOff", "ngSceneVal", "ngSceneSetBtn", "ngSceneInfo", "ngSceneByteInfo", "ngSpawnPtrTbl", "ngSpawnPtrInfo"];
 const byId = {};
 for (const id of ids) byId[id] = fakeEl();
 globalThis.document = {
@@ -260,6 +260,29 @@ await new Promise(r => setTimeout(r, 50));
 ck("ngscene saved bank4 scene patch", saved && saved.patches.some(function (p) { return p.bank === 4 && p.offset === 0xF8E; }), JSON.stringify(saved && saved.patches.map(function (p) { return [p.bank, p.offset]; })));
 ck("ngscene doc version", saved && saved.editorVersion === "nge10");
 ck("ngscene undo", ed.undoNg() === true);
+import { parseSpawns as ngParseSpawns, NGSPAWN_TAB_OFF as NGSTAB } from "../src/pack/ngspawn.js";
+const ngSpBank3 = rom.slice(16 + 3 * 16384, 16 + 4 * 16384);
+const ngSpP = ngParseSpawns(ngSpBank3);
+ck("ngspawn parse ok", ngSpP.ok && ngSpP.ptrs.length === 85);
+const ngSpObj = { ptrs: ngSpP.ptrs.slice(), stockPtrs: ngSpP.ptrs.slice() };
+ck("ngspawn 85 rowdescs", ed.ngSpawnRowDescs(ngSpObj).length === 85);
+ck("ngspawn no-change no patches", ed.ngSpawnPatches(ngSpBank3, ngSpObj).length === 0);
+const ngSpawnPtrTbl = byId.ngSpawnPtrTbl;
+ck("ngspawn table rendered", ngSpawnPtrTbl.children.length === 86, "got=" + ngSpawnPtrTbl.children.length);
+const ngSpInp = ngSpawnPtrTbl.children[3].children[1].children[0];
+ck("ngspawn kind3 ptr", ngSpInp.value === "8844", ngSpInp.value);
+ck("ngspawn kind3 rec", ngSpawnPtrTbl.children[3].children[3].textContent === "045488055889026d", ngSpawnPtrTbl.children[3].children[3].textContent);
+ngSpInp.value = "0000";
+ngSpInp.onchange();
+ck("ngspawn ptr reject", ngSpInp.value === "8844");
+ngSpInp.value = "8b08";
+ngSpInp.onchange();
+ck("ngspawn ptr info", byId.ngSpawnPtrInfo.textContent.indexOf("85 kind") === 0, byId.ngSpawnPtrInfo.textContent.slice(0, 20));
+byId.ngSaveBtn.onclick();
+await new Promise(r => setTimeout(r, 50));
+ck("ngspawn saved bank3 patch", saved && saved.patches.some(function (p) { return p.bank === 3 && p.offset === 0x781; }), JSON.stringify(saved && saved.patches.map(function (p) { return [p.bank, p.offset]; })));
+ck("ngspawn doc version", saved && saved.editorVersion === "nge11");
+ck("ngspawn undo", ed.undoNg() === true);
 
 ed.closeNGEditor();
 console.log(fail ? "RESULT FAIL" : "RESULT ALL-GREEN");

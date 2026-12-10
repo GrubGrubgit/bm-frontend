@@ -100,6 +100,19 @@ int ng_afc6_n_get(void) { return ng_afc6_n; }
 int ng_afc6_pc_get(int i) { return (i >= 0 && i < 16) ? ng_afc6_pc[i] : -1; }
 int ng_afc6_x_get(int i) { return (i >= 0 && i < 16) ? ng_afc6_x[i] : -1; }
 int ng_afc6_a_get(int i) { return (i >= 0 && i < 16) ? ng_afc6_a[i] : -1; }
+static int ng_spf_n; static uint8_t ng_spf_x[512]; static uint8_t ng_spf_y[512]; static uint8_t ng_spf_f0[512]; static uint8_t ng_spf_f1[512];
+static void ng_spfetch_log(uint8_t x, uint8_t y, uint8_t f0, uint8_t f1) { if (ng_spf_n < 512) { ng_spf_x[ng_spf_n]=x; ng_spf_y[ng_spf_n]=y; ng_spf_f0[ng_spf_n]=f0; ng_spf_f1[ng_spf_n]=f1; } ng_spf_n++; }
+void ng_spf_reset(void) { ng_spf_n = 0; }
+int ng_spf_n_get(void) { return ng_spf_n; }
+int ng_spf_x_get(int i) { return (i>=0&&i<512)?ng_spf_x[i]:-1; }
+int ng_spf_y_get(int i) { return (i>=0&&i<512)?ng_spf_y[i]:-1; }
+int ng_spf_f0_get(int i) { return (i>=0&&i<512)?ng_spf_f0[i]:-1; }
+int ng_spf_f1_get(int i) { return (i>=0&&i<512)?ng_spf_f1[i]:-1; }
+static int ng_spr_n; static uint8_t ng_spr_b[512];
+static void ng_sprec_log(uint8_t b) { if (ng_spr_n < 512) ng_spr_b[ng_spr_n]=b; ng_spr_n++; }
+void ng_spr_reset(void) { ng_spr_n = 0; }
+int ng_spr_n_get(void) { return ng_spr_n; }
+int ng_spr_b_get(int i) { return (i>=0&&i<512)?ng_spr_b[i]:-1; }
 #include "combined_ng.c"
 // ---- harness state (same pattern as fq_api.c) ----
 static uint8_t stage[131072];

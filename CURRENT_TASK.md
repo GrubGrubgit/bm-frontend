@@ -1,3 +1,11 @@
+## 2026-12-10 WIP -- NG $AFC6 area-seed table decoded + staged live + editor (uncommitted)
+- $AFC6 (bank0 @0x2FC6, 22 entries, values = enemy kinds <50 = NG_KIND_N, identical both ROMs incl. redux) stages to RAM $0600 (bank3 enemy-slot base) on every area load: 5 bank7 paths (LC0A6 game-start, LE409/E429 death-return, LE4F6/E511, E526, LE8A8), all X=$6D, A=[AFC6+X]->$0600. Plain room transits (LE438 latch) stage $6E only, never touch $0600.
+- Stock-identical AFC6-log hook (ng_api.c statics + getters/reset, ng_vendor.py 5 sites, builds print 5): records (pc,X,A) per staging; game state untouched, trap count unchanged (120), all existing suites stay green.
+- Frame-boundary $0600 always reads 0 on every route probed (boot idle 3k, h21 room-1 entry +-30f, death/return window): bank3 b3_entry_8000 slot loop (X=5..0, spawn win_L8243 vs 0x25-clear) consumes the seed same-frame. Which kind spawns per seed value stays OPEN; f9217 lives-decrement return path stages no AFC6 (room-latch path, noted OPEN).
+- Live pins (h21, trap-free det-x2): f667 E526 (0,3) game start, f4354 E429 (0,3) area-0 return, f8942 LE8A8 (1,6) room-1 entry. Edit AFC6[1] 6->9 stages (1,9) at f8942; e2e via ngAreaPatches one-run @0x2FC7. verify-ngareas 89 PASS ALL-GREEN (+15 AFC6 pins). Editor: seed column (00-31) + nge8, verify-ngeditor ALL-GREEN (254 row-descs, seed col/edit pins).
+- Still OPEN (unchanged): cinema sp-half row mapping + full script mapping, boss palettes, bank3 seed->spawn mapping, natural deep-gameplay survival (skill matter, not model gap).
+
+
 ## 2026-12-10 DONE -- NG area-system v2 ($6D>2 staging proven) + TAS-27k + cinema row0 (to release)
 - Room entry latches (bank7 LE3DC/LE438, lifted): X=area; $6D=X; $6E=$AF2C[X] (area->sub map, 22 entries, values 0..47); then F6B5 stages 3x$6D bg reads ($AF42/$AF58/$BFE0) + bank-switch + 2x$6E sp reads ($ACC0/$ACF0) + fill ($AC90>>4 -> $B200+X -> all slot0s) via 8x F745 pool-triple copy. LE438 also inline-stages bg0 (same bytes) + runs animator (pool-slaved).
 - sp2/sp3/fillT tables are 48 entries, NOT 22: tiling proof (fill+48=sp2, sp2+48=sp3 in both ROMs; every byte valid: sp<20, fill hi<9). bg tables are 22 entries. Canonical area palette = ($6D, $AF2C[$6D]).

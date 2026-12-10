@@ -45,4 +45,14 @@ for _pc, _fn in (("0xDEB7", "b7_LDEB3"), ("0xDF23", "b7_LDF1F")):
   n_sword += 1
 assert n_sword == 2, n_sword
 print("ng stats sword hooks: 2")
+# 4. AFC6 area-seed staging log (5x bank7: LC0A6/E429/E511/E526/LE8A8).
+# Stock-identical observer: records (pc,X,A) of every A=[AFC6+X] -> $0600
+# staging; game state untouched.
+old_afc6 = "A = RD((uint16_t)(0xAFC6 + X)); setZN(A);"
+new_afc6 = "A = RD((uint16_t)(0xAFC6 + X)); setZN(A); ng_afc6_log(nmi_pc, X, A);"
+n_afc6 = s.count(old_afc6)
+assert n_afc6 == 5, n_afc6
+s = s.replace(old_afc6, new_afc6)
+print("ng afc6 hooks:", n_afc6)
+
 TU.write_text(s)

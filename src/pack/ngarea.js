@@ -40,6 +40,15 @@
 //   It reads the LIVE pool, so pool edits inherit; it owns no table.
 // - LE438 runs the animator (X=$1F, LE483) at every room entry; base
 //   room-1 (1,1) drifts by f9500 (sp 8,5 -> 2,3 as $6E advances 1->5).
+// - Area seed $0600 = $AFC6[$6D] (22 entries @0x2FC6 bank0, values = enemy
+//   kinds <50 = NG_KIND_N): staged by all 5 bank7 area-load paths (LC0A6
+//   game-start, LE409/E429 death-return, LE4F6/E511, E526, LE8A8) into RAM
+//   $0600 (bank3 enemy-slot base). Proven live on the h21 route (AFC6-log
+//   hook, stock-identical observer): f667 E526 (0,3) game start, f4354 E429
+//   (0,3) area-0 return, f8942 LE8A8 (1,6) room-1 entry; trap-free, det x2.
+//   Frame-boundary $0600 always reads 0: bank3 (b3_entry_8000 slot loop)
+//   consumes the seed same-frame (spawn vs 0x25-clear). Which kind spawns
+//   per seed value (bank3 win_L8243 mapping) stays OPEN.
 // - NOT this model (other systems, OPEN except title): intro/cinema
 //   palettes (bank4 table @ $8BB8+: script engine b4_L835D stages via
 //   Lo/Hi pointer A=RD($8BB4+Y)->$02, A=RD($8BB5+Y)->$03; row0 bg =
@@ -48,12 +57,11 @@
 //   [0f,26,37], [0f,10,16], [35,26,16] but live shows [0f,10,16],
 //   [0f,26,37], [0f,30,36], [0f,30,36]), boss palettes (need deep
 //   gameplay; unreached), title rows (ngpal.js, direct, proven live -
-//   CLOSED). $AFC6 (22 entries -> RAM $0600 on the E429 path) is not
-//   decoded.
+//   CLOSED).
 // - Pack shape: value-edits only (in-place 1B index diffs over bank 0,
-//   same discipline as ngpal/fqpal). bg/map lengths 22, sp/fillT 48.
+//   same discipline as ngpal/fqpal). bg/map/afc6 lengths 22, sp/fillT 48.
 //   Slot maxima: bg idx <48 (pool), sp idx <20 (pool), sub <48 (table),
-//   fillT byte hi<9 (block), fillBlk byte <0x40 (palette).
+//   fillT byte hi<9 (block), fillBlk byte <0x40 (palette), afc6 <50 (kind).
 export const NGAREA_BANK = 0;
 export const NGAREA_N = 22;
 export const NGAREA_T_BG1 = 0x2F42;
@@ -63,6 +71,7 @@ export const NGAREA_T_SUB = 0x2F2C;
 export const NGAREA_T_SP2 = 0x2CC0;
 export const NGAREA_T_SP3 = 0x2CF0;
 export const NGAREA_T_FILLT = 0x2C90;
+export const NGAREA_T_AFC6 = 0x2FC6;
 export const NGAREA_SP_N = 48;
 export const NGAREA_BG_POOL = 0x3000;
 export const NGAREA_BG_TRIPLES = 48;
@@ -86,6 +95,10 @@ export function isSafeFillByte(v) {
   v |= 0;
   return v >= 0 && v <= 255 && ((v >> 4) | 0) < NGAREA_FILL_N;
 }
+export function isSafeAfc6(v) {
+  v |= 0;
+  return v >= 0 && v < 50;
+}
 function needBank0(bank0) {
   return bank0 instanceof Uint8Array && bank0.length === 16384;
 }
@@ -96,10 +109,10 @@ export function parseAreas(bank0) {
   const errors = [];
   if (!needBank0(bank0)) return { ok: false, s: null, errors: ['ngarea:need-16K'] };
   const t = (off, i) => bank0[off + i];
-  const bg1 = [], bg2 = [], bg3 = [], map = [];
+  const bg1 = [], bg2 = [], bg3 = [], map = [], afc6 = [];
   for (let i = 0; i < NGAREA_N; i++) {
     bg1.push(t(NGAREA_T_BG1, i)); bg2.push(t(NGAREA_T_BG2, i)); bg3.push(t(NGAREA_T_BG3, i));
-    map.push(t(NGAREA_T_SUB, i));
+    map.push(t(NGAREA_T_SUB, i)); afc6.push(t(NGAREA_T_AFC6, i));
   }
   const sp2 = [], sp3 = [], fillT = [];
   for (let i = 0; i < NGAREA_SP_N; i++) {
@@ -110,6 +123,7 @@ export function parseAreas(bank0) {
     if (!isSafeBgIdx(bg2[i])) errors.push('bg2:' + i);
     if (!isSafeBgIdx(bg3[i])) errors.push('bg3:' + i);
     if (!isSafeSubIdx(map[i])) errors.push('sub:' + i);
+    if (!isSafeAfc6(afc6[i])) errors.push('afc6:' + i);
   }
   for (let i = 0; i < NGAREA_SP_N; i++) {
     if (!isSafeSpIdx(sp2[i])) errors.push('sp2:' + i);
@@ -117,7 +131,7 @@ export function parseAreas(bank0) {
     if (!isSafeFillByte(fillT[i])) errors.push('fillT:' + i);
   }
   if (errors.length) return { ok: false, s: null, errors };
-  return { ok: true, s: { bg1: bg1, bg2: bg2, bg3: bg3, map: map, sp2: sp2, sp3: sp3, fillT: fillT }, errors };
+  return { ok: true, s: { bg1: bg1, bg2: bg2, bg3: bg3, map: map, afc6: afc6, sp2: sp2, sp3: sp3, fillT: fillT }, errors };
 }
 export function serializeAreas(s) {
   if (!s) throw new Error('ngarea:s');
@@ -136,10 +150,12 @@ export function serializeAreas(s) {
   };
   out.bg1 = take22(s.bg1, 'bg1'); out.bg2 = take22(s.bg2, 'bg2'); out.bg3 = take22(s.bg3, 'bg3');
   out.map = take22(s.map, 'map');
+  out.afc6 = take22(s.afc6, 'afc6');
   out.sp2 = take48(s.sp2, 'sp2'); out.sp3 = take48(s.sp3, 'sp3'); out.fillT = take48(s.fillT, 'fillT');
   for (let i = 0; i < NGAREA_N; i++) {
     if (!isSafeBgIdx(out.bg1[i]) || !isSafeBgIdx(out.bg2[i]) || !isSafeBgIdx(out.bg3[i])) throw new Error('ngarea:bg:' + i);
     if (!isSafeSubIdx(out.map[i])) throw new Error('ngarea:sub:' + i);
+    if (!isSafeAfc6(out.afc6[i])) throw new Error('ngarea:afc6:' + i);
   }
   for (let i = 0; i < NGAREA_SP_N; i++) {
     if (!isSafeSpIdx(out.sp2[i]) || !isSafeSpIdx(out.sp3[i])) throw new Error('ngarea:sp:' + i);
@@ -154,6 +170,9 @@ export function tripleFromPool(bank0, kind, idx) {
 }
 export function entrySub(s, area) {
   return s.map[area | 0] | 0;
+}
+export function areaSeedFor(s, area) {
+  return s.afc6[area | 0] | 0;
 }
 export function fillColorFor(bank0, fillTByte) {
   return bank0[NGAREA_FILL_BLK + ((fillTByte >> 4) | 0)];

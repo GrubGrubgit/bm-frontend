@@ -15,7 +15,7 @@ import { chrBankBytes } from "../pack/tiles.js";
 import { chrImportBankLabel } from "./editor.js";
 import { ngChrRole, ngChrBankLabel as ngChrRoleLabel } from "../pack/ngchr.js";
 import { parsePalettes, isSafePalVal, serializePalettes, NGPAL_BANK, NGPAL_BG_OFF, NGPAL_SP_OFF, NGPAL_ROW } from "../pack/ngpal.js";
-import { parseAreas, serializeAreas, areaCanonical32, entrySub, ngAreaRole, isSafeBgIdx, isSafeSpIdx, isSafeSubIdx, isSafeFillByte, NGAREA_BANK, NGAREA_N, NGAREA_SP_N, NGAREA_T_BG1, NGAREA_T_BG2, NGAREA_T_BG3, NGAREA_T_SUB, NGAREA_T_SP2, NGAREA_T_SP3, NGAREA_T_FILLT, NGAREA_FILL_BLK, NGAREA_FILL_N } from "../pack/ngarea.js";
+import { parseAreas, serializeAreas, areaCanonical32, entrySub, ngAreaRole, isSafeBgIdx, isSafeSpIdx, isSafeSubIdx, isSafeFillByte, NGAREA_BANK, NGAREA_N, NGAREA_SP_N, NGAREA_T_BG1, NGAREA_T_BG2, NGAREA_T_BG3, NGAREA_T_SUB, NGAREA_T_SP2, NGAREA_T_SP3, NGAREA_T_FILLT, NGAREA_T_AFC6, NGAREA_FILL_BLK, NGAREA_FILL_N, isSafeAfc6 } from "../pack/ngarea.js";
 var api = null;
 var S = null;
 var NG_TABS = ["stats", "rooms", "spawns", "timelines", "songs", "pal", "areas", "chr"];
@@ -661,7 +661,7 @@ function fullDoc(name) {
     nAreaRuns = ars.length;
     for (var q = 0; q < ars.length; q++) doc.patches.push(makePatch("prg", ars[q].bank, ars[q].off, ars[q].bytes));
   }
-  if (!doc.stats) doc.editorVersion = nAreaRuns ? "nge7" : "nge5";
+  if (!doc.stats) doc.editorVersion = nAreaRuns ? "nge8" : "nge5";
   return doc;
 }
 function ngDocName() {
@@ -907,6 +907,7 @@ export function ngAreaRowDescs(s) {
     rows.push({ area: i, slot: "bg2", v: s.bg2[i], max: 47 });
     rows.push({ area: i, slot: "bg3", v: s.bg3[i], max: 47 });
     rows.push({ area: i, slot: "sub", v: s.map[i], max: 47 });
+    rows.push({ area: i, slot: "seed", v: s.afc6[i], max: 49 });
   }
   for (var e = 0; e < NGAREA_SP_N; e++) {
     rows.push({ table: "sp2", idx: e, slot: "sp2", v: s.sp2[e], max: 19 });
@@ -918,7 +919,7 @@ export function ngAreaRowDescs(s) {
 export function ngAreaPatches(stockBank0, s, fill) {
   var out = [];
   var ser = serializeAreas(s);
-  var defs = [["bg1", NGAREA_T_BG1], ["bg2", NGAREA_T_BG2], ["bg3", NGAREA_T_BG3], ["map", NGAREA_T_SUB], ["sp2", NGAREA_T_SP2], ["sp3", NGAREA_T_SP3], ["fillT", NGAREA_T_FILLT]];
+  var defs = [["bg1", NGAREA_T_BG1], ["bg2", NGAREA_T_BG2], ["bg3", NGAREA_T_BG3], ["map", NGAREA_T_SUB], ["afc6", NGAREA_T_AFC6], ["sp2", NGAREA_T_SP2], ["sp3", NGAREA_T_SP3], ["fillT", NGAREA_T_FILLT]];
   for (var di = 0; di < defs.length; di++) {
     var ref = stockBank0.slice(defs[di][1], defs[di][1] + ser[defs[di][0]].length);
     for (var run of diffRuns(ref, ser[defs[di][0]])) out.push({ bank: NGAREA_BANK, off: defs[di][1] + run.off, bytes: run.bytes });
@@ -972,14 +973,14 @@ function renderAreas() {
   if (!tbl || !S || !S.areas) return;
   while (tbl.firstChild) tbl.removeChild(tbl.firstChild);
   var head = document.createElement("tr");
-  var hs = ["area", "bg1", "bg2", "bg3", "sub", "preview32", "stock", "role"];
+  var hs = ["area", "bg1", "bg2", "bg3", "sub", "seed", "preview32", "stock", "role"];
   for (var hi = 0; hi < hs.length; hi++) { var th = document.createElement("th"); th.textContent = hs[hi]; head.appendChild(th); }
   tbl.appendChild(head);
   var b0 = S.stock.prg[NGAREA_BANK];
-  var offs = { bg1: NGAREA_T_BG1, bg2: NGAREA_T_BG2, bg3: NGAREA_T_BG3, sub: NGAREA_T_SUB };
-  var slots = ["bg1", "bg2", "bg3", "sub"];
-  var srcs = { bg1: S.areas.bg1, bg2: S.areas.bg2, bg3: S.areas.bg3, sub: S.areas.map };
-  var valids = { bg1: isSafeBgIdx, bg2: isSafeBgIdx, bg3: isSafeBgIdx, sub: isSafeSubIdx };
+  var offs = { bg1: NGAREA_T_BG1, bg2: NGAREA_T_BG2, bg3: NGAREA_T_BG3, sub: NGAREA_T_SUB, seed: NGAREA_T_AFC6 };
+  var slots = ["bg1", "bg2", "bg3", "sub", "seed"];
+  var srcs = { bg1: S.areas.bg1, bg2: S.areas.bg2, bg3: S.areas.bg3, sub: S.areas.map, seed: S.areas.afc6 };
+  var valids = { bg1: isSafeBgIdx, bg2: isSafeBgIdx, bg3: isSafeBgIdx, sub: isSafeSubIdx, seed: isSafeAfc6 };
   for (var i = 0; i < NGAREA_N; i++) {
     (function (ai) {
       var tr = document.createElement("tr");
@@ -991,7 +992,7 @@ function renderAreas() {
           inp.type = "text"; inp.size = 4; inp.value = hex2(srcs[slot][ai]); inp.style.width = "56px";
           inp.onchange = function () {
             var v = parseInt(inp.value, 16);
-            if (!valids[slot](v)) { inp.value = hex2(srcs[slot][ai]); say("range 00-2f"); return; }
+            if (!valids[slot](v)) { inp.value = hex2(srcs[slot][ai]); say(slot === "seed" ? "range 00-31" : "range 00-2f"); return; }
             pushHist("areas");
             srcs[slot][ai] = v;
             renderAreas();
@@ -1036,5 +1037,5 @@ function renderAreas() {
     ft.appendChild(fr2);
   }
   var info = el("ngAreaInfo");
-  if (info) info.textContent = "22 areas (F6B5 stager; sub=$AF2C[$6D]; bg $6D-keyed, sp/fill sub-keyed 48-entry grids below; save writes bank-0 patches)";
+  if (info) info.textContent = "22 areas (F6B5 stager; sub=$AF2C[$6D] seed=$AFC6[$6D]->$0600; bg/seed $6D-keyed, sp/fill sub-keyed 48-entry grids below; save writes bank-0 patches)";
 }

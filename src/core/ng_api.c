@@ -81,6 +81,25 @@ void ng_kind_set(int kind, int hp, int dmg) {
 void ng_stats_set_sword(int n) {
   if (n >= 1 && n <= 16) ng_sword_dmg = (uint8_t)n;
 }
+// ---- NG AFC6 area-seed staging log (stock-identical observer) ----
+// The 5 bank7 area-load paths (LC0A6 game-start, LE409/E429 death-return,
+// LE4F6/E511, E526, LE8A8) all stage A=[0xAFC6+X] (X=$6D) into RAM $0600
+// (bank3 enemy-slot base; consumed same-frame, so frame-boundary reads
+// always see 0). The vendor rewrite logs every staging as (pc,X,A);
+// game state is untouched, boots stay bit-identical.
+static uint8_t ng_afc6_n;
+static uint16_t ng_afc6_pc[16];
+static uint8_t ng_afc6_x[16];
+static uint8_t ng_afc6_a[16];
+static void ng_afc6_log(uint16_t pc, uint8_t x, uint8_t a) {
+  if (ng_afc6_n < 16) { ng_afc6_pc[ng_afc6_n] = pc; ng_afc6_x[ng_afc6_n] = x; ng_afc6_a[ng_afc6_n] = a; }
+  if (ng_afc6_n < 255) ng_afc6_n++;
+}
+void ng_afc6_reset(void) { ng_afc6_n = 0; }
+int ng_afc6_n_get(void) { return ng_afc6_n; }
+int ng_afc6_pc_get(int i) { return (i >= 0 && i < 16) ? ng_afc6_pc[i] : -1; }
+int ng_afc6_x_get(int i) { return (i >= 0 && i < 16) ? ng_afc6_x[i] : -1; }
+int ng_afc6_a_get(int i) { return (i >= 0 && i < 16) ? ng_afc6_a[i] : -1; }
 #include "combined_ng.c"
 // ---- harness state (same pattern as fq_api.c) ----
 static uint8_t stage[131072];

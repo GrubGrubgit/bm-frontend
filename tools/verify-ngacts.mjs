@@ -159,4 +159,67 @@ for (const [A, sub] of [[19, 45], [20, 46]]) {
   ck(s.a === 12 && s.s === 22 && s.lives === 2 && s.sc !== 0, "scrollfall drifted", JSON.stringify(s));
   gcNow();
 }
+// ---- $8A driver chain: EB7B ramp + LD5BD fuse + E3B4 gates + $77/$84 gating (all det x2) ----
+async function runDriver(force, K, snapFrames) {
+  let inst, trap = 0;
+  const areas = [], livesEv = [], snaps = {};
+  let l6d = -1, l6e = -1, lLives = -1;
+  const p = await WebAssembly.instantiate(mod, { env: { host_frame: f => {
+    const ex = inst.exports, g = a => ex.ng_ram_rd(a);
+    if (f >= 8920 && f <= 8945) ex.ng_ram_wr(0x6D, 16);
+    if (f >= 8946) { ex.ng_set_pad(0); if (g(0x65) < 200 && !(force === "hp0" && f >= 9460 && f <= 9479)) ex.ng_ram_wr(0x65, 255); }
+    if (f >= 9460 && f <= 9479) {
+      if (force === "b87" || force === "c77b87") { if (g(0x8B) !== 0x80) ex.ng_ram_wr(0x8B, 0x80); }
+      if (force === "g63" || force === "c77g63") { if (g(0x63) !== 255) ex.ng_ram_wr(0x63, 255); }
+      if (force === "clr84") ex.ng_ram_wr(0x84, g(0x84) & 0xFB);
+      if (force === "clr77" || force === "c77b87" || force === "c77g63") ex.ng_ram_wr(0x77, g(0x77) & 0x7F);
+      if (force === "hp0") { if (g(0x65) !== 0) ex.ng_ram_wr(0x65, 0); }
+    }
+    const s6d = g(0x6D), s6e = g(0x6E), lives = g(0x76);
+    if (f >= 8900 && (s6d !== l6d || s6e !== l6e)) { areas.push([f, s6d, s6e]); l6d = s6d; l6e = s6e; }
+    if (f >= 8900) {
+      if (lLives === -1) lLives = lives;
+      else if (lives !== lLives) { livesEv.push([f, lLives, lives, g(0x65)]); lLives = lives; }
+    }
+    if (snapFrames.includes(f)) snaps[f] = { a: s6d, s: s6e, h8a: g(0x8A), h8b: g(0x8B), h63: g(0x63), h77: g(0x77), h84: g(0x84), lives, hp: g(0x65) };
+    if (f + 1 >= K) throw new Error("STOP");
+  } } });
+  inst = p;
+  const ex = inst.exports;
+  const mem0 = new Uint8Array(ex.memory.buffer);
+  mem0.set(pads, ex.ng_tape_ptr());
+  mem0.set(prg, ex.ng_stage_ptr()); ex.ng_load_prg();
+  mem0.set(chr, ex.ng_stage_ptr()); ex.ng_load_chr();
+  try { ex.ng_boot(); } catch (e) { if (e.message !== "STOP") throw e; }
+  trap = ex.ng_trap_flag();
+  return { areas, livesEv, snaps, trap };
+}
+{
+  const FORCES = ["ctrl", "b87", "g63", "hp0", "clr84", "clr77", "c77b87", "c77g63"];
+  const SN = [9459, 9461, 9491, 9512, 9550];
+  const R = {};
+  for (const mo of FORCES) {
+    const r1 = await runDriver(mo, 9620, SN);
+    const r2 = await runDriver(mo, 9620, SN);
+    R[mo] = r1;
+    ck(r1.trap === 0 && r2.trap === 0, "drv-" + mo + " trap-free");
+    ck(key(r1) === key(r2), "drv-" + mo + " deterministic");
+    gcNow();
+  }
+  ck(R.b87.snaps[9461].a === 14 && R.b87.snaps[9461].s === 27 && R.b87.snaps[9461].lives === 2, "drv-b87-kill", JSON.stringify(R.b87.snaps[9461]));
+  ck(R.g63.snaps[9461].a === 14 && R.g63.snaps[9461].s === 27 && R.g63.snaps[9461].lives === 2, "drv-g63-kill", JSON.stringify(R.g63.snaps[9461]));
+  ck(R.hp0.snaps[9461].a === 15 && R.hp0.snaps[9461].s === 34, "drv-hp0-early-no-latch", JSON.stringify(R.hp0.snaps[9461]));
+  ck(R.hp0.snaps[9491].a === 14 && R.hp0.snaps[9491].s === 27 && R.hp0.snaps[9491].lives === 2 && R.hp0.snaps[9491].h8a === 248, "drv-hp0-fuse", JSON.stringify(R.hp0.snaps[9491]));
+  ck(R.clr84.snaps[9491].a === 15 && R.clr84.snaps[9491].s === 34 && R.clr84.snaps[9491].lives === 0, "drv-clr84-still-there", JSON.stringify(R.clr84.snaps[9491]));
+  ck(R.clr84.snaps[9512].a === 14 && R.clr84.snaps[9512].s === 27 && R.clr84.snaps[9512].lives === 2 && R.clr84.snaps[9512].h8a >= 248, "drv-clr84-delayed", JSON.stringify(R.clr84.snaps[9512]));
+  ck(R.clr77.snaps[9491].a === 15 && R.clr77.snaps[9491].s === 34 && R.clr77.snaps[9491].lives === 2 && R.clr77.snaps[9491].h8a === 248, "drv-clr77-parked9491", JSON.stringify(R.clr77.snaps[9491]));
+  ck(R.clr77.snaps[9550].a === 15 && R.clr77.snaps[9550].s === 34 && R.clr77.snaps[9550].lives === 2 && R.clr77.snaps[9550].h8a === 248, "drv-clr77-parked9550", JSON.stringify(R.clr77.snaps[9550]));
+  const lastA = r => noF(r.areas)[noF(r.areas).length - 1];
+  const reset02 = r => r.livesEv.some(e => e[1] === 0 && e[2] === 2);
+  ck(R.c77b87.snaps[9461].a === 15 && R.c77b87.snaps[9461].s === 34 && R.c77b87.snaps[9461].lives === 2, "drv-c77b87-sameroom", JSON.stringify(R.c77b87.snaps[9461]));
+  ck(JSON.stringify(lastA(R.c77b87)) === JSON.stringify([15, 34]) && reset02(R.c77b87), "drv-c77b87-gameover", JSON.stringify([lastA(R.c77b87), R.c77b87.livesEv.map(e => [e[1], e[2]])]));
+  ck(R.c77g63.snaps[9461].a === 15 && R.c77g63.snaps[9461].s === 34 && R.c77g63.snaps[9461].lives === 2, "drv-c77g63-sameroom", JSON.stringify(R.c77g63.snaps[9461]));
+  ck(JSON.stringify(lastA(R.c77g63)) === JSON.stringify([15, 34]) && reset02(R.c77g63), "drv-c77g63-gameover", JSON.stringify([lastA(R.c77g63), R.c77g63.livesEv.map(e => [e[1], e[2]])]));
+  gcNow();
+}
 console.log(fail ? "RESULT FAIL" : "RESULT ALL-GREEN");

@@ -170,19 +170,39 @@
 //   $AFB0/$AF84/$AF00 identified as the next RE target; note $AF00 lies in the
 //   switchable slot, bank mapping TBD). $4E identity likewise OPEN (0 in stuck
 //   rooms, 0xb0 healthy entries -- position vs state unknown, not pinned).
-// - $8A FUSE: THE (15,34) KILLER, CLOSED (bank7 lift + live gate bytes): E3C9
-//   has 4 callers: E3B4's 3 gates ($63==$FF; $8B.7 via ($63&$8B)N-test; $84.0)
-//   and LD5BD's fuse ($8A >= $F8, after the hp==0 check). Live at the kill:
-//   $63=0x95 (not FF), $8B=0 (N clear), $84=0x04 (bit0 clear) -- E3B4 gates
-//   all CLEAR -- while $8A=0xF8 EXACTLY at f9491 (gates sampled f9490: F2,
-//   rising +5-6/f; exact x5 runs walker+idle+direct). LD5BD gate 1 fires ->
-//   E3C9 ($77.7 set) -> LE3DC ($6D=14) -> LE3E8 -> LE438-direct (lives 0->2,
-//   $6E latch (14,27)). $8A drivers: LEC20 DEC (unless $8E.5) / LEC2D INC /
-//   bulk writers E9E0(entry 0)/LEA1A/EB7B/LF069; E677 also keys on $8A>=$48.
-//   Full $8A driver chain (why frozen d0 then run-up +5/f) stays OPEN, as
-//   does the slot7 kind-30 stalker (delay 1d->06, pos 41->5d, arrives with
-//   the fuse -- prime suspect for the scripted grab, unproven). Pinned:
-//   a5end fuse snap {a14,s27,lives2,h8a 248} @f9491 det x2.
+// - $8A DRIVER CHAIN: CLOSED (bank7 lift + live force-probes, det x2).
+//   Staging E9E0/EA1A ($86/$8A from ROM tables indexed by $6E at room
+//   entry; room-27 stages $8A=$F8/$86=$F0); freeze/thaw = $84.2 gating
+//   EB7B ($84=$52: $8A frozen $D0; thaw t9441 sets $84.2). Ramp = EB7B
+//   1x/frame ($8A += signed $89; LEB90 $87 += $37 carry-bumps $89;
+//   preset $89=$FC/$87=$00 @t9441; $89 FC->06 over t9441-91; +1..+6/f).
+//   Trim arms EC20/EC2D (+-1, $28 bits 2/3) + LF069 ($8A&=$F0) + LF031
+//   ($87=$89=0) all INERT here ($28 never has bits 2/3; no trim/zeroing
+//   over 110+ frames incl $8A.3 windows). Thaw context @t9433: $77.7 set,
+//   $84 40->00, $8C 00->10, $80=$01, control bytes churn->stable.
+//   E3C9 callers: E3B4's 3 gates ($63==$FF; $8B.7 via ($63&$8B) N-test;
+//   $8B.6 + $84.0) + LD5BD's fuse ($8A>=$F8, then $65==0, $63==$FF).
+//   Checks run per-frame INDEPENDENT of $77.7: LD5BD fuse (natural
+//   $8A>=$F8 -> LD632 @f9491; forced $63=$FF -> death next frame;
+//   forced $65==0 loses to the hp-refresh, death still @f9491) + E3B4
+//   gates (forced $8B.7 -> E3C9 death next frame; live: $63=0x95,
+//   $8B=0, $84=0x04 all CLEAR while $8A hits $F8 @f9491, exact x5).
+//   $77.7 routes the DEATH HANDLING, not the checks: SET -> LE3DC
+//   relatch (X=$6D-1; (15,34)->(14,27)) -> LE3E8 (heal, DEC $76 0->$FF)
+//   -> LE438 (lives reset 0->2, $6E latch); CLEAR -> LE3E8-direct (same
+//   room, $76--, $8B=0) or the LE438 game-over arm when lives==0
+//   (reset 2, same-room latch). Proven: $77-clear parks $8A=$F8
+//   forever (ramp runs, fuse never fires, no latch, lives 0->2 via
+//   LE3E8->LE438); $84-clear delays death exactly 20f (9491->9512);
+//   the fuse fires at the FIRST $8A>=$F8 ($FC seen post-delay).
+//   Full t9491 path: LD5BD CMP -> LD632 (slot wipe) -> E3C9 -> LE3DB/C
+//   -> LE3E8 -> LE438. Pinned (verify-ngacts.mjs, 14 drv pins ALL-GREEN:
+//   b87/g63 next-frame kills, hp0 refresh-wins, clr84 20f delay, clr77
+//   park+gameover-reset, c77 same-room resets). Mid-frame call order
+//   (LC0BB-EB7B vs LD5BD-EB7B single application; E677/EFF1/LF031 routing;
+//   $8C $10 mid-frame vs $00 boundary) stays OPEN pending a PC-trap
+//   observer, as do the slot7 kind-30 grab suspect + $AF00 bank mapping
+//   (spawn-RE thread).
 // - Cinema SCRIPT mapping is CLOSED (src/pack/ngscene.js, 0.6.16): scene
 //   table @bank4 $8EE0 (14 scenes), stepper b7_entry_83F5 mapped, nge10.
 //   Cinema PALETTES are CLOSED (src/pack/ngcine.js): 120-triple pool

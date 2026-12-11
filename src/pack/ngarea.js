@@ -133,10 +133,12 @@
 //   act-6 checkpoint target); (19,45)+(20,46)=6-4 boss complex CONFIRMED
 //   (arena art + ENEMY bar + combat); (7,12)=3-3 STRONG (scroll-0 arena
 //   lock ~1000f alive + red figure + act-3 end); (4,9)=2-3 PROBABLE ($8C=3
-//   lock 4000f+ alive, hp 16->11 stable, act-2 end); (15,34) PROBABLE
-//   (act-5 end + scripted hp-bypass kill @f9491 exact x3, bar-brawl room);
-//   (11,21)=4-4 PROBABLE (act-4 end, brutal); (1,1) OPEN (1hp-entry
-//   survival-gated). Boss rooms named by gameplay above (ngAreaRole).
+//   lock 4000f+ alive, hp 16->11 stable, act-2 end); (15,34) DOUBTFUL (act-5 end + fuse kill @f9491 exact x3, zero combat;
+//   ambush, not a fight);
+//   (11,21)=4-4 PROBABLE (act-4 end, brutal); (1,1)=1-2 bar-boss CONFIRMED (ENEMY bar visual + enemies + waves
+//   + real two-way combat hp 255->253 + combat-driven E3B4 $8B.6+$84.0
+//   death @9214 hp-independent; single-screen arena scroll 0;
+//   survival = no-hit skill). Boss rooms named by gameplay above (ngAreaRole).
 // - Death/return rules (RAM-logic pins, det x2): force-A stages (A,AF2C[A])
 //   @f8942; death ~f9214 -> (A-1,AF2C[A-1]) lives 1->0 (minus-1, A<19);
 //   A in {19,20} -> (16,35) act-6 checkpoint (double-death -> lives 2);
@@ -148,8 +150,9 @@
 //   scroll reverses and falls, abrupt DIRECT-branch ($77=0) death -- the
 //   hp-bypass is a FALL, explained; not a boss. (15,34) differs: $8C stuck
 //   at 0x10 (landing) from entry, zero drift, $77 late-set, abrupt LE3DC
-//   latch @f9491 exact x3 -- spawn-defect vs boss-script OPEN pending
-//   spawn-code RE. Genuine boss rooms (18,19,20,21) survive and fight
+//   latch @f9491 exact x3 -- spawn-defect REJECTED (staging correct EAC1/E9E0), kill = LD5BD $8A-fuse
+//   (general, hp-independent, zero hits land, frozen throughout) -- NOT
+//   combat boss. Re-graded DOUBTFUL above. Genuine boss rooms (18,19,20,21) survive and fight
 //   (scroll advances, hp declines by hits).
 // - $8C ACTOR-STATE CENSUS + STUCK-LANDING MECHANISM (bank7 lift, live differential):
 //   all $8C refs are bank7-local (25: 9 WR + 16 RD). WR census: LE6D8 clear-gate
@@ -169,8 +172,10 @@
 //   the $84.2-gated EB7B freeze (see $8A chain below); the EAC1
 //   area-entry tables $AFB0/$AF84/$AF00 + $AF16/$AF6E/$AF9A
 //   are decoded (see SPAWN-RE below), bank0 @ $8000 golden both ROMs
-//   incl. redux. $4E identity stays OPEN (0 in stuck rooms, 0xb0
-//   healthy entries -- position vs state unknown).
+//   incl. redux. $4E CLOSED (F1AC 16-bit scroll-shift scratch: STA $52 hi,
+//   4x LSR $4E + ROR A, STA $4E = scroll-tiles low byte, ADC #$10 to $4F;
+//   readers LD90B/LE560/LE581 feed PPU addrs. Live det x2: $4E == scroll>>4
+//   on all samples; stale 0xb0 at entry staging, 0 in scroll-0 rooms.)
 // - $8A DRIVER CHAIN: CLOSED (bank7 lift + live force-probes, det x2).
 //   Staging E9E0/EA1A ($86/$8A from ROM tables indexed by $6E at room
 //   entry; room-27 stages $8A=$F8/$86=$F0); freeze/thaw = $84.2 gating

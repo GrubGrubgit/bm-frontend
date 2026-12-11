@@ -310,3 +310,36 @@ South terrain enters the same wireframe system (fqm80-mazeBsouth).
 
 ### Editor feasibility (unchanged): docs-only. Tables + doors static above;
 $015D fee DEC per entry. No RAM knobs shipped.
+
+### FOLLOW-UP 6 (2026-12-11): rooms + maze-A ENTERABLE (fq-recomp fdfba88)
+
+- The stock trap was ONLY the missing window providers (win_8000/8003/8006/
+  800C had no prg5 arm: 8000 slots are a jump table with no routine labels,
+  so auto-scan finds no provider). MANUAL_WIN (8 lines in
+  tools/lift/build_combined.py) completes the dispatcher; fixed-bank LC*
+  stubs already forward to b7_entry_* via the committed a>=0xC000 link
+  rule. No lift changes. The earlier session-wasm RangeError ("recurse")
+  was an -O0 artifact, not the wiring: -O0 C-frames overflow the wasm
+  stack on pre-existing NMI-pump spin-waits (839B/83A6 $ED.0 spin + DEC
+  $1C countdown; CA2A stream-copy loop), e.g. -O0 stock-lift crashes the
+  TAS road at f11307 (zone 0x50) while -O1 sails to 17719. METHOD RULE:
+  all behavior probes at -O1 (the shipped opt level); -O0 unusable past
+  a few thousand frames. Static call-graph roots: b5_entry_8324 -> L837C
+  -> L839B <-> L83A6 mutual tail (HW backward JMPs); b7 CA0F subgraph
+  LCA61->LCA7A->LCA7C->CA2A->LCA35 (exits on $FF stream byte / $F5.4).
+- Trap-rewrite forensics CLOSED: build_fq.sh's python -c had a `# 21 + 15`
+  comment AFTER code on the same logical line, commenting out the
+  replace/write/print -- the rewrite NEVER ran (all shipped wasms had 36
+  raw unreachable traps). Fixed (comment to own line); official rebuild
+  prints "traps rewritten: 36".
+- Verification on the official -O1 build (fq.wasm 1269454B): 12 fresh-boot
+  door probes trap-free with reference-identical classification -- rooms
+  idx1-5 A0=1-5 (z50/m01), idx6 A0=6; maze-A idx0-3/5 F8=0/1/2/3/5
+  (ze0/m04); maze-B (2c0,340) CB=1; dead tiles (440,1a0) clean no-ops
+  (z20/m03, no spurious entry). Room1 render pixel-identical to the
+  maze-wasm reference (0/61440 diff, t110+t150). Full TAS-70k stock-vs-new
+  parity ZERO divergence (1400 samples: z/m/hp/E1/236/CB/A0/F8/slots).
+  Verifier battery ALL-GREEN: fqstats, fqmaps, fqchr, fqsongs, live-fqjts,
+  apu-fq, fq-enhance, enhance-sync + editors fqjts/stats/maps/render.
+- Shipped 0.6.29: rooms + maze-A enterable in-game; trap-rewrite fix in
+  tools/build_fq.sh. Editor stays docs-only (no RAM knobs; tables above).

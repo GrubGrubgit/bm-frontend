@@ -119,3 +119,28 @@ maps decoder, then (optionally) a bank5 room-content lift.
 - Maze-A idx0/2/3/4 box centers (080,180),(580,480),(580,580),(480,580) all
   clean (zone 0x30 or ze0-grounds drift, A no-op). Exact door pixels remain
   a map-decode follow-up (find 6B/09 and 56/57 tiles via fqMapDecodeByte).
+## Follow-up 2 2026-12-11 (probes fqm45-fqm50)
+
+- Slice792 tail resolved: sweep SLICE=856:200 trapped at FIRST point idx856
+  = (0x320,0x5e0); rest of tail (idx857-1055) completed STOP, trap-free.
+  Fresh-boot (320,5e0)+A traps in the A window (t40 z07/m00, unreachable).
+  Maze-wasm classifies it: $0508=5, zone flicker then ze0/m04, CB=0 A0=0 =
+  MAZE-A FALLTHROUGH (coords (Y-hi 05, X-hi 03) match no table row). Stock
+  traps at win_8000.
+- Match-vs-fallthrough nailed on maze-wasm: (020,320) -> $0508=1 (table idx1
+  exact hit); (320,5e0) -> $0508=5 (fallthrough). So ANY 6B/09 tile enters
+  maze-A (matched index, else 5); by symmetry ANY 56/57 tile enters rooms
+  (matched index, else 6); B6/B7 maze-B needs no coords. Model complete.
+- Second working maze-B door: (0x360,0x480)+A fresh-boot stock -> CB=1 from
+  t42, ze0/m04 stable to t99. Sweep idx911 CHG (z07/m00 CB=1) was real; the
+  918/932/940 CB=1 chain was linger.
+- Maze-A idx1 door confined to the Y~0x320 tile row: (020,340),(020,360),
+  (020,380),(020,3a0),(020,3e0),(020,300),(020,2e0) all fresh-boot clean.
+- Census final: full 1056-pt stock sweep traps at exactly 3 points, all
+  fresh-boot confirmed: idx42 (020,320) maze-A idx1, idx375 (160,380) room4,
+  idx856 (320,5e0) maze-A fallthrough. Everything else = teleport-settle
+  drift or CB/$05A0 linger. win_8000 + win_8003 unlifted on stock (trap);
+  only maze-B win_800C runs.
+- Still open: exact door pixels (rooms 0-3/5, maze-A idx0/2/3/4, further
+  maze-B doors); per-room contents ($83E3+ bank5 lift, vendor work);
+  X=0x20 Y 0x400-0x600 fresh-boot (9 pts, low value).

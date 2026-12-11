@@ -1,3 +1,21 @@
+## 2026-12-12 DONE -- FQ wave-vitality HW-CLOSED, RELEASE 0.6.30 + page sync
+- HW: Mesen full-TAS K=2000 tas-vs-tasB differential. f611 16-slot mass wipe
+  byte-identical both runs; sole fire extra is slot5 @f776 (prev 01 / hp ff /
+  state 79, 01->00 in ONE frame, no $030D decrement chain - timing twin);
+  f606+ perturbation is spawn/state timing only. HW confirms 1-hit wipes:
+  no multi-hit vitality exists on hardware either.
+- TU: TAS-head + B-taps fire run wipes single-frame (slots nonzero f835, ALL
+  ZERO f840, $030D timers keep counting, no DEC chain) - clear-driven on TU
+  exactly as on HW. Knob stays force-only BY DESIGN (no vitality byte:
+  $E1 ROL shift reg, $31-38 wave/state, slot bytes are timers).
+- Pins: +3 (slots-nonzero-f835, single-wipe-f840, wipe-det-x2), battery
+  ALL-GREEN (fqstats/fqmaps/fqchr/fqsongs/editors/live/apu/enhance/sync).
+- Commits: d9741e0 unit (fqstats.js docs + 3 verifier pins) + 19379b9 RELEASE
+  0.6.30 (VERSION only; www 100 entries + page.zip rev d9741e0 87 files
+  sha 4e53ead1b4a61d9a2692778f2762daf14229c417254c9bbc3d26387776c5fda7).
+  Page synced: src/pack/fqstats.js + PACKAGING + MANIFEST, sha-verified 87/87,
+  page_from_git d9741e0. No wasm/index.html change (fq.wasm b3f28b4d unchanged).
+
 ## 2026-12-11 DONE -- FQ rooms + maze-A enterable, RELEASE 0.6.29 + page sync
 - Rooms idx1-6 + maze-A idx0-5 enterable in-game (fq-recomp fdfba88 MANUAL_WIN
   window providers; fixed-bank LC forwarders pre-existing). 12 fresh-boot

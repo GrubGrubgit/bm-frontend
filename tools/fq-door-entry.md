@@ -126,3 +126,51 @@ Ipark/Fforce + fqshotF-base/d7/343/788.raw + fqramE1/E2/I1/I2.bin).
   contention 2026-12-12, battery precedent against long pins).
 - KEY item address + with-KEY door test.
 - $D7 writer (which room-loader path sets bit7) -- lift/census work.
+
+## FOLLOW-UP 2026-12-12b: continue-checkpoint mechanism (probes H/J/J2-J5/K/L1/M/N; static RE)
+
+### D7.7 writer/reader/clearer: CLOSED (static + live)
+- ROM has exactly TWO STA D7 (grep): bank7 $C262 (LDA #$00 clear, in
+  entry_C24E) and $CEA4 (LDA #$80 set, in entry_CE9E, gated on A==$FF).
+- Set path (lifted bank7.c): hp==0 -> $04F0=$D0 -> LCEA6 INC each frame
+  (gated on no A-button) -> $04F0==$FF -> CE9E sets D7.7. Live: H (real
+  death flips D7 at 0x4630 as F0 hits ff), L1 (F0 d3..ff ramp, D7 sets
+  f3a0), J4 (HP=0 POKE at (1e0,3df): F0=d0 next frame, ramps to ff, D7.7
+  sets; poke alone freezes gameplay, cutscene needs the hit routine).
+- Reader: LC334 LDA D7 + BMI selects interior branch (force-proven).
+- Clearer: C24E clear runs in the game-over transition for OVERWORLD
+  deaths (L1: f700 (207,580) z40 D7:80 -> f750 (79,408) z07 m00 D7:00
+  F0:00 -- teleport + clear + heal happen TOGETHER at game-over entry).
+
+### Continue checkpoints (K census + in-place proof)
+- Overworld deaths (z20 x1, z50 x3, TAS route): wake FIXED ~(79,408)
+  zone 0 (+-2px walk drift), exterior D7=0. 4 samples.
+- Zone-30 recess death: wake IN PLACE (250,3dd) zone 30, D7.7 kept (stock
+  TAS + M run with $04EB poked to 0 -- identical outcome).
+- Street-door routine (bank4 $A744, hand-decoded): clears $0300-$037F,
+  $0400-$047F, $04F1-$0500, $04F0, $04EB, $C5/C6/CB/CC/CD, $04FC; stages
+  LDA #04->$04FA, #79->$04FB, #08->$04F9 = (79,0408); JSR $D23A (zone
+  reload). Gun reset ($04E7=1) just above at $A747.
+- Recess wake = POSITION PRESERVATION: no LDA #$50 + STA exists anywhere
+  in PRG (Xlo=0x250 never staged as immediate); in-place path skips the
+  bank-4 routine.
+- Menu ($A700 sets zone $56/mode 1 CONFIRMED) + continue gate ($A73A:
+  $0103==0 -> full reset; else $015B!=0 skips item reset -- both paths
+  still stage street-door, so zone-30 never enters this routine).
+
+### Ruled OUT as the street/in-place branch
+- $04EB (M probe: poked 0, stuck 0, still in-place interior).
+- $0103/$015B/$015C (N probe: 1/0/1 IDENTICAL at both transitions).
+- KEY item (no NPC grants it; menu-table datum at bank7 $E6A6 only).
+- Live front-door entry (U/U2: solid wall + 5-slot battery negative).
+
+### Still OPEN (bounded)
+- Branch input selecting street-door-reset vs in-place-keep (left:
+  zone $10 / death position / lives / $CD / progress flag). Next: STATIC
+  only -- callers of bank-4 $A73A arrive via bank-switch trampolines (no
+  JSR $A7xx in ROM), so learn the trampoline protocol, then back-track
+  the state input. No more blind replays: road 1B0-245 is enemy-free
+  (J5 30k-frame hp=1 sweep, zero contacts); only the recess crab kills
+  in zone 30 at this game stage.
+- Item table mapped (bank7 $E640+: BULB/MONEY/KEY/NOOSE + icon/pos data)
+  for future inventory work. KEY likely cut content.

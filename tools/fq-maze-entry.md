@@ -219,3 +219,94 @@ the entry corridor remain unmapped (low value; vectors are static).
 
 Editor feasibility (unchanged): docs-only. All entry tables and doors are
 static above; 015D fee DEC per entry. No RAM knobs shipped.
+## Follow-up 5 2026-12-11 (full-grid census + methods hardening; probes fqm58-fqm81)
+
+### Method corrections (all reconfirmed live)
+
+- 32-bit CYCLE OVERFLOW corrupts long multi-point boots: at ~30k cycles/frame,
+  2^31 wraps near 72k frames (DIV=0x4532=17714 + 52f/pt => keep boots under
+  ~1000 pts). Past it: missed entries AND spurious traps (stock (50,310) trap
+  at 74.5k frames, fresh-boot clean). Rule: 256-pt boxes (~31k frames) max.
+  Fix driver resume as next=done>skip?done+1:skip+1 (a resume trapping on its
+  first point yields done=0; the naive k=done loops forever).
+- maze-wasm multi-point is UNSOUND after room entries: rooms stick (z50
+  persists across teleports+resets, 190f+; 2nd A never exits; fqm70-72). Stock
+  multi-point is sound (rooms/maze-A trap => fresh resume; maze-B chains per
+  S2 two-point test). maze-wasm = single-point classification only.
+- maze-A idx0 is INVISIBLE to the maze-wasm worker (F8=0 reads as clean).
+  Stock trap is the idx0 signal.
+- Fresh-boot single-point (fqm40 pattern) is ground truth. Everything below
+  is fresh-confirmed.
+- Region gate $91/$92/$93 = FF FF FF everywhere probed (r0/m4 boxes, all
+  doors) -- never blocks outdoors.
+
+### r0/m4 anomalies CLOSED (no outdoor doors)
+
+- r0 (X700-7FF Y000-0FF) + m4 (X400-4FF Y500-5FF) clean at step 0x10 AND step
+  0x08 (1024 pts each, zero traps/CB). Teleports there land in ze0/m04
+  grounds (not z30 street) but entry works from ze0 (maze-B (7c0,50) proves
+  it), so zone is not the cause. r0/m4 simply contain no 56/57 or 6B/09
+  tiles: room0 (00,07) and maze-A idx4 (05,04) have NO outdoor entry.
+- Room/maze interiors still exist: table-redirect on maze-wasm (patch one
+  ROM byte in staged PRG: room row0 (00,07)->(05,01), enter room1 door =>
+  $05A0=0; mask maze rows 0-3 to 0F and row4->(03,00), enter idx1 door =>
+  $0508=4) loads both interiors. Correct table offsets need the 16-byte
+  iNES header: room $D066/$D06D => PRG idx 0x1D066/0x1D06D, maze
+  $D017/$D01D => 0x1D017/0x1D01D (verified live byte-exact before patching).
+
+### Final door catalog (all fresh-boot confirmed on stock)
+
+Rooms (56/57 -> $05A0, trap stock) + contents (maze-wasm screenshots):
+- idx1 (05,01) (110,590)+(120,590): WEDNESDAY VICE GRIPS.
+- idx2 (05,00) (050,510)+(060,510): PUGSLEY TNT.
+- idx3 (00,02) (2a0,0c0)+(2b0,0c0): MAMA NOOSES.
+- idx4 (03,01) (160,380)+(170,380): THING POTIONS.
+- idx5 (00,00) (050,0a0)+(060,0a0): THING INVISIBLE POTIONS.
+- idx0 (00,07): no outdoor door; redirect => MORTICIA WHIP (fqm61b-room0).
+- idx6 fallthrough (A0=6): (750,490)+(760,490), (3b0,700), (5f0,710),
+  (5f0,740): THING MISSILES (fqm80-room6, z50 room mode).
+Maze-A (6B/09 -> $0508, trap stock; corridor renderer, $8447 vectors):
+- idx0 (01,00) (070,1c0)+(080,1c0); idx1 (03,00) (010,320)+(020,320);
+  idx2 (04,05) (530,4d0)+(540,4d0); idx3 (05,05) (590,5f0)+(5a0,5f0).
+- idx4 (05,04): no outdoor door; redirect => corridor renders ($0508=4).
+- idx5 fallthrough (F8=5): (320,5e0), (610,720), (630,720), (690,720),
+  (3e0,750).
+Dead tiles (trap stock, maze-wasm no-op, z20 nothing set; suspected
+win_8006 exit-gate class refusing outdoors): (440,1a0)+(450,1a0),
+(540,710)+(560,710), (540,740)+(560,740).
+Maze-B (B6/B7 -> CB=1, works stock): 16 discrete doors, each 2-px X pairs
+where refined (8px: (7b8,420)+(7c0,420), (18,660)+(20,660),
+(5f8,20)+(600,20), (4d8,520)+(4e0,520)):
+(2c0,340),(360,480),(5b0,400),(530,570),(70,3b0),(b0,550),(7c0,50),
+(7c0,420),(20,660),(600,20),(4e0,520),(90,280),(4c0,270),(7c0,600),
+(190,120),(390,540). Plus south terrain (Y~6F0-7FF rows
+6f0,700,720,730,750,760,780,7e0,7f0 across X40-7F0), east strip
+(X700+ at Y50,150,310,420,600...), and patches (530,180),(530,2e0),
+(4e0,2e0),(720,2a0),(240,310),(750,310),(670,650),(1d0,690),(2d0,700).
+94 maze-B lattice pts total, every one fresh-boot CB=1 (fqm75+fqm81).
+South terrain enters the same wireframe system (fqm80-mazeBsouth).
+
+### Trap forensics: site pinned
+
+- Post-trap nmi_pc: 0xD00A (JSR L8000 in b7_LCFFE, maze-A) and 0xD059 (JSR
+  L8003 in b7_LD04D, rooms). Callee nmi_pc never advances: the trap is the
+  win_8000/win_8003 swbank-mismatch fallback itself (swbank ptr 0x18890
+  matches neither prg[3]/prg[6] nor prg[4]). Raw wasm unreachable,
+  trap_flag=0 (fq_trap never called) in the shipped Dec-9 wasm.
+- Build archaeology: build_fq.sh rewrites 36 __builtin_trap to fq_trap, but
+  build/vendor_fq is gitignored and the on-disk TU still shows 36 raw traps
+  with 0 fq_trap (a later cp without rebuild, or partial run). The 6
+  fq_trap strings in fq.wasm are inconclusive (name section only).
+  Residual: rebuild + re-probe to confirm the rewrite lands; census
+  unaffected either way (trap-in-A-window = entry attempted).
+
+### Maze-A interiors (all 6 mapped, fqm63 + fqm64 button probe)
+
+- Entry views captured (t110) for idx0-5; end-wall palette differs
+  (idx2 green-lit, idx5 dark opening; right-hand door present).
+- Movement locked: 90f arrow holds move nothing (pos + facing F6 frozen,
+  $0502-0505 = 0101/0001 constant); B/second-A dead; START opens the z56
+  inventory menu (F8 persists). Static entry-corridor render in this build.
+
+### Editor feasibility (unchanged): docs-only. Tables + doors static above;
+$015D fee DEC per entry. No RAM knobs shipped.

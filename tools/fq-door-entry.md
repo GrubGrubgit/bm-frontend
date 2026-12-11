@@ -174,3 +174,22 @@ Ipark/Fforce + fqshotF-base/d7/343/788.raw + fqramE1/E2/I1/I2.bin).
   in zone 30 at this game stage.
 - Item table mapped (bank7 $E640+: BULB/MONEY/KEY/NOOSE + icon/pos data)
   for future inventory work. KEY likely cut content.
+
+## FOLLOW-UP 2026-12-12c: branch = ZONE $10. CLOSED (probe O).
+
+- O probe: stock TAS to 0x45E0, then force zone $10=0x20 every frame
+  through the natural recess death + stock continue to 0x6A00.
+- Death identical to stock (250,3dd, D7.7 sets 0x4640, F0 ramps).
+- Game-over transition TELEPORTS: 0x6740 X79 Y408 hp00 z20 m00 D7:00
+  F0:00 -- byte-identical to the overworld game-over line (L1 f750)
+  except the forced zone. Stock (zone 30) never teleports.
+- Therefore the game-over transition reads $10: zone 0x30 -> preserve
+  position + keep D7.7 (Count interior); other zones observed (0x20, 0x50)
+  -> C24E clear + bank-4 $A744 street-door reset to (79,0408).
+- (Post-wake modes went garbage 04/9d/a5 with Y-drift to 41e: expected
+  contamination from holding zone=0x20 through the zone-0/7 street area
+  while stock TAS pads walked south. Decision already made before that.)
+- Checkpoint map for editor docs: { 0x30: in-place + interior-bit,
+  else-seen: (79,408) zone 0 exterior }. Only zone 30 has a known
+  interior; no other zone observed with one.
+- No orphans left running (ps-verified after every spawn).

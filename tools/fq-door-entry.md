@@ -76,3 +76,53 @@ $04F0=0xff throughout the dead/continue span; $04F5=9; 73:ee 75:ae 76:ea frozen
   zone-7/8c flickers are garbage). Other zones' continue-checkpoints unmapped.
 - No verifier pins: a full-TAS replay pin costs ~2x29k frames (~10+ min),
   hostile to the battery (precedent: full-route behavior documented, not pinned).
+## FOLLOW-UP 2026-12-12: live entry NEGATIVE, D7.7 variant bit PROVEN
+
+Probes fqdoorU/U2/Epark/Ipark/Fforce (session-home logs; U/U2/Vext/Vint/Epark/
+Ipark/Fforce + fqshotF-base/d7/343/788.raw + fqramE1/E2/I1/I2.bin).
+
+### Live front-door entry: NEGATIVE (no KEY state)
+- U: replay TAS to 0x4532 (X1b8 Y3df, road south of the red-stairs house),
+  godmode, Up-hold 400f: ZERO north movement (Y stuck 3df, X 1b8->1b9
+  facing Up). The tile row Y3df is a solid wall across X~15b..1f2; east
+  sweep finds the only gap at X~1f2 leading north to (270,35f) (the normal
+  path, zone stays 30 mode 3, 0508 always 0, no trigger).
+- U2: door battery at 5 X slots (1a0/1b0/1b8/1c0/1d0 along Y3df): at each,
+  Up-hold 90f + A-taps + B-taps + Up+A. All: zero displacement, zone/mode
+  unchanged, 0508 stays 0. (Battery had a 1px align overshoot on slots 3-4
+  and a runaway slot counter past slot4 that spun to F1 -- first 5 slots
+  valid, conclusions stand.)
+- Fester HAS gun (04E7=1) but whip slot 04E8=0 at 0x4532; KEY item address
+  still unknown, so a hypothetical with-KEY entry is untestable until the
+  KEY pickup is found. TAS state at 0x4532 has no KEY either.
+
+### Interior/exterior variant bit: $D7 bit7, CAUSALLY PROVEN
+- Parked exterior at recess (godmode + zero pads, X250 Y3dc): D7=00 stable
+  0x220+ frames; scroll DA=d8 DB=01 DC=6c; EB=01 F0=00.
+- Stock interior (250,3dd) 0x5800-0x6600: D7=80 stable throughout;
+  same scroll DA/DB, DC=6d (1px Y consequence), EB=01, F0=ff.
+- Same-position RAM diff (ext-int, pos/hp/facing masked): 100 stable diffs,
+  mostly enemy/OAM clearness -- but exactly three bit7 flips: D7, 0343, 0788
+  (all 00->80).
+- Force proof (exterior park, pin each in turn): pinning D7=0x80 drops frame
+  brightness ec50->03a4 and renders the dark room: ASCII of pinned shot is
+  near-black with one bright mid-screen cluster (Count NPC + candles),
+  matching interior screenshots; base shot is bright textured town.
+  Engine never overwrites the pin (readback sticks 80).
+- Stickiness = release test: D7 pin window ends 0x48cc but readback stays 80
+  and brightness stays low through 0x4ce0 (~2000f later). Gameplay never
+  clears it; it is set by the room loader (death-continue path), not
+  recomputed per-frame.
+- 0343/0788 pins: smaller/no backdrop effect (3a4->3e54 under confounded
+  D7=80-sticky conditions); treated as secondary (likely enemy/spawn state),
+  not the room selector.
+- Editor implication: a future FQ doors/variant editor knob is ONE bit
+  ($D7.7) for zone 30, but the indoor room is a fixed non-walkable audience
+  scene, so docs-only stands until a per-zone checkpoint census exists.
+
+### Still open (scoped, NOT started)
+- Per-zone continue-checkpoint census (die in each zone, record wake room):
+  needs ~1 replay per zone; deferred (device under parallel-session CPU
+  contention 2026-12-12, battery precedent against long pins).
+- KEY item address + with-KEY door test.
+- $D7 writer (which room-loader path sets bit7) -- lift/census work.

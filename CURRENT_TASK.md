@@ -1,3 +1,21 @@
+## 2026-12-11 DONE -- FQ rooms + maze-A enterable, RELEASE 0.6.29 + page sync
+- Rooms idx1-6 + maze-A idx0-5 enterable in-game (fq-recomp fdfba88 MANUAL_WIN
+  window providers; fixed-bank LC forwarders pre-existing). 12 fresh-boot
+  door probes trap-free, reference-identical classification (A0=1-6,
+  F8=0/1/2/3/5, CB=1; dead tiles clean no-ops); room1 pixel-identical
+  (0/61440); TAS-70k stock-vs-new parity ZERO divergence (1400 samples).
+- tools/build_fq.sh trap-rewrite fix (trailing `#` comment swallowed the
+  replace; all shipped wasms had 36 raw traps -- now "traps rewritten: 36").
+- Verifier battery ALL-GREEN on new fq.wasm (1269454B): fqstats, fqmaps,
+  fqchr, fqsongs, live-fqjts, apu-fq, fq-enhance, enhance-sync +
+  editors fqjts/stats/maps/render. -O1 methodology rule recorded
+  (-O0 overflows NMI-pump spins; probes must use shipped opt level).
+- Commits: b9614ea unit (build_fq.sh + maze-entry note) + 766e356 RELEASE
+  0.6.29 (VERSION only; www 100 entries + page.zip rev b9614ea 87 files
+  sha 8e35f5834dde2d4c7c9fbe2b22b7fe8650a6409bfcf588185b34339de5feda50).
+  Page synced: build/fq.wasm + PACKAGING + MANIFEST, sha-verified 87/87,
+  page_from_git b9614ea. No root index.html merge (device index.html untouched).
+
 ## 2026-12-10 DONE -- NG bar-boss + $4E + (15,34) re-grade CLOSED, RELEASE 0.6.28 + page sync
 - (1,1)=1-2 bar-boss CONFIRMED (ENEMY bar visual + enemies + waves + real two-way combat hp 255->253 + combat-driven E3B4 $8B.6+$84.0 death @9214 hp-independent; single-screen arena scroll 0; survival = no-hit skill).
 - $4E CLOSED (F1AC 16-bit scroll-shift scratch: STA $52 hi, 4x LSR $4E + ROR A, ADC #$10 to $4F; readers b7_LD90B X+1 table-idx, b7_LE560/LE581 PPU addrs; live det-x2 bad=0, $4E == scroll>>4; stale 0xb0 entry staging, 0 in scroll-0 rooms).

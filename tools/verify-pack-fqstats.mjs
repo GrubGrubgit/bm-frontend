@@ -195,11 +195,17 @@ ck(tDmg6.trap === 0 && Object.keys(t1.hp).every(f => t1.hp[f] === tDmg6.hp[f]) &
 async function runTasHeadFire(inject) {
   let inst;
   const hp = {};
+  let slots835 = null, slots840 = null;
   const pr = await WebAssembly.instantiate(bytes, { env: { host_frame: f => {
     let pd = f < tasHeadPads.length ? tasHeadPads[f] : 0;
     if (inject && f >= 600 && f <= 1200 && ((f - 600) % 30) < 4) pd |= 2;
     inst.exports.fq_set_pad(pd);
     if (f % 50 === 0) hp[f] = inst.exports.fq_ram_rd(0x4E5);
+    if ((inject && (f === 835 || f === 840))) {
+      const a = [];
+      for (let i = 0; i < 16; i++) a.push(inst.exports.fq_ram_rd(0x300 + i));
+      if (f === 835) slots835 = a; else slots840 = a;
+    }
     if (f + 1 >= 1200) throw new Error("STOP");
   } } });
   inst = pr.instance; const ex = inst.exports;
@@ -208,7 +214,7 @@ async function runTasHeadFire(inject) {
   m().set(rom.slice(16 + 131072, 16 + 262144), ex.fq_stage_ptr()); ex.fq_load_chr();
   ex.fq_stats_reset();
   try { ex.fq_boot(); } catch (e) { if (e.message !== "STOP") throw e; }
-  return { trap: ex.fq_trap_flag(), hp };
+  return { trap: ex.fq_trap_flag(), hp, slots835, slots840 };
 }
 const fB = await runTasHeadFire(false);
 const fI = await runTasHeadFire(true);
@@ -217,6 +223,9 @@ ck(fB.trap === 0 && fI.trap === 0 && fI2.trap === 0, "live-tashead-fire-trap-fre
 ck(Object.keys(fI.hp).every(f => fI.hp[f] === fI2.hp[f]), "live-tashead-fire-det-x2");
 ck(fB.hp[850] === 0, "live-tashead-fire-base-death-f850", fB.hp[850]);
 ck(fI.hp[850] === 1, "live-tashead-fire-survives-f850", fI.hp[850]);
+ck(fI.slots835 && fI.slots835.some(v => v !== 0), "live-tashead-fire-slots-nonzero-f835", JSON.stringify(fI.slots835));
+ck(fI.slots840 && fI.slots840.every(v => v === 0), "live-tashead-fire-single-wipe-f840", JSON.stringify(fI.slots840));
+ck(fI2.slots840 && fI.slots840.every((v, i) => v === fI2.slots840[i]), "live-tashead-fire-wipe-det-x2");
 // ---- kill-timing FORCE proof: staged bullet-hit encounter (2026-12-11) ----
 // 84AF idx2 -> 862B routes past the 9A70 collision gate only when enemy pos
 // (0309+X..030C+X) exactly equals 04F9-04FC (walk route: static 8,4,121,0).

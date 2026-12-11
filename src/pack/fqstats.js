@@ -69,8 +69,13 @@
 //   the DEC-less dispatch targets (8510/86CF/88DC/87AC/8982/8A32/8ADF/9802,
 //   all lifted, all JSR 9A70 then flag/state updates) have no valid HP hook
 //   point - the knob is correctly force-only by ROM construction. Pinned
-//   (inv-dec030d-all-hooked, inv-no-sbc-030D). Open only as HW-fidelity
-//   question (Mesen hits-to-clear) + TU TTK census if HW shows multi-hit.
+//   (inv-dec030d-all-hooked, inv-no-sbc-030D). HW-FIDELITY CLOSED
+//   2026-12-12 (Mesen full-TAS K=2000 differential, tas vs tas+B-taps:
+//   f611 16-slot mass wipe byte-identical both runs; sole fire extra is
+//   slot5 @f776, prev 01 / hp ff / state 79, wiped 01->00 in ONE frame
+//   with no $030D decrement chain - a timing twin, not a second hit;
+//   f606+ perturbation is spawn/state timing only). HW confirms 1-hit
+//   wipes: no multi-hit vitality exists on hardware either.
 //   9A70 gate (static, lifted b6_entry_9A70): per-16-bit-pair signed window
 //   [-256,+255] (byte0-1 pair, then byte2-3 pair), NOT exact match; far miss
 //   runs 9ADD clear + tailchain-8507 skip (staged far slot reads back 0).
@@ -111,15 +116,18 @@
 //   suppresses the forest-corridor wave - base dies f850, firing run
 //   survives f850 (dies f880), $E1 pinned 1 vs 3 - but ONLY through the
 //   unhooked path (kill-window states: {0,6,32}, never 2/19; slots emptied
-//   f860s). So natural waves bypass the knob entirely; the knob stays
-//   force-only until wave-enemy vitality (candidates $E1/$31-38/slot
-//   bytes; $E1 itself is a ROL shift register, not HP) is hooked in the
-//   already-lifted DEC-less targets. Verifier pins the encounter
-//   (live-tashead-fire-base-death-f850 + survives-f850, det-x2).
-//   NEXT: a game area with state-2/19 combat slots (none in 70k TAS
-//   road/forest/maze coverage) - nothing to hook until one is found
-//   (L868D clobbers 030F to 1 post-hit, hence the per-frame re-stage in
-//   the recipe). 84AF table (ROM bank6 84C5..8506, 33 words) stays
+//   f840: slots nonzero f835, ALL ZERO f840 single-frame, $030D timers
+//   keep counting (no DEC chain) - clear-driven on TU exactly as on HW.
+//   So natural waves bypass the knob entirely; the knob stays force-only
+//   BY DESIGN (wave kills are 1-hit wipes on HW and TU; no vitality byte
+//   exists: $E1 is a ROL shift register, $31-38 wave/state, slot bytes are
+//   timers). Verifier pins the encounter (base-death + survives + det-x2
+//   + single-wipe-slots-zero-f840). No wave-vitality hook is valid: the
+//   DEC-less targets have no HP to count down (CLOSED, HW+TU proven).
+//   NOTE for future state-2/19 areas (none in 70k TAS road/forest/maze
+//   coverage): L868D clobbers 030F to 1 post-hit, hence the per-frame
+//   re-stage in the force recipe. 84AF table (ROM bank6 84C5..8506,
+//   33 words) stays
 //   pinned: idx0-21 are 8510 8594 862B 86CF 87AC 88DC 8982 8A32 8ADF 8B95 8C0F
 //   8D0C 8DB7 8E42 8EF2 8F98 907C 90E3 8B95 9187 9213 929F 9330; idx23-31 all
 //   8510 dead-slot skip; idx32 is 9802; C072 vector Y = state times 2 plus 1.

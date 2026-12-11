@@ -103,3 +103,19 @@ walls (fqm28-tf0/t190/t258/t2d0), overhead courtyard with CB=0 (fqm29-tff).
 Docs-only. Entry tables are static (above); $015D fee DEC per entry
 (probes pin 5). No RAM knobs shipped. Follow-up: door-pixel census via the
 maps decoder, then (optionally) a bank5 room-content lift.
+## Follow-up 2026-12-11 (probes fqm40 m1-m4/t5, n1-n5; batches fqm43/fqm44)
+
+- Maze-cluster CB=1 hits REJECTED fresh-boot: (0x2c0,0x440),
+  (0x2e0,0x300), (0x2e0,0x400), (0x2e0,0x500) all zone-0x30-stable, A no-op.
+  The sweep hits were CB=1 linger from the proven (0x2c0,0x340) entry.
+  Single proven maze entry stands.
+- Maze-A idx1 door FOUND at (0x020,0x320): fresh-boot A traps in the A
+  window (t=40 z07/m00, then unreachable). Tile 6B/09 + table match
+  (Y-hi 03, X-hi 00) -> $0508=1 -> JSR L8000 -> win_8000 UNLIFTED on stock
+  (traps like win_8003). Only maze-B (L800C, bank4 arm) runs on stock.
+- (0x320,0x5c0)+A clean (zone drifts 30->ze0 grounds, A no-op); teleport-only
+  control also clean. Slice792 trap is therefore idx856+ (tail X 0x320
+  Y 0x5e0+ / X 0x340-0x3E0) - still unclassified.
+- Maze-A idx0/2/3/4 box centers (080,180),(580,480),(580,580),(480,580) all
+  clean (zone 0x30 or ze0-grounds drift, A no-op). Exact door pixels remain
+  a map-decode follow-up (find 6B/09 and 56/57 tiles via fqMapDecodeByte).

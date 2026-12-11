@@ -144,3 +144,78 @@ maps decoder, then (optionally) a bank5 room-content lift.
 - Still open: exact door pixels (rooms 0-3/5, maze-A idx0/2/3/4, further
   maze-B doors); per-room contents ($83E3+ bank5 lift, vendor work);
   X=0x20 Y 0x400-0x600 fresh-boot (9 pts, low value).
+## Follow-up 3 2026-12-11 (fast sweep method + X=0x20 close-out)
+
+- X=0x20 Y 0x400-0x600 CLOSED: 17 fresh-boot stock probes (step 0x20),
+  all trap-free STOP. No doors there. (Probes fqm53; session home.)
+- Fast multi-point sweep VALIDATED 8/8 vs fresh-boot ground truth
+  (probes fqm54b, SETTLE=120 and SETTLE=40 both 8/8): one boot, per-point
+  teleport + explicit resets (CB/05A0/0508/015D=5/HP=2), 40f settle,
+  3f A-tap, 12f observe. Cleans stay clean, (0x2c0,0x340)+(0x360,0x480)
+  set CB=1, (0x020,0x320) traps. Pre-A zone reads ze0 (teleport drift) in
+  multi-point runs, yet verdicts match fresh-boot (z30) because CF93
+  overwrites the regs the tile fetch needs. Carryover defeated by the
+  per-point resets (the fqm33 pollution vector). Trap aborts a run, so the
+  driver (fqm55b/fqm55c) resumes at SKIP=done+1; trap index = SKIP+done.
+- CORRECTION (verified ROM bytes bank5 0x8000 plus engine_link.c):
+  rooms = win_8003 to b5_entry_8324 (05A0, per-room table 8887), NOT 83E3.
+  Full mapping: win_8000 to b5_entry_800F (maze-A, X=0508*2 to 8447
+  vectors), win_8003 to b5_entry_8324 (rooms), win_8006 to b5_entry_83E3
+  (interior EXIT path via bank7 LD0A5/LC33B; not an entry), win_800C to
+  b5_entry_A9EF (maze-B). The earlier shifted jump-table line saying
+  room dispatch 83E3 is superseded by this.
+- Trap forensics note: stock entry traps are raw wasm unreachable
+  with trap_flag=0 (NOT fq_trap), so they do not name a lift site.
+  Census verdicts are unaffected (trap-in-A-window = entry attempted).
+## Follow-up 4 2026-12-11 (full door census, classification, contents)
+
+Step-0x10 sweeps (256 pts each, fqm55 harness + fqm55b/c drivers) over all
+11 table boxes. Every found door spans exactly 2 adjacent X pixels in one
+Y row (doors are about 32px wide, Y height under 32px). Stock verdict:
+rooms/maze-A trap (unlifted path), maze-B sets CB=1.
+
+m1 maze-A idx1 (Y-hi 03, X-hi 00): (010,320)+(020,320), maze-wasm 0508=1.
+r4 room4 (03,01): (160,380)+(170,380), maze-wasm 05A0=4, Thing room.
+m0 maze-A idx0 (01,00): (070,1c0)+(080,1c0) NEW, maze-wasm 0508=0
+(idx0 match, not fallthrough 5).
+r2 room2 (05,00): (050,510)+(060,510) NEW, maze-wasm 05A0=2.
+r5 room5 (00,00): (050,0a0)+(060,0a0) NEW, maze-wasm 05A0=5.
+r3 room3 (00,02): (2a0,0c0)+(2b0,0c0) NEW, maze-wasm 05A0=3.
+r1 room1 (05,01): (110,590)+(120,590) NEW, maze-wasm 05A0=1.
+m2 maze-A idx2 (04,05): (530,4d0)+(540,4d0) NEW, maze-wasm 0508=2.
+m3 maze-A idx3 (05,05): (590,5f0)+(5a0,5f0) NEW, maze-wasm 0508=3.
+r0 room0 (00,07): NONE (256/256 clean) -- anomaly, see below.
+m4 maze-A idx4 (05,04): NONE (256/256 clean) -- anomaly, see below.
+
+Maze-B (coord-free B6/B7, all CB=1 fresh-boot confirmed on stock): known
+(2c0,340),(360,480) plus 5 new from inside swept boxes: (5b0,400),
+(530,570) in m2, (70,3b0) in m0, (b0,550) in r2, (7c0,50) in r0.
+
+Sweep integrity: every 2-trap box has exactly 254 clean verdict lines;
+r0/m4 have 256/256 clean. Classification (fqm56, session fq-maze.wasm,
+reads 0508/05A0/CB at t38-69) matches table rows exactly.
+
+Anomalies r0/m4: fully swept coordinate boxes contain no door tile at 16px
+resolution (maze-wasm centers (780,080)/(480,580): F8=0,A0=0,CB=0, grounds
+zone -- tile is not a door class there). Either no outdoor door exists for
+those rows, or the region gate (91/92/93) blocks them (not probed), or the
+areas are not reachable outdoors. The room-0 interior may still exist via
+another path (compare the death-continue interior, a different mechanism).
+No blind re-sweeps: boxes are closed at 16px.
+
+Room contents (session fq-maze.wasm entries, screenshots session-home
+fqm57-room-t80/110/150.png, t110 stable interiors):
+- room1 (110,590): WEDNESDAY GIVES YOU VICE GRIPS.
+- room2 (050,510): PUGSLEY GIVES YOU TNT.
+- room3 (2a0,0c0): MAMA GIVES YOU NOOSES.
+- room4 (160,380): THING GIVES YOU POTIONS. (earlier fqm26)
+- room5 (050,0a0): THING GIVES YOU INVISIBLE POTIONS.
+Entry path on maze-wasm: t62 z11/mad to z5f/m01 to z50/m01 stable, 05A0
+set, 015D kept at 5 by probe (fee DEC is the only per-entry cost).
+Maze-A interiors render a first-person corridor (HUD health top-left,
+right-hand doors; fqm57-m0-t110.png) -- a distinct renderer from maze-B
+wireframe, selected by the 8447 vector for 0508. Per-maze layouts beyond
+the entry corridor remain unmapped (low value; vectors are static).
+
+Editor feasibility (unchanged): docs-only. All entry tables and doors are
+static above; 015D fee DEC per entry. No RAM knobs shipped.

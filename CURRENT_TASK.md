@@ -1,3 +1,11 @@
+## 2026-12-10 DONE -- NG bar-boss + $4E + (15,34) re-grade CLOSED, RELEASE 0.6.28 + page sync
+- (1,1)=1-2 bar-boss CONFIRMED (ENEMY bar visual + enemies + waves + real two-way combat hp 255->253 + combat-driven E3B4 $8B.6+$84.0 death @9214 hp-independent; single-screen arena scroll 0; survival = no-hit skill).
+- $4E CLOSED (F1AC 16-bit scroll-shift scratch: STA $52 hi, 4x LSR $4E + ROR A, ADC #$10 to $4F; readers b7_LD90B X+1 table-idx, b7_LE560/LE581 PPU addrs; live det-x2 bad=0, $4E == scroll>>4; stale 0xb0 entry staging, 0 in scroll-0 rooms).
+- (15,34) PROBABLE->DOUBTFUL (spawn-defect REJECTED: staging correct EAC1/E9E0; kill = LD5BD $8A-fuse, general, hp-independent, zero hits land, frozen throughout; ambush, not a fight).
+- Zero OPENs left in ngarea.js (grep OPEN empty). Neighbors re-green pre-commit: verify-ngareas + verify-ngeditor 261 PASS / 0 FAIL (2x RESULT ALL-GREEN, neigh28.log).
+- Commits: c4f9cf9 unit (ngarea.js only) + 8983b43 RELEASE 0.6.28 (VERSION only; www 100 entries, page.zip rev c4f9cf9 87 files sha a8a975c6). Page sync: ngarea.js + PACKAGING.json + MANIFEST.json, sha-verified 87/87, page_from_git c4f9cf9. Live-verified: boots www v0.6.28 git c4f9cf9, ngAreaTbl 23 children, spawn/scene present, zero errors.
+- Still OPEN in ngarea scope: none (all closed).
+
 ## 2026-12-10 DONE -- NG spawn-RE part 2 CLOSED (f8941/f8942 latch + mid-frame order + t9433 setter, 138 pins)
 - f8941/f8942 single LE8A8 call f8919 to f8942 det x2. PCE exact-9 nat K8960 win8850: e8a8@8919=0 e8ab@8919=1 e8b5@8919=1 eac1@8919=0 e902@8922=0 e9e0@8941=0 e9f4@8941=0 ea11@8941=32 e8c7@8942=1. f8922 E902 from LE8A8-E8BA only; other 5 callers excluded. f8941 X=1 E9E0 path: E9F4 $8C=0 EA11 $86=$20 $8A=$D0. f8942 E8C7 latch $6E=1 AFC6[1]=6 tail F653. C028 mapper. Tables AD50 AD80 ADB0 ADE0 AF2C golden both ROMs.
 - Mid-frame 79f post-thaw win9441 det x2 626 events: EB7B E677 E682 E70B E725 plus E765 plus EFF1 F031 plus E864 every frame; LD5BD never; EB7B gated f8919-f8941. E682 keeper E70B E725 accumulators E864 churn. $8C E9F4 bulk 0 entry E682 keeper E765 landing 10 E701 never.

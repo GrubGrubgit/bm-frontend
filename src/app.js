@@ -664,7 +664,7 @@ if (qs.has("headless")) {
 // ---- L5: one virtual-pad bus (SPEC section 6 src/input, section 7). ----
 // Four named sources (keyboard/touch/gamepad/agent) OR into a single NES
 // mask ($01=A $02=B $04=Select $08=Start $10=Up $20=Down $40=Left $80=Right)
-// Touch pad is a fixed bottom overlay (toggle + size/opacity in Settings).
+// Touch pad is a fixed bottom overlay (Pad button up top or Settings toggle; size/opacity in Settings).
 // that every engine step reads. Thumb controls are a fixed bottom overlay
 // (L6 skins it); keyboard is dev convenience; gamepad uses the standard
 // mapping with stick deadzone; agent drives the same bus headless.
@@ -2262,12 +2262,26 @@ function remountTouchPad() {
   return touchUI;
 }
 const touchInput = document.getElementById("touchInput");
+const padBtn = document.getElementById("padBtn");
+function syncPadBtn(){ try{ if(padBtn) padBtn.textContent = (prefs.touch === false) ? "Pad off" : "Pad on"; }catch(e){} }
 if (touchInput) {
   touchInput.checked = prefs.touch !== false;
   touchInput.addEventListener("change", () => {
     prefs.touch = !!touchInput.checked;
     savePrefs(prefs);
     remountTouchPad();
+    syncPadBtn();
+    shellLog(prefs.touch === false ? "touch pad off" : "touch pad on");
+  });
+}
+if (padBtn) {
+  syncPadBtn();
+  padBtn.addEventListener("click", () => {
+    prefs.touch = !(prefs.touch !== false);
+    savePrefs(prefs);
+    if (touchInput) touchInput.checked = prefs.touch !== false;
+    remountTouchPad();
+    syncPadBtn();
     shellLog(prefs.touch === false ? "touch pad off" : "touch pad on");
   });
 }

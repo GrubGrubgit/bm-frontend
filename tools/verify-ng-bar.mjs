@@ -108,5 +108,47 @@ const post = a.tel.find(t => t[0] === 19000);
 ck(!!post && post[1] === 0 && post[3] === 0 && post[6] > 0, 'bar post-timeover lives-0 playable (scroll advances)', JSON.stringify(post));
 ck(JSON.stringify(a.tel) === JSON.stringify(b.tel), 'bar pinned det-x2', 'samples=' + a.tel.length);
 console.log('exit=' + a.exitF + ' freeze=' + a.freezeF + ' timeover=' + a.toF);
+// ---- sword-negative: facing-left / crouch / combined slash variants ----
+// All $490 slot bytes stay static through f9350 (slots 3,4 = 00 unkillable,
+// slot 7 = 0x10 staged once, zero decrements): the sword never lands.
+async function runFace(V) {
+  const K = 9351;
+  const pads = shifted();
+  for (let i = 9000; i < pads.length; i++) pads[i] = 0;
+  let inst;
+  const tel = [];
+  const q = await WebAssembly.instantiate(bytes, { env: { host_frame: f => {
+    const ex = inst.exports;
+    const g = a => ex.ng_ram_rd(a);
+    if (f >= 9050 && g(0x6D) === 1) {
+      let p2 = 0;
+      if (V === 'A') p2 = (f < 9060) ? 64 : ((f % 10) < 5 ? 2 : 0);
+      else if (V === 'B') p2 = 32 | (((f % 10) < 5) ? 2 : 0);
+      else if (V === 'C') p2 = 64 | 32 | (((f % 10) < 5) ? 2 : 0);
+      ex.ng_set_pad(p2);
+    }
+    if (f >= 9050 && f <= 9350 && f % 5 === 0) {
+      let h = '';
+      for (let sl = 0; sl < 8; sl++) h += g(0x490 + sl).toString(16).padStart(2, '0');
+      tel.push([f, g(0x65), g(0x8A), h]);
+    }
+    if (f + 1 >= K) throw new Error('STOP');
+  } } });
+  inst = q.instance;
+  const ex = inst.exports;
+  const mem = new Uint8Array(ex.memory.buffer);
+  mem.set(pads, ex.ng_tape_ptr());
+  mem.set(prg, ex.ng_stage_ptr()); ex.ng_load_prg();
+  mem.set(chr, ex.ng_stage_ptr()); ex.ng_load_chr();
+  try { ex.ng_boot(); } catch (e) { if (e.message !== 'STOP') throw e; }
+  return { tel, trap: ex.ng_trap_flag() };
+}
+for (const V of ['A', 'B', 'C']) {
+  const r1 = await runFace(V), r2 = await runFace(V);
+  ck(r1.trap === 0 && r2.trap === 0, 'bar face-' + V + ' trap-free K=9351');
+  const distinct = [...new Set(r1.tel.map(t => t[3]))].sort();
+  ck(distinct.length === 2 && distinct[0] === '0000000000000000' && distinct[1] === '0000000000000010', 'bar face-' + V + ' slots-static', distinct.join(' '));
+  ck(JSON.stringify(r1.tel) === JSON.stringify(r2.tel), 'bar face-' + V + ' det-x2', 'samples=' + r1.tel.length);
+}
 console.log(fail ? 'RESULT FAIL' : 'RESULT ALL-GREEN');
 process.exit(fail ? 1 : 0);

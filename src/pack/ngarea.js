@@ -102,7 +102,9 @@
 //   (NMI-side, ~1/sec) bypasses the stall: time-over (1,1)->(0,0) @f18240
 //   with hp=16, lives 1->0. Natural survival past the bar (1hp entry +
 //   thug room + ~150s clock) remains gameplay-skill matter, NOT a model
-//   gap; every palette in (1,1) stages through the same F6B5 path.
+//   gap; sword never lands there (facing-left/crouch/combined slash variants:
+//   all $490 slot bytes static 03/04=00 07=0x10 through f9350, zero
+//   hits -- scripted chasers); every palette in (1,1) stages through the same F6B5 path.
 // - BOSS PALETTES CLOSED (no boss-specific staging path exists): bank7
 //   census shows exactly two pool->PPU readers -- the F6B5 room-entry
 //   stager (sole caller of the F745 pool-copy; all 8 F745 call sites sit
@@ -131,11 +133,17 @@
 // - Boss evidence grades (gameplay, never palette): (21,47)=6-5 FINAL BOSS
 //   CONFIRMED (giant head visual + ENEMY bar + real combat hp 16->14 +
 //   act-6 checkpoint target); (19,45)+(20,46)=6-4 boss complex CONFIRMED
-//   (arena art + ENEMY bar + combat); (7,12)=3-3 STRONG (scroll-0 arena
-//   lock ~1000f alive + red figure + act-3 end); (4,9)=2-3 PROBABLE ($8C=3
-//   lock 4000f+ alive, hp 16->11 stable, act-2 end); (15,34) DOUBTFUL (act-5 end + fuse kill @f9491 exact x3, zero combat;
+//   (arena art + ENEMY bar + combat); (7,12)=3-3 CONFIRMED (ENEMY bar +
+//   red demon + scroll-0 $8C=3 lock, hp 16->2 heavy two-way combat, act-3
+//   end, death-transit (6,11)); (4,9)=2-3 CONFIRMED (ENEMY bar + statue
+//   arena + scroll-0 $8C=3 lock, survives to f11000, hp 16->11 by hits,
+//   act-2 end); (11,21)=4-4 CONFIRMED (ENEMY bar + heads/statues +
+//   scroll-0 lock, hp 16->1 brutal combat, act-4 end, death-transit
+//   (10,17)); (9,16)=4-2 STRONG transit-arena (ENEMY bar + bridge art,
+//   scroll ADVANCES 165->461 + hp 16->10 by hits, act-4 middle);
+//   (15,34) DOUBTFUL (act-5 end + fuse kill @f9491 exact x3, zero combat;
 //   ambush, not a fight);
-//   (11,21)=4-4 PROBABLE (act-4 end, brutal); (1,1)=1-2 bar-boss CONFIRMED (ENEMY bar visual + enemies + waves
+//   (11,21) CONFIRMED above; (1,1)=1-2 bar-boss CONFIRMED (ENEMY bar visual + enemies + waves
 //   + real two-way combat hp 255->253 + combat-driven E3B4 $8B.6+$84.0
 //   death @9214 hp-independent; single-screen arena scroll 0;
 //   survival = no-hit skill). Boss rooms named by gameplay above (ngAreaRole).
@@ -429,10 +437,11 @@ export function ngAreaRole(i, sub) {
   if (i === 0) return 'room-0 stage 1-1 start (proven live)';
   if (i === 1) return 'room-1 (proven live)';
   if (i === 2) return 'area 2 (spots validated live)';
-  if (i === 4) return 'area $6D=4 sub 9, stage 2-3 boss-candidate (arena lock, proven live)';
-  if (i === 7) return 'area $6D=7 sub 12, stage 3-3 boss-candidate (scroll-lock, proven live)';
+  if (i === 4) return 'area $6D=4 sub 9, stage 2-3 boss (ENEMY bar + arena lock + combat, proven live)';
+  if (i === 7) return 'area $6D=7 sub 12, stage 3-3 boss (ENEMY bar + scroll-lock + combat, proven live)';
   if (i === 12) return 'area $6D=12 sub 22, stage 5-1 autoscroll transit (proven live)';
-  if (i === 11) return 'area $6D=11 sub 21, stage 4-4 act end (proven live)';
+  if (i === 9) return 'area $6D=9 sub 16, stage 4-2 transit-arena (ENEMY bar + combat, scroll advances, proven live)';
+  if (i === 11) return 'area $6D=11 sub 21, stage 4-4 boss (ENEMY bar + scroll-lock + combat, proven live)';
   if (i === 15) return 'area $6D=15 sub 34, stage 5-4 act end (scripted $8A-fuse kill, proven live)';
   if (i === 19) return 'area $6D=19 sub 45, stage 6-4 boss (arena, proven live)';
   if (i === 20) return 'area $6D=20 sub 46, stage 6-4 boss (arena, proven live)';

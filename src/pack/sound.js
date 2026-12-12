@@ -84,18 +84,21 @@ export const JASON_SLOT = { IDLE: 0, SECOND_HURT: 1, HIT: 2, STAGING: 3 };
 // destruction requests $51 (slot0 actor->4, $C5 bit3 set), then CDBA
 // reloads AREA_SONGS[0] and the tank respawns at full HP (629f idle cycle).
 export const TANK_DESTRUCTION = { SONG: 0x51, SLOT0_ACTOR: 4, C5_BIT: 0x08, CYCLE_IDLE: 629 };
-// SITES: song id (hex) -> [{b: bank, cpu: addr, n: note}]. "trigger TBD"
-// = ROM-byte-pinned but not yet dynamically attributed.
+// SITES: song id (hex) -> [{b: bank, cpu: addr, n: note}]. Attribution = static gate decode
+// (ROM bytes) + live sentinel-override causality (bm_siteovr_set swaps the site LDA to
+// $50; the song event must move to $50 at identical frames/contexts, det-x2).
+// LIVE = sentinel-confirmed; EXCLUDED = sentinel left events intact in that route;
+// unreached = gate decoded but no tested route satisfies it yet (deep-gameplay-gated).
 export const SITES = {
   '1F': [{ b: 6, cpu: 0x9757, n: 'bomb conduct (L9738 $03FC bits; tail JSR 0x9769)' }],
   '21': [{ b: 6, cpu: 0x975D, n: 'bomb conduct (shared tail JSR 0x9769)' }],
   '22': [{ b: 6, cpu: 0x9763, n: 'bomb conduct (shared tail JSR 0x9769)' }],
-  '1D': [{ b: 6, cpu: 0xA31E, n: 'trigger TBD' }, { b: 6, cpu: 0xA33B, n: 'trigger TBD' }, { b: 7, cpu: 0x96B9, n: 'boss-crit (D6AB fallthrough)' }],
-  '20': [{ b: 6, cpu: 0xAA4D, n: 'trigger TBD' }],
-  '23': [{ b: 6, cpu: 0x9EA0, n: 'trigger TBD' }],
+  '1D': [{ b: 6, cpu: 0xA31E, n: 'actor $49 damage vocalize (A2FA/D697 path; fires iff slot aux $53==0; $53 = actor data-table byte via A2E9; needs damaging hit on actor73 with zero-aux table — unreached in drive/still routes)' }, { b: 6, cpu: 0xA33B, n: 'actor $49 second damage path (extra JSR A350 check); same $53==0 gate; unreached live' }, { b: 7, cpu: 0x96B9, n: 'boss-crit (D6AB fallthrough)' }],
+  '20': [{ b: 6, cpu: 0xAA4D, n: 'actor $65 $11-grid vocalize ((A&$20)==0 skip; ($11&$1F)!=0 skip); LIVE B0/B1 spawn7 routes f872+ slots $65; sentinel-override replaces at identical frames det-x2' }],
+  '23': [{ b: 6, cpu: 0x9EA0, n: 'shared movement vocalize sub entry_9E9E (7 direct JSR call sites in actor $36/$3C/$3E/$40/$42/$46/$48 routines); LIVE converter/spawn traffic type3/type8 routes f843+; sentinel-confirmed det-x2' }],
   '24': [{ b: 6, cpu: 0xB23C, n: 'spawner/slot-row writes' }, { b: 6, cpu: 0xB2D8, n: 'spawner/slot-row writes' }, { b: 6, cpu: 0xB66C, n: 'slot rows ($87) + spawn' }, { b: 4, cpu: 0xB54C, n: 'slot-row bump + coord + spawn' }],
-  '25': [{ b: 6, cpu: 0x9EDC, n: 'trigger TBD' }, { b: 6, cpu: 0x9F56, n: 'trigger TBD' }],
-  '27': [{ b: 6, cpu: 0x9F33, n: 'trigger TBD' }, { b: 6, cpu: 0x9FAD, n: 'trigger TBD' }, { b: 6, cpu: 0xA164, n: 'trigger TBD' }],
+  '25': [{ b: 6, cpu: 0x9EDC, n: 'morph-step vocalize (INC $46 actor-id step + song); LIVE type11 route f934+ slots $6D/$39 traffic; sentinel-confirmed det-x2' }, { b: 6, cpu: 0x9F56, n: 'same morph-step shape in actor $3A routine; EXCLUDED in type11 route (sentinel left $25s intact) — needs actor-$3A-state route' }],
+  '27': [{ b: 6, cpu: 0x9F33, n: 'CONTACT vocalize (LD71F overlap gate -> JSR 9B90 spawn-helper -> song); LIVE actor $39 routine, type27 route Jason-overlap f1091/1164/1717/1790/1793; sentinel-confirmed det-x2' }, { b: 6, cpu: 0x9FAD, n: 'same contact shape in actor $3B routine; EXCLUDED in type27 route (actor $3B absent) — needs overlap route' }, { b: 6, cpu: 0xA164, n: 'same contact shape in actor $43 routine; unreached (no Jason<->actor103 overlap in drive/still spawn8 routes)' }],
   '28': [{ b: 6, cpu: 0x9B83, n: 'spawner family (LD7xx gates)' }, { b: 6, cpu: 0x9B8D, n: 'spawner family' }, { b: 6, cpu: 0x9BA6, n: 'spawner family' }, { b: 6, cpu: 0x9BE9, n: 'spawner family tail' }, { b: 4, cpu: 0x932B, n: 'spawner pair (row table L9324)' }, { b: 4, cpu: 0x9335, n: 'spawner pair' }],
   '29': [{ b: 6, cpu: 0xA479, n: 'RNG vocalize (LEB71&15==0, A477 path)' }, { b: 6, cpu: 0xA823, n: 'RNG vocalize' }, { b: 6, cpu: 0xA89A, n: 'RNG vocalize' }, { b: 6, cpu: 0xA969, n: 'RNG vocalize' }],
   '2C': [{ b: 6, cpu: 0x9CF6, n: 'death chain (byte10<6 even; ->$9D09)' }, { b: 4, cpu: 0x96AC, n: 'death chain twin (byte10<6 even; ->$96BF)' }],
@@ -103,8 +106,8 @@ export const SITES = {
   '2E': [{ b: 6, cpu: 0x9491, n: 'Up-press door fanfare ($F3 game $80, L948B)' }],
   '2F': [{ b: 6, cpu: 0x989F, n: 'spawn helper LD790 tail + pos tables' }, { b: 6, cpu: 0x9AF3, n: 'spawn helper LD790 tail (2nd)' }],
   '30': [{ b: 6, cpu: 0x9325, n: 'powerup beep ($90=2, $10&7==3)' }],
-  '31': [{ b: 6, cpu: 0xBB0D, n: 'trigger TBD' }],
-  '32': [{ b: 6, cpu: 0xBB68, n: 'trigger TBD' }],
+  '31': [{ b: 6, cpu: 0xBB0D, n: 'actor $91 column cycle-start vocalize ($51==0 -> reload $20, DEC $3F, song, $44=$42); LIVE type32 B0 route f984 slots $91; sentinel-confirmed det-x2' }],
+  '32': [{ b: 6, cpu: 0xBB68, n: 'column second-phase ($CBA9-gated, after LDA#$4C/JSR $D851 setup); unreached in 4000f combat route' }],
   '3B': [{ b: 6, cpu: 0x8207, n: 'Jason state init ($50/$F3 gate, byte10=1, L81F4)' }],
   '33': [{ b: 6, cpu: 0x861D, n: 'second hurt (byte10=1, $4F=$20; no restore)' }],
   '34': [{ b: 6, cpu: 0x8826, n: 'bomb press ($F3 game $40) + slot-14 gate + spawn actor $2A' }],
@@ -112,14 +115,14 @@ export const SITES = {
   '3E': [{ b: 6, cpu: 0x8673, n: 'actor morph ($46=$1D + pos, $4D=$E4)' }, { b: 6, cpu: 0x88CD, n: 'slot backup to $03D0 + byte10=0' }],
   '3F': [{ b: 6, cpu: 0x9CFE, n: 'death chain alternate (byte10<6 odd)' }, { b: 4, cpu: 0x96B4, n: 'death chain alternate twin' }],
   '40': [{ b: 6, cpu: 0x9D06, n: 'death chain (byte10>=6)' }, { b: 4, cpu: 0x96BC, n: 'death chain twin (byte10>=6)' }],
-  '41': [{ b: 6, cpu: 0x9E10, n: 'indirect vector via $7A/$7B (L9E21)' }, { b: 6, cpu: 0x9E4F, n: 'trigger TBD' }],
+  '41': [{ b: 6, cpu: 0x9E10, n: 'indirect vector via $7A/$7B (L9E21)' }, { b: 6, cpu: 0x9E4F, n: 'DEC-$51 phase markers ($10/$20/$30) in actor $29 routine; unreached (needs $51-sweep states)' }],
   '42': [{ b: 6, cpu: 0xA42B, n: '$55 vocalize grid (A40E: byte10==0,$52==0,$11&15==0)' }, { b: 6, cpu: 0xA91B, n: 'boss vocalize grid (A8FE, actor 99)' }],
   '43': [{ b: 6, cpu: 0xA5D3, n: 'bit-effect twin ($51!=0-gated)' }, { b: 6, cpu: 0xBA11, n: 'bit-effect twin ($51!=0-gated)' }],
-  '44': [{ b: 6, cpu: 0x9E79, n: 'trigger TBD' }],
+  '44': [{ b: 6, cpu: 0x9E79, n: '$09-active + $03FC.3 + LD71F($00)==0 gate in actor $29 routine; unreached in tested routes' }],
   '45': [{ b: 6, cpu: 0xAE16, n: '$11&7 grid vocalize (byte10!=0 skip)' }],
   '46': [{ b: 6, cpu: 0xB426, n: '$51-decay expiry ($51 hits 0)' }],
   '4A': [{ b: 6, cpu: 0x8C79, n: 'spawner (D851 family)' }],
-  '4C': [{ b: 6, cpu: 0xB8D0, n: 'trigger TBD' }],
+  '4C': [{ b: 6, cpu: 0xB8D0, n: 'actor $8B $11-grid vocalize (($11&$0F)!=0 skip); LIVE type27 B1 route f953+ slots $8B; sentinel-confirmed det-x2' }],
   '4D': [{ b: 6, cpu: 0x99E9, n: '$10&3 phase table L99ED -> $47 + actor init' }],
   '51': [{ b: 6, cpu: 0x857D, n: 'dungeon explosion (D4=6, C5 bit3)' }, { b: 4, cpu: 0x8C61, n: 'tank destruction (slot0->4, C5 bit3)' }],
   '2A': [{ b: 4, cpu: 0xA120, n: 'tank area-BGM select tail (LDA LA124,x at 0xA11D upstream)' }],

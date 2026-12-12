@@ -120,9 +120,9 @@ const ngDocLiveEmpty = ed.buildNgDoc(ngStock, ngD, ngH, ngF, "t", { kinds: {}, s
 ck("ng doc live empty", !ngDocLiveEmpty.stats && ngDocLiveEmpty.editorVersion === "nge2");
 import { ngChrRole as ngRolePin, ngChrBankLabel as ngLabelPin } from "../src/pack/ngchr.js";
 ck("ngchr boot", ngLabelPin(0).indexOf("boot") >= 0);
-ck("ngchr title16", ngLabelPin(16).indexOf("stage 1-1") >= 0);
+ck("ngchr title16", ngLabelPin(16).indexOf("all 22 areas") >= 0);
 ck("ngchr game27", ngRolePin(27).indexOf("chr0") >= 0);
-ck("ngchr open5", ngRolePin(5).indexOf("OPEN") >= 0);
+ck("ngchr areas5", ngRolePin(5).indexOf("unused") === 0);
 import { parsePalettes as ngParsePal, isSafePalVal as ngSafePalVal, NGPAL_BANK as NGPALB, NGPAL_BG_OFF as NGPALBGO, NGPAL_BG_ROWS as NGPALBGR, NGPAL_SP_OFF as NGPALSPO, NGPAL_SP_ROWS as NGPALSPR, NGPAL_ROW as NGPALR } from "../src/pack/ngpal.js";
 const ngB0 = rom.slice(16 + 0 * 16384, 16 + 1 * 16384);
 const ngPalParsed = ngParsePal(ngB0);

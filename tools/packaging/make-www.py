@@ -59,7 +59,7 @@ def main():
     for name in ("index.html", "src", "manifest.webmanifest", "sw.js"):
         if not (REPO / name).exists():
             sys.exit(f"missing frontend input: {name}")
-    wasms = ["game.wasm", "fq.wasm", "jts.wasm", "ng.wasm"]
+    wasms = ["game.wasm", "fq.wasm", "jts.wasm", "ng.wasm", "cv2.wasm"]
     for wname in wasms:
         wasm = REPO / "build" / wname
         if not wasm.is_file() or wasm.stat().st_size == 0:

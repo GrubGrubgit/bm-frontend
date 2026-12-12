@@ -156,7 +156,7 @@ if (qs.has("headless")) {
 
 // ---- L2: wasm core + C/JS contract (SPEC section 5). ----
 import { GameHost } from "./core/host.js";
-const wasmHosts = { bm: new GameHost(GAMES.bm), fq: new GameHost(GAMES.fq), jts: new GameHost(GAMES.jts), ng: new GameHost(GAMES.ng) };
+const wasmHosts = { bm: new GameHost(GAMES.bm), fq: new GameHost(GAMES.fq), jts: new GameHost(GAMES.jts), ng: new GameHost(GAMES.ng), cv2: new GameHost(GAMES.cv2) };
 const wasmHost = wasmHosts.bm;
 const mesenHost = new MesenHost();
 let l2host = wasmHost;
@@ -173,7 +173,7 @@ try {
   var __bmMod = String((import.meta && import.meta.url) || "");
   if (/src\/app\.js([?#].*)?$/.test(__bmMod)) window.__BM_BASE = __bmMod.replace(/src\/app\.js([?#].*)?$/, "");
 } catch (eB) {}
-const WASM_PATHS = { bm: "build/game.wasm", fq: "build/fq.wasm", jts: "build/jts.wasm", ng: "build/ng.wasm" };
+const WASM_PATHS = { bm: "build/game.wasm", fq: "build/fq.wasm", jts: "build/jts.wasm", ng: "build/ng.wasm", cv2: "build/cv2.wasm" };
 function wasmPath() { return WASM_PATHS[activeGame()] || WASM_PATHS.bm; }
 function wasmURL() {
   const rel = wasmPath();
@@ -2289,7 +2289,8 @@ function syncGameUI() {
     const es = document.getElementById("engineSel");
     if (es) {
       const mo = es.querySelector('option[value="mesen"]');
-      if (mo) { mo.disabled = false; }
+      if (mo) { mo.disabled = (gameDef(g).engines || []).indexOf('mesen') < 0; }
+      if (mo && mo.disabled && prefs.engine === 'mesen') { prefs.engine = 'wasm'; try { savePrefs(prefs); } catch (eP) {} }
       if (es.value !== prefs.engine) es.value = prefs.engine;
     }
   } catch (e) {}

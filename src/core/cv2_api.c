@@ -120,6 +120,9 @@ int cv2_apu_head(void) { return apu_head; }
 int cv2_ram_rd(int a) { return ram[a & 0x7FF]; }
 int cv2_sram_ptr(void) { return (int)(intptr_t)sram; }
 int cv2_sram_size(void) { return 8192; }
+// Battery aliases (FQ pattern): host save/load drives wram_*; CV2 battery is sram.
+int cv2_wram_ptr(void) { return (int)(intptr_t)sram; }
+int cv2_wram_size(void) { return 8192; }
 // Snap record (4160B) mirrors the native engine dump_snap: live ram 2048 +
 // vram 2048 + 64B footer. host_frame fires post-NMI like nmi_hook, and the
 // raster below only reads PPU state, so bytes match the native record exactly.

@@ -41,13 +41,15 @@ WASM_Q = Q + 'build/game.wasm' + Q
 WASM_Q2 = Q + 'build/fq.wasm' + Q
 WASM_Q3 = Q + 'build/jts.wasm' + Q
 WASM_Q4 = Q + 'build/ng.wasm' + Q
+WASM_Q5 = Q + 'build/cv2.wasm' + Q
 STORE_LINE = 'import { savePack, loadPack, wipeAll, wipeGame, loadRomId } from ' + Q + './pack/store.js' + Q + ';'
 assert WASM_Q in app, 'wasm-path-moved'
+assert WASM_Q5 in app, 'wasm-path-cv2'
 assert WASM_Q2 in app, 'wasm-path-fq'
 assert WASM_Q3 in app, 'wasm-path-jts'
 assert WASM_Q4 in app, 'wasm-path-ng'
 assert STORE_LINE in app, 'store-import-moved'
-assert app.count(WASM_Q) == 1 and app.count(WASM_Q2) == 1 and app.count(WASM_Q3) == 1 and app.count(WASM_Q4) == 1, 'wasm-count-changed'
+assert app.count(WASM_Q) == 1 and app.count(WASM_Q2) == 1 and app.count(WASM_Q3) == 1 and app.count(WASM_Q4) == 1 and app.count(WASM_Q5) == 1, 'wasm-count-changed'
 prf = rd('src/ui/prefs.js').decode('utf-8')
 ENG = 'const ENGINES = [' + Q + 'wasm' + Q + ', ' + Q + 'mesen' + Q + '];'
 assert ENG in prf, 'engines-moved'
@@ -67,9 +69,10 @@ WASM_NEW = '(BM_BASE + ' + Q + 'build/game.wasm' + Q + ')'
 WASM_NEW2 = '(BM_BASE + ' + Q + 'build/fq.wasm' + Q + ')'
 WASM_NEW3 = '(BM_BASE + ' + Q + 'build/jts.wasm' + Q + ')'
 WASM_NEW4 = '(BM_BASE + ' + Q + 'build/ng.wasm' + Q + ')'
-app3 = app2.replace(WASM_Q, WASM_NEW).replace(WASM_Q2, WASM_NEW2).replace(WASM_Q3, WASM_NEW3).replace(WASM_Q4, WASM_NEW4)
+WASM_NEW5 = '(BM_BASE + ' + Q + 'build/cv2.wasm' + Q + ')'
+app3 = app2.replace(WASM_Q, WASM_NEW).replace(WASM_Q2, WASM_NEW2).replace(WASM_Q3, WASM_NEW3).replace(WASM_Q4, WASM_NEW4).replace(WASM_Q5, WASM_NEW5)
 assert app3.count(WASM_Q) == app3.count(WASM_NEW), 'wasm-wrap'
-assert app3.count(WASM_NEW) == 1 and app3.count(WASM_NEW2) == 1 and app3.count(WASM_NEW3) == 1 and app3.count(WASM_NEW4) == 1, 'wasm-new-count'
+assert app3.count(WASM_NEW) == 1 and app3.count(WASM_NEW2) == 1 and app3.count(WASM_NEW3) == 1 and app3.count(WASM_NEW4) == 1 and app3.count(WASM_NEW5) == 1, 'wasm-new-count'
 prf2 = prf  # 0.2.41 both engines on the page
 rep2 = rep
 assert PKG_RAW not in rep2, 'pkg-left'

@@ -74,26 +74,31 @@ async function run(stopAt, tapeBuf, dumpSnaps) {
   mem().set(prg, ex.cv2_stage_ptr()); ex.cv2_load_prg();
   mem().set(chr, ex.cv2_stage_ptr()); ex.cv2_load_chr();
   try { ex.cv2_boot(); } catch (e) { if (e.message !== "STOP") throw e; }
-  return { hashes, snaps, png, trap: ex.cv2_trap_flag(), st30: ex.cv2_ram_rd(0x30), st51: ex.cv2_ram_rd(0x51), scrX: ex.cv2_ram_rd(0x348) };
+  let drained = 0, chunk = 1;
+  while (chunk > 0 && drained < 200000) { chunk = ex.cv2_audio_read(ex.cv2_stage_ptr(), 256); drained += chunk; }
+  return { hashes, snaps, png, trap: ex.cv2_trap_flag(), apuHead: ex.cv2_apu_head(), drained, st30: ex.cv2_ram_rd(0x30), st51: ex.cv2_ram_rd(0x51), scrX: ex.cv2_ram_rd(0x348) };
 }
 const eq = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 const a = await run(K, zeroTape, false);
 const b = await run(K, zeroTape, false);
 ck(eq(a.hashes, b.hashes), "reset-determinism K=" + K);
 ck(a.trap === 0 && b.trap === 0, "trap-free no-input");
-const t = await run(K, tape, true);
-ck(t.trap === 0, "trap-free " + TAPEPATH.split("/").pop() + " K=" + K);
-ck(t.snaps.length === Math.floor(K / 30), "snap cadence " + t.snaps.length + "==" + Math.floor(K / 30));
+const TK = 1300;
+const t = await run(TK, tape, true);
+ck(t.trap === 0, "trap-free " + TAPEPATH.split("/").pop() + " K=" + TK);
+ck(t.snaps.length === Math.floor(TK / 30), "snap cadence " + t.snaps.length + "==" + Math.floor(TK / 30));
+console.log("apu head no-input=" + a.apuHead + " drained=" + a.drained + " | tape head=" + t.apuHead + " drained=" + t.drained);
+ck(t.apuHead > 0 && t.drained > 100, "apu ring fills+drains on tape run");
 // Native reference: rebuild combined_run.c via repo mkcombo.py, gcc, same ROM+tape.
 const scratch = process.env.CV2_SCRATCH;
 if (!scratch || process.env.CV2_NONATIVE) { console.log("SKIP native-parity (scratch unset or CV2_NONATIVE)"); }
 else {
   execFileSync("sh", ["-c", "python3 " + CV2_REPO + "/tools/lift/mkcombo.py && cp build/eng/combined_run.c " + scratch + "/combined_run.c && gcc -O1 -I " + CV2_REPO + "/tools/lift" + " " + scratch + "/combined_run.c -o " + scratch + "/eng_run"], { cwd: CV2_REPO + "/tools/lift", stdio: "pipe" });
-  execFileSync(scratch + "/eng_run", [ROMPATH, TAPEPATH, String(K)], { cwd: scratch, stdio: "pipe" });
+  execFileSync(scratch + "/eng_run", [ROMPATH, TAPEPATH, String(TK)], { cwd: scratch, stdio: "pipe" });
   const nat = readFileSync(scratch + "/eng_snap.bin");
   const R = 4160;
   let n = 0, badv = 0, maxr = 0, badf = 0;
-  for (let j = 0; j < K / 30 && (j + 1) * R <= nat.length && j < t.snaps.length; j++, n++) {
+  for (let j = 0; j < t.snaps.length && (j + 1) * R <= nat.length; j++, n++) {
     const e = nat.slice(j * R, j * R + 4096), w = t.snaps[j].slice(0, 4096);
     let dr = 0, dv = 0;
     for (let i = 0; i < 2048; i++) if (e[i] !== w[i]) dr++;

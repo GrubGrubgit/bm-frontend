@@ -53,6 +53,7 @@ uint8_t framebuf[256 * 240 * 4];
 static uint8_t bg_opaque[256 * 240];
 static void render(void);
 __attribute__((import_module("env"))) __attribute__((import_name("host_frame"))) void host_frame(int frame);
+static int apu_tail;
 static int cv2_frame_no;
 static uint8_t cv2_pad;
 // Live pad OR tape replay: headless verify scripts load cv2_tape and never call
@@ -85,6 +86,7 @@ void cv2_boot(void) {
   in_nmi = 0; nmi_armed = 1; nmi_pc = 0; nmi_next_edge = 0;
   uw_abort = 0;
   cv2_frame_no = 0; cv2_pad = 0;
+  apu_head = 0; apu_tail = 0;
   cv2_trap_seen = 0; cv2_trap_name[0] = 0;
   nmi_log_fn = 0; uw_local_fn = 0;
   pad_sample_fn = cv2_pad_fn; nmi_fire_fn = cv2_nmi_frame;
@@ -98,6 +100,23 @@ int cv2_video_ptr(void) { return (int)(intptr_t)framebuf; }
 int cv2_oam_ptr(void) { return (int)(intptr_t)oam; }
 int cv2_frame_no_get(void) { return cv2_frame_no; }
 void cv2_set_pad(int m) { cv2_pad = (uint8_t)(m & 0xFF); }
+// ---- game-independent APU event drain (same 8-byte event layout as BM/FQ) ----
+// The runtime logs every $4000-$4017 WR into apu_ring with a cycles timestamp
+// (see runtime.h); host.js audioFrame drains through this export (Phase-B shell).
+int cv2_audio_read(int dst_ptr, int max) {
+  uint8_t *dst = (uint8_t *)(intptr_t)dst_ptr;
+  int n = 0;
+  while (apu_tail < apu_head && n < max) {
+    ApuEv *e = &apu_ring[(apu_tail++) & 255];
+    dst[0] = (uint8_t)(e->a & 0xFF); dst[1] = (uint8_t)(e->a >> 8);
+    dst[2] = e->v; dst[3] = 0;
+    dst[4] = (uint8_t)(e->c & 0xFF); dst[5] = (uint8_t)((e->c >> 8) & 0xFF);
+    dst[6] = (uint8_t)((e->c >> 16) & 0xFF); dst[7] = (uint8_t)(e->c >> 24);
+    dst += 8; n++;
+  }
+  return n;
+}
+int cv2_apu_head(void) { return apu_head; }
 int cv2_ram_rd(int a) { return ram[a & 0x7FF]; }
 int cv2_sram_ptr(void) { return (int)(intptr_t)sram; }
 int cv2_sram_size(void) { return 8192; }

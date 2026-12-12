@@ -129,7 +129,7 @@ const stock = buildPack(rom, "ref.nes").pack;
   const d10 = actorSpriteFor(false, 53);
   ok("live d53 walker", !!d10 && d10.tiles.length === 6 && has(d10, 0x15) && has(d10, 0x40) && d10.sub === 0 && d10.w === 24);
   const d03 = actorSpriteFor(false, 57);
-  ok("live d57 walker", !!d03 && d03.tiles.length === 6 && has(d03, 0x20) && has(d03, 0x50) && d03.sub === 0 && d03.h === 16);
+  ok("live d57 walker frame A", !!d03 && d03.tiles.length === 6 && has(d03, 0x20) && has(d03, 0x40) && !has(d03, 0x50) && d03.sub === 0 && d03.h === 16);
   ok("live t4-t53-t57 summary", liveSpriteSummary(false, 4).indexOf("$c5") >= 0 && liveSpriteSummary(false, 53).indexOf("$11") >= 0 && liveSpriteSummary(false, 57).indexOf("6spr") >= 0);
   ok("live table complete", (() => { for (let t = 0; t < 128; t++) { if (actorFor(true, t) != null && actorSpriteFor(true, t) === undefined) return false; if (actorFor(false, t) != null && actorSpriteFor(false, t) === undefined) return false; } return true; })());
   ok("live actor ids", actorFor(true, 14) === 0x45 && actorFor(true, 33) === 0x23 && actorFor(false, 0) === 0x55 && actorFor(false, 33) === 0x35);

@@ -153,7 +153,9 @@ export function spriteFor(type) {
 // tiles[] = widest observed frame; a = OAM attr (provenance; the marker renders
 // with spec.sub); dx/dy = px offsets from the cluster min; w/h = composite px
 // (tank 8x16: each OAM tile renders a pair, so OAM-row dy step 16, h = maxDy+16;
-// dun 8x8: dy step 8, h = maxDy+8). Probes: probe-oam (stock drive) +
+// dun 8x8: dy step 8, h = maxDy+8). frames[] (when present) lists every observed
+// animation frame as a complete tiles[] array in display order; tiles[] remains
+// frame A, so markers are unchanged. Probes: probe-oam (stock drive) +
 // probe-sweep/sweep2 (cooked still+drive, all dynamics x2) + sweep-ovh/dun/ext
 // (cooked same-type per unobserved actor, still+drive to f2300, native-area
 // re-probes for area-gated t23/t19/t20) -- OAM via bm_oam_ptr, slots via $0400.
@@ -240,21 +242,33 @@ export const ACTOR_SPRITES = {
   0x74: { tank: { sub: 0, w: 8, h: 16, tiles: [
     { t: 0x11, a: 0x0c, dx: 0, dy: 0 } ],
     note: 't48 splits: $5f swarm (c7/d7 core + c9/cb/d9/db) alongside' } },
-  0x03: { dun: { sub: 0, w: 24, h: 16, tiles: [
-    { t: 0x20, a: 0x40, dx: 0, dy: 0 }, { t: 0x10, a: 0x40, dx: 8, dy: 0 },
-    { t: 0x15, a: 0x40, dx: 16, dy: 0 }, { t: 0x30, a: 0x10, dx: 0, dy: 8 },
-    { t: 0x0c, a: 0x40, dx: 8, dy: 8 }, { t: 0x50, a: 0x10, dx: 16, dy: 8 } ],
-    note: 't57 walker; bottom-right cell alternates $50/$40 ~10f; X-flip variants seen (B/C/D instances); frames TBD' } },
   0x10: { dun: { sub: 0, w: 24, h: 24, tiles: [
     { t: 0x15, a: 0x00, dx: 0, dy: 7 }, { t: 0x10, a: 0x00, dx: 8, dy: 7 },
     { t: 0x20, a: 0x10, dx: 16, dy: 7 }, { t: 0x30, a: 0x10, dx: 0, dy: 16 },
     { t: 0x0c, a: 0x00, dx: 8, dy: 15 }, { t: 0x40, a: 0x10, dx: 16, dy: 16 } ],
     note: 't53 walker (frame B $50; same 3x2 component as $03); bottom-right alternates $50/$40 ~10f; bottom-left attr flips $10/$50; flip variant {50,0c,30}; static behind-BG 3x3 $19 block (attrs $20/$30, invisible on HW) excluded; converts $10->$11 ~f980; head roams -1px/f from spawn (dy7/dy15 = screen rounding)' } },
   0x03: { dun: { sub: 0, w: 24, h: 16, tiles: [
-    { t: 0x20, a: 0x40, dx: 0, dy: 0 }, { t: 0x10, a: 0x40, dx: 8, dy: 0 },
+    { t: 0x20, a: 0x50, dx: 0, dy: 0 }, { t: 0x10, a: 0x40, dx: 8, dy: 0 },
     { t: 0x15, a: 0x40, dx: 16, dy: 0 }, { t: 0x30, a: 0x10, dx: 0, dy: 8 },
-    { t: 0x0c, a: 0x40, dx: 8, dy: 8 }, { t: 0x50, a: 0x10, dx: 16, dy: 8 } ],
-    note: 't57 walker; bottom-right cell alternates $50/$40 ~10f; X-flip variants seen (B/C/D instances); frames TBD' } },
+    { t: 0x0c, a: 0x40, dx: 8, dy: 8 }, { t: 0x40, a: 0x10, dx: 16, dy: 8 } ],
+    frames: [
+      { name: 'A', tiles: [
+        { t: 0x20, a: 0x50, dx: 0, dy: 0 }, { t: 0x10, a: 0x40, dx: 8, dy: 0 },
+        { t: 0x15, a: 0x40, dx: 16, dy: 0 }, { t: 0x30, a: 0x10, dx: 0, dy: 8 },
+        { t: 0x0c, a: 0x40, dx: 8, dy: 8 }, { t: 0x40, a: 0x10, dx: 16, dy: 8 } ] },
+      { name: 'B', tiles: [
+        { t: 0x20, a: 0x50, dx: 0, dy: 0 }, { t: 0x10, a: 0x40, dx: 8, dy: 0 },
+        { t: 0x15, a: 0x40, dx: 16, dy: 0 }, { t: 0x40, a: 0x10, dx: 0, dy: 8 },
+        { t: 0x0c, a: 0x40, dx: 8, dy: 8 }, { t: 0x30, a: 0x50, dx: 16, dy: 8 } ] },
+      { name: 'C', tiles: [
+        { t: 0x20, a: 0x50, dx: 0, dy: 0 }, { t: 0x10, a: 0x40, dx: 8, dy: 0 },
+        { t: 0x15, a: 0x40, dx: 16, dy: 0 }, { t: 0x30, a: 0x50, dx: 0, dy: 8 },
+        { t: 0x0c, a: 0x40, dx: 8, dy: 8 }, { t: 0x50, a: 0x10, dx: 16, dy: 8 } ] },
+      { name: 'D', tiles: [
+        { t: 0x20, a: 0x50, dx: 0, dy: 0 }, { t: 0x10, a: 0x40, dx: 8, dy: 0 },
+        { t: 0x15, a: 0x40, dx: 16, dy: 0 }, { t: 0x50, a: 0x10, dx: 0, dy: 8 },
+        { t: 0x0c, a: 0x40, dx: 8, dy: 8 }, { t: 0x30, a: 0x10, dx: 16, dy: 8 } ] } ],
+    note: 't57 walker A/B/C/D; display order A->B->C->D; top row fixed $20/$50 $10/$40 $15/$40; bottom row A $30/$10 $0c/$40 $40/$10, B $40/$10 $0c/$40 $30/$50, C $30/$50 $0c/$40 $50/$10, D $50/$10 $0c/$40 $30/$10; raw dy7/8/9 OAM-row shear normalized to dy8' } },
   0x10: { dun: { sub: 0, w: 24, h: 24, tiles: [
     { t: 0x15, a: 0x00, dx: 0, dy: 7 }, { t: 0x10, a: 0x00, dx: 8, dy: 7 },
     { t: 0x20, a: 0x10, dx: 16, dy: 7 }, { t: 0x30, a: 0x10, dx: 0, dy: 16 },

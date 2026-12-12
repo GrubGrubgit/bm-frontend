@@ -6,7 +6,7 @@
 // bank 3 songs) + chr patches, active immediately via the pack selector.
 import { parseDamage, serializeDamage, isSafeDamageValue, ngKindLabel, NGDMG_COUNT, NGDMG_BANK, NGDMG_OFF, parseHp, serializeHp, isSafeHpValue, NGHP_COUNT, NGHP_BANK, NGHP_OFF, parseDefense, serializeDefense, isSafeDefenseValue, NGDEF_COUNT, NGDEF_BANK, NGDEF_OFF, ngStatsDocVals } from "../pack/ngstats.js";
 import { roomTable, room0Records, isSafeRoomByte, isSafeSpawnKind, spawnTablePtr, parseSpawnTriples, followerEntry, isSafeTableIdx, NGROOM_BANK, NGROOM_STAGE11_N, NGROOM1_POOL, NGROOM1_POOL_LEN, NGTHR_TBL, NGPOS_TBL, NGKIND_TBL, NGFOLLOW_MAX_ID, NGSENT_SCORE, NGSENT_BR0, NGSENT_BR1 } from "../pack/ngrooms.js";
-import { songTable, pulseTable, triTable, NGSONG_BANK, NGPULSE_BANK, NGSONG_N, NGPULSE_N, NGTRI_N } from "../pack/ngsongs.js";
+import { songTable, pulseTable, triTable, NGSONG_BANK, NGPULSE_BANK, NGSONG_N, NGPULSE_N, NGTRI_N, NGSONG_STAGE, NGSONG_TITLE, ngSongAreas } from "../pack/ngsongs.js";
 import { makePatch, newCustomId, diffRuns } from "../pack/overlay.js";
 import { saveCustomPack } from "../pack/store.js";
 import { packIpsResult, downloadPackJson, downloadPackIps } from "../pack/exportdl.js";
@@ -453,17 +453,19 @@ function renderSongs() {
     var head = document.createElement("tr");
     var h0 = document.createElement("th"); h0.textContent = "song"; head.appendChild(h0);
     var h1 = document.createElement("th"); h1.textContent = "header ptr"; head.appendChild(h1);
+    var h2 = document.createElement("th"); h2.textContent = "areas"; head.appendChild(h2);
     t.appendChild(head);
     var rows = (st && st.entries) || [];
     for (var i = 0; i < rows.length; i++) {
       var tr = document.createElement("tr");
       var c0 = document.createElement("td"); c0.textContent = String(i + 1); tr.appendChild(c0);
       var c1 = document.createElement("td"); c1.appendChild(hexInput(0x077D + i * 2, S.b3, 0x8000, 0xBFFF, "song ")); tr.appendChild(c1);
+      var c2 = document.createElement("td"); var aa = ngSongAreas(i); c2.textContent = (i === NGSONG_TITLE.idx ? "title" + (aa.length ? " + " : "") : "") + (aa.length ? aa.join(",") : "-"); tr.appendChild(c2);
       t.appendChild(tr);
     }
   }
   var inf = el("ngSongInfo");
-  if (inf) inf.textContent = "32 song header ptrs (song 2 = stage 1-1; track bytes opaque, ptrs only)";
+  if (inf) inf.textContent = "32 song header ptrs (song 2 = title song; areas = live-proven stage-music map)";
   var pt = pulseTable(S.b2);
   var tp = el("ngPulseTbl");
   if (tp) {

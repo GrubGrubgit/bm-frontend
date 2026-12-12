@@ -45,6 +45,38 @@ void cv2_trap(const char *name) {
 }
 int cv2_trap_flag(void) { return cv2_trap_seen; }
 int cv2_trap_namep(void) { return (int)(intptr_t)cv2_trap_name; }
+// ---- CV2 stats overrides (pack/editor, sticky; stock defaults = bit-identical) ----
+// Wired by tools/cv2_vendor.py (H-HP/H-33/H-WHIP/H-SUB/H-T88/H-NIB/H-DMG).
+// Tables mirror src/pack/cv2stats.js STOCK (ROM bank1 bytes); unset = stock.
+static uint8_t cv2_whip_ovr[8]; static uint8_t cv2_whip_has[8];
+static uint8_t cv2_sub_ovr[10]; static uint8_t cv2_sub_has[10];
+static uint8_t cv2_hp_ovr[64]; static uint8_t cv2_hp_has[64];
+static uint8_t cv2_tch_ovr[64]; static uint8_t cv2_tch_has[64];
+static uint8_t cv2_touch_type;
+
+static uint8_t cv2_tab8(uint8_t i, uint8_t n, uint8_t *h, uint8_t *v, uint8_t s) {
+  return (i < n && h[i]) ? v[i] : s;
+}
+uint8_t cv2_whip_dmg(uint8_t i, uint8_t stock) { return cv2_tab8(i, 8, cv2_whip_has, cv2_whip_ovr, stock); }
+uint8_t cv2_sub_dmg(uint8_t i, uint8_t stock) { return cv2_tab8(i, 10, cv2_sub_has, cv2_sub_ovr, stock); }
+uint8_t cv2_kind_hp(uint8_t t, uint8_t stock) { return cv2_tab8(t, 64, cv2_hp_has, cv2_hp_ovr, stock); }
+uint8_t cv2_touch_dmg(uint8_t t, uint8_t stock) { return cv2_tab8(t, 64, cv2_tch_has, cv2_tch_ovr, stock); }
+void cv2_stats_reset(void) {
+  uint8_t i;
+  for (i = 0; i < 8; i++) cv2_whip_has[i] = 0;
+  for (i = 0; i < 10; i++) cv2_sub_has[i] = 0;
+  for (i = 0; i < 64; i++) { cv2_hp_has[i] = 0; cv2_tch_has[i] = 0; }
+}
+static void cv2_setovr(uint8_t i, uint8_t n, uint8_t *h, uint8_t *v, int val) {
+  if (i >= n) return;
+  if (val < 0 || val > 255) h[i] = 0;
+  else { h[i] = 1; v[i] = (uint8_t)val; }
+}
+void cv2_whip_set(int i, int v) { if (i >= 0 && i < 8) cv2_setovr((uint8_t)i, 8, cv2_whip_has, cv2_whip_ovr, v); }
+void cv2_sub_set(int i, int v) { if (i >= 0 && i < 10) cv2_setovr((uint8_t)i, 10, cv2_sub_has, cv2_sub_ovr, v); }
+void cv2_kind_set(int t, int v) { if (t >= 0 && t < 64) cv2_setovr((uint8_t)t, 64, cv2_hp_has, cv2_hp_ovr, v); }
+void cv2_touch_set(int t, int v) { if (t >= 0 && t < 64) cv2_setovr((uint8_t)t, 64, cv2_tch_has, cv2_tch_ovr, v); }
+
 #include "combined_cv2.c"
 // ---- harness state (same pattern as fq_api.c) ----
 static uint8_t stage[131072];

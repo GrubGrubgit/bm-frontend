@@ -59,5 +59,68 @@ ck(cv2Doubles(0x22, 0) === false && cv2Doubles(0x30, 0) === false, "nodouble-lis
 const dv = cv2StatsDocVals({ whip: CV2WHIP_STOCK.slice(), sub: CV2SUB_STOCK.slice(), touch: CV2TOUCH_STOCK.slice(), junk: [1] });
 ck(eq(dv.whip, CV2WHIP_STOCK) && eq(dv.sub, CV2SUB_STOCK) && eq(dv.touch, CV2TOUCH_STOCK) && !("junk" in dv), "model-docvals");
 ck(Object.keys(cv2StatsDocVals({ whip: [1,2], sub: "x", touch: [300] })).length === 0, "model-docvals-reject");
+
+// ---- E. live (wasm + flamekill tape, vendor hooks; ~3 min) ----
+// Pure-flamekill timeline (no preamble): contact ~17895 (hp 0x38->0x20 via
+// E027 path + 8837 path), first flame hit ~17901 (HP 2->1 SURV), kill
+// ~17933-17940 (HP 1->0 KILL, T17->spark $36). Type T17 = 0x17 = 23.
+// Run with CV2_NOLIVE=1 to skip (ROM-only).
+if (!process.env.CV2_NOLIVE) {
+  const LIVEK = 18000;
+  const liveTape = (() => {
+    const buf = new Uint8Array(65536); let lastm = 0, lastf = 0;
+    for (const ln of readFileSync("../work/cv2traces/flamekill.tape", "utf8").split("\n")) {
+      const m = ln.trim().split(/\s+/); if (m.length < 2) continue;
+      const fr = +m[0], mk = parseInt(m[1], 16);
+      for (let i = lastf; i < fr && i < 65536; i++) buf[i] = lastm; lastm = mk; lastf = fr;
+    }
+    for (let i = lastf; i < 65536; i++) buf[i] = lastm; return buf;
+  })();
+  const liveBytes = readFileSync("build/cv2.wasm");
+  const chr = rom.slice(16 + 131072, 16 + 262144);
+  const liveMod = await WebAssembly.compile(liveBytes);
+  async function liveRun(setup) {
+    let inst; const rec = {}; let trap = 0;
+    inst = await WebAssembly.instantiate(liveMod, { env: { host_frame: (f) => {
+      const ex = inst.exports;
+      if (f === 17900 || f === 17910 || f === 17950) rec[f] = [ex.cv2_ram_rd(0x80), ex.cv2_ram_rd(0x3BA), ex.cv2_ram_rd(0x4C8)];
+      if (f + 1 >= LIVEK) throw new Error("STOP");
+    } } });
+    const ex = inst.exports;
+    const mem = () => new Uint8Array(ex.memory.buffer);
+    mem().set(liveTape, ex.cv2_tape_ptr());
+    mem().set(prg, ex.cv2_stage_ptr()); ex.cv2_load_prg();
+    mem().set(chr, ex.cv2_stage_ptr()); ex.cv2_load_chr();
+    ex.cv2_stats_reset(); setup(ex);
+    try { ex.cv2_boot(); } catch (e) { if (e.message !== "STOP") throw e; }
+    trap = ex.cv2_trap_flag();
+    return { trap, rec };
+  }
+  const STOCK = { 17900: [32, 0x17, 2], 17910: [32, 0x17, 1], 17950: [32, 0x36, 0] };
+  const sameRec = (a, b) => [17900, 17910, 17950].every((f) => JSON.stringify(a[f]) === JSON.stringify(b[f]));
+  const r0 = await liveRun(() => {});
+  ck(r0.trap === 0, "live-stock-trap-free");
+  ck(sameRec(r0.rec, STOCK), "live-stock-timeline", JSON.stringify(r0.rec));
+  const r0b = await liveRun(() => {});
+  ck(r0b.trap === 0 && sameRec(r0b.rec, r0.rec), "live-stock-det-x2");
+  const rk = await liveRun((ex) => ex.cv2_kind_set(0x17, 1));
+  ck(rk.trap === 0, "live-kind-trap-free");
+  ck(rk.rec[17900][2] === 1, "live-kind-spawn-hp-1", JSON.stringify(rk.rec[17900]));
+  ck(rk.rec[17910][1] === 0x36 && rk.rec[17910][2] === 0, "live-kind-kill-first-hit", JSON.stringify(rk.rec[17910]));
+  const rkb = await liveRun((ex) => ex.cv2_kind_set(0x17, 1));
+  ck(rkb.trap === 0 && sameRec(rkb.rec, rk.rec), "live-kind-det-x2");
+  const rt = await liveRun((ex) => ex.cv2_touch_set(0x17, 0));
+  ck(rt.trap === 0, "live-touch-trap-free");
+  ck(rt.rec[17900][0] === 48 && rt.rec[17910][0] === 48 && rt.rec[17950][0] === 48, "live-touch-no-chip", JSON.stringify([rt.rec[17900][0], rt.rec[17910][0]]));
+  ck(rt.rec[17910][1] === 0x17 && rt.rec[17950][1] === 0x36, "live-touch-enemy-lifecycle", JSON.stringify([rt.rec[17910], rt.rec[17950]]));
+  const rtb = await liveRun((ex) => ex.cv2_touch_set(0x17, 0));
+  ck(rtb.trap === 0 && sameRec(rtb.rec, rt.rec), "live-touch-det-x2");
+  const rs = await liveRun((ex) => ex.cv2_sub_set(9, 9));
+  ck(rs.trap === 0, "live-sub-trap-free");
+  ck(rs.rec[17910][1] === 0x36 && rs.rec[17910][2] === 249, "live-sub-kill-first-hit", JSON.stringify(rs.rec[17910]));
+  const rb = await liveRun((ex) => { ex.cv2_kind_set(99, 10); ex.cv2_kind_set(-1, 5); ex.cv2_touch_set(64, 0); ex.cv2_whip_set(9, 9); ex.cv2_sub_set(99, 9); ex.cv2_touch_set(3, -1); });
+  ck(rb.trap === 0 && sameRec(rb.rec, STOCK), "live-badinput-parity");
+}
+
 console.log(fail ? "RESULT FAIL" : "RESULT ALL-GREEN");
 process.exit(fail);

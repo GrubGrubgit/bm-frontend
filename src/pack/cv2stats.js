@@ -96,7 +96,7 @@ export function parseTouch(bank1) { return parseBank(bank1, CV2TOUCH_OFF, CV2TOU
 export function serializeTouch(v) { return serializeVals(v, CV2TOUCH_COUNT, 'touch'); }
 export function isSafeByte(v) { return Number.isInteger(v) && v >= 0 && v <= 255; }
 // Live-override doc shape (wasm-only sticky overrides, like ngstats v2;
-// vendor hooks NOT yet wired -- stock defaults read the tables).
+// vendor hooks wired (cv2_vendor.py H-HP/H-33/H-WHIP/H-SUB/H-T88/H-NIB/H-DMG).
 // Pack shape (overlay.js checkStats when wired):
 //   { cv2: { whip: [8B], sub: [10B], touch: [32B] } }
 // Omit a table for stock. Values data-safe (subtracted/copied).

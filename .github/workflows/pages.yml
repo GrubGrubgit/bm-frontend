@@ -1,9 +1,9 @@
 # .github/workflows/pages.yml - cloud build + GitHub Pages deploy for BM-Web.
 # Live site: https://grubgrubgit.github.io/bm-frontend/
-# The engine sources (bm-recomp + fq-recomp + jts-recomp + ng-recomp + nes-core) are checked out
+# The engine sources (bm-recomp + fq-recomp + jts-recomp + ng-recomp + cv2-recomp + nes-core) are checked out
 # at their default-branch heads, so the site always tracks current sources.
 # Nothing is pinned: device and cloud both build from latest checkouts.
-# NOTE: this proves all four wasm builds + www assembly and deploys the
+# NOTE: this proves all five wasm builds + www assembly and deploys the
 # playable page. The gameplay gates (test_game / playtest) need the reference
 # ROMs, which never enter git, so they stay device-side and must pass before
 # push. FQ/JTS audio_read is NOT smoke-required yet (APU port pending;
@@ -62,6 +62,12 @@ jobs:
           repository: GrubGrubgit/nes-core
           path: nes-core
           fetch-depth: 0
+      - name: Check out CV2 engine source
+        uses: actions/checkout@v4
+        with:
+          repository: GrubGrubgit/cv2-recomp
+          path: cv2-recomp
+          fetch-depth: 0
       - name: Install wasm toolchain
         run: |
           sudo apt-get update
@@ -69,13 +75,14 @@ jobs:
           clang --version
           command -v wasm-ld || sudo ln -s $(ls /usr/bin/wasm-ld-* | head -n 1) /usr/local/bin/wasm-ld
           wasm-ld --version
-      - name: Build all four wasms
+      - name: Build all five wasms
         working-directory: frontend
         run: |
           sh tools/build_game.sh
           sh tools/build_fq.sh
           sh tools/build_jts.sh
           sh tools/build_ng.sh
+          sh tools/build_cv2.sh
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
@@ -83,7 +90,7 @@ jobs:
       - name: Smoke-test wasm modules (no ROM needed)
         working-directory: frontend
         run: |
-          node -e "var fs = require('node:fs'); var specs = [['build/game.wasm','bm',1],['build/fq.wasm','fq',1],['build/jts.wasm','jts',1],['build/ng.wasm','ng',1]]; specs.forEach(function (sp) { var b = fs.readFileSync(sp[0]); if (b[0] !== 0 || b[1] !== 97 || b[2] !== 115 || b[3] !== 109) { console.error('bad magic: ' + sp[0]); process.exit(1); } var mod = new WebAssembly.Module(b); var names = WebAssembly.Module.exports(mod).map(function (e) { return e.name; }); var need = ['memory', sp[1] + '_boot', sp[1] + '_stage_ptr', sp[1] + '_video_ptr', sp[1] + '_hash', sp[1] + '_load_prg', sp[1] + '_load_chr']; if (sp[2]) need.push(sp[1] + '_audio_read'); var missing = need.filter(function (n) { return names.indexOf(n) < 0; }); if (missing.length) { console.error('missing exports in ' + sp[0] + ': ' + missing.join(',')); process.exit(1); } var imps = WebAssembly.Module.imports(mod); if (imps.length !== 1 || imps[0].module !== 'env' || imps[0].name !== 'host_frame') { console.error('unexpected imports in ' + sp[0] + ': ' + JSON.stringify(imps)); process.exit(1); } console.log('wasm-smoke-ok ' + sp[0] + ' exports=' + names.length + ' bytes=' + b.length); });"
+          node -e "var fs = require('node:fs'); var specs = [['build/game.wasm','bm',1],['build/fq.wasm','fq',1],['build/jts.wasm','jts',1],['build/ng.wasm','ng',1],['build/cv2.wasm','cv2',1]]; specs.forEach(function (sp) { var b = fs.readFileSync(sp[0]); if (b[0] !== 0 || b[1] !== 97 || b[2] !== 115 || b[3] !== 109) { console.error('bad magic: ' + sp[0]); process.exit(1); } var mod = new WebAssembly.Module(b); var names = WebAssembly.Module.exports(mod).map(function (e) { return e.name; }); var need = ['memory', sp[1] + '_boot', sp[1] + '_stage_ptr', sp[1] + '_video_ptr', sp[1] + '_hash', sp[1] + '_load_prg', sp[1] + '_load_chr']; if (sp[2]) need.push(sp[1] + '_audio_read'); var missing = need.filter(function (n) { return names.indexOf(n) < 0; }); if (missing.length) { console.error('missing exports in ' + sp[0] + ': ' + missing.join(',')); process.exit(1); } var imps = WebAssembly.Module.imports(mod); if (imps.length !== 1 || imps[0].module !== 'env' || imps[0].name !== 'host_frame') { console.error('unexpected imports in ' + sp[0] + ': ' + JSON.stringify(imps)); process.exit(1); } console.log('wasm-smoke-ok ' + sp[0] + ' exports=' + names.length + ' bytes=' + b.length); });"
       - name: Assemble www bundle
         working-directory: frontend
         run: |

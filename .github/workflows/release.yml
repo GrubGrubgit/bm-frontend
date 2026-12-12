@@ -1,5 +1,5 @@
 # .github/workflows/release.yml - tag-triggered APK release builds.
-# On tag push v* (or manual dispatch): rebuild all four wasms from engine
+# On tag push v* (or manual dispatch): rebuild all five wasms from engine
 # heads (same steps as pages.yml), assemble + sign the Cordova APK with the
 # runner Android SDK (debug key, same as device android/apk_build.sh), and
 # attach it to the tag GitHub release (created if missing).
@@ -58,6 +58,12 @@ jobs:
           repository: GrubGrubgit/nes-core
           path: nes-core
           fetch-depth: 0
+      - name: Check out CV2 engine source
+        uses: actions/checkout@v4
+        with:
+          repository: GrubGrubgit/cv2-recomp
+          path: cv2-recomp
+          fetch-depth: 0
       - name: Install wasm toolchain
         run: |
           sudo apt-get update
@@ -65,7 +71,7 @@ jobs:
           clang --version
           command -v wasm-ld || sudo ln -s $(ls /usr/bin/wasm-ld-* | head -n 1) /usr/local/bin/wasm-ld
           wasm-ld --version
-      - name: Build all four wasms
+      - name: Build all five wasms
         working-directory: frontend
         run: |
           # device memguard kills -O3 clang: match the suite-verified device build; drop when device ships canonical -O3
@@ -73,6 +79,7 @@ jobs:
           sh tools/build_fq.sh
           sh tools/build_jts.sh
           sh tools/build_ng.sh
+          sh tools/build_cv2.sh
       - name: Set up Node
         uses: actions/setup-node@v4
         with:

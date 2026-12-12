@@ -1,7 +1,7 @@
 // tools/wasm-smoke.js: wasm magic + required-export smoke (no ROM needed).
 // Called by .github/workflows/release.yml; pages.yml carries an inline twin.
 var fs = require("node:fs");
-var specs = [["build/game.wasm", "bm", 1], ["build/fq.wasm", "fq", 1], ["build/jts.wasm", "jts", 1], ["build/ng.wasm", "ng", 1]];
+var specs = [["build/game.wasm", "bm", 1], ["build/fq.wasm", "fq", 1], ["build/jts.wasm", "jts", 1], ["build/ng.wasm", "ng", 1], ["build/cv2.wasm", "cv2", 1]];
 specs.forEach(function (sp) {
   var b = fs.readFileSync(sp[0]);
   if (b[0] !== 0 || b[1] !== 97 || b[2] !== 115 || b[3] !== 109) { console.error("bad magic: " + sp[0]); process.exit(1); }

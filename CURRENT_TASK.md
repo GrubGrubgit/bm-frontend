@@ -1,3 +1,6 @@
+## ACTIVE 2026-12-13 -- REVERT Pad toggle button (unwanted duplicate of Settings checkbox; 0.7.1 should never have shipped)
+- Backing out 3194242 cleanly through the pipeline: remove top-row Pad button + wiring, restore comment, RELEASE 0.7.2 + page sync + live verify.
+
 ## DONE 2026-12-13 -- touch Pad toggle button + RELEASE 0.7.1 + FULL PAGE SYNC (device f6ce791, page == device @ f6ce791 shipped files)
 - Open item: on short viewports the fixed touch pad covered header/status with the off-switch buried in collapsed Settings. Canonical fix: always-visible Pad on/off button in top shell row, two-way synced with Settings checkbox, same prefs/remountTouchPad path; zero behavior change otherwise.
 - Commits (pushed, ls-remote == HEAD f6ce791): 3194242 unit (index.html button + app.js wiring/sync + comment) + f6ce791 RELEASE 0.7.1 (VERSION only; www 102 entries + page.zip rev f6ce791 89 files sha 86ef4b30...). Page sync: index.html (+1 line) + src/app.js + PACKAGING (0.7.1/f6ce791) + MANIFEST, stage-sha verified pre-transfer, written-sha verified post-transfer. Live-verified: boots www v0.7.1 git f6ce791, Pad toggles both ways + Settings two-way sync, 390x400 no-cover when off, zero errors.

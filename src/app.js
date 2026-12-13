@@ -1971,6 +1971,11 @@ function getNGMod() {
   if (!ngEditorModPromise) ngEditorModPromise = import("./ui/ngeditor.js");
   return ngEditorModPromise;
 }
+let cv2EditorModPromise = null;
+function getCV2Mod() {
+  if (!cv2EditorModPromise) cv2EditorModPromise = import("./ui/cv2editor.js");
+  return cv2EditorModPromise;
+}
 function editorApiObj() {
   return {
     log: shellLog,
@@ -2027,7 +2032,7 @@ function eachPlayEl(fn) {
     if (e && !e.closest("#editorCtn") && !e.closest("#editorHeader")) fn(e);
   }
   document.querySelectorAll(".shellRow").forEach((e) => {
-    if (!e.closest("#editorCtn") && !e.closest("#fqEditorCtn") && !e.closest("#jtsEditorCtn") && !e.closest("#ngEditorCtn")) fn(e);
+    if (!e.closest("#editorCtn") && !e.closest("#fqEditorCtn") && !e.closest("#jtsEditorCtn") && !e.closest("#ngEditorCtn") && !e.closest("#cv2EditorCtn")) fn(e);
   });
   document.querySelectorAll("h3").forEach((e) => {
     if (e.closest("#editorCtn")) return;
@@ -2071,13 +2076,24 @@ function setEditorView(on) {
       if (fqEditorModPromise) getFQMod().then((mod) => { try { mod.closeFQEditor(); } catch (e) {} }).catch(() => {});
       if (jtsEditorModPromise) getJTSMod().then((mod) => { try { mod.closeJTSEditor(); } catch (e) {} }).catch(() => {});
       if (ngEditorModPromise) getNGMod().then((mod) => { try { mod.closeNGEditor(); } catch (e) {} }).catch(() => {});
+      if (cv2EditorModPromise) getCV2Mod().then((mod) => { try { mod.closeCV2Editor(); } catch (e) {} }).catch(() => {});
     } catch (e2) {}
-    for (const cid of ["editorCtn", "fqEditorCtn", "jtsEditorCtn", "ngEditorCtn"]) { try { const ctn = document.getElementById(cid); if (ctn) ctn.hidden = true; } catch (e3) {} }
+    for (const cid of ["editorCtn", "fqEditorCtn", "jtsEditorCtn", "ngEditorCtn", "cv2EditorCtn"]) { try { const ctn = document.getElementById(cid); if (ctn) ctn.hidden = true; } catch (e3) {} }
   }
   try { window.scrollTo(0, 0); } catch (e) {}
 }
 async function openEditorView() {
   const g0 = activeGame();
+  if (g0 === "cv2") {
+    setEditorView(true);
+    try {
+      const mod = await getCV2Mod();
+      const ok = await mod.openCV2Editor(editorApiObj(), { game: g0 });
+      try { const hs = document.getElementById("editorHeaderStatus"); if (hs) hs.textContent = "cv2 stats"; } catch (e) {}
+      if (!ok) shellLog("editor: pick a ROM on the play page first (Back returns)");
+    } catch (e) { shellLog("editor err " + String((e && e.message) || e).slice(0, 120)); }
+    return;
+  }
   if (g0 === "fq" || g0 === "jts" || g0 === "ng") {
     setEditorView(true);
     try {

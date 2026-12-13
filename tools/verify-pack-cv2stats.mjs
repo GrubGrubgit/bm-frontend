@@ -14,10 +14,13 @@ import {
   CV2_NODBL_TYPES, cv2Doubles,
   parseWhip, serializeWhip, parseSub, serializeSub,
   parseTouch, serializeTouch, cv2StatsDocVals,
+  CV2KIND_N, cv2KindKeyOk, cv2StatKnobs, cv2StatRowDescs, cv2StatsPatches,
 } from "../src/pack/cv2stats.js";
+import { validateCustomPack } from "../src/pack/overlay.js";
 let fail = 0;
 const ck = (ok, name, extra) => { console.log((ok ? "PASS " : "FAIL ") + name + (extra ? " " + extra : "")); if (!ok) fail = 1; };
 const eq = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+const p1check = (b1, w) => { const r = cv2StatsPatches(b1, { whip: w }); return r.length === 1 && r[0].bank === 1 && r[0].off === CV2WHIP_OFF; };
 const rom = new Uint8Array(readFileSync("build/cv2-rom.nes"));
 ck(rom.length === 262160, "rom-size-256k", "got=" + rom.length);
 const prg = rom.slice(16, 16 + 131072);
@@ -56,9 +59,24 @@ ck(cv2Doubles(0x17, 0) === true, "doubles-t17");
 ck(cv2Doubles(0x21, 0) === false, "nodouble-t21");
 ck(cv2Doubles(0x17, 1) === false, "nodouble-s30");
 ck(cv2Doubles(0x22, 0) === false && cv2Doubles(0x30, 0) === false, "nodouble-list-rest");
-const dv = cv2StatsDocVals({ whip: CV2WHIP_STOCK.slice(), sub: CV2SUB_STOCK.slice(), touch: CV2TOUCH_STOCK.slice(), junk: [1] });
-ck(eq(dv.whip, CV2WHIP_STOCK) && eq(dv.sub, CV2SUB_STOCK) && eq(dv.touch, CV2TOUCH_STOCK) && !("junk" in dv), "model-docvals");
-ck(Object.keys(cv2StatsDocVals({ whip: [1,2], sub: "x", touch: [300] })).length === 0, "model-docvals-reject");
+const dv = cv2StatsDocVals({ "23": { hp: 1, touch: 0 }, "7": { hp: 255 }, junk: { hp: 1 }, "64": { hp: 1 }, "3": { hp: 300, touch: -1 } });
+ck(dv.kinds && dv.kinds["23"].hp === 1 && dv.kinds["23"].touch === 0 && dv.kinds["7"].hp === 255, "model-docvals");
+ck(!dv.kinds.junk && !dv.kinds["64"] && !dv.kinds["3"], "model-docvals-reject");
+ck(Object.keys(cv2StatsDocVals({})).length === 0, "model-docvals-empty");
+ck(CV2KIND_N === 64 && cv2KindKeyOk("23") && cv2KindKeyOk("0") && !cv2KindKeyOk("64") && !cv2KindKeyOk("x"), "model-kindkey");
+ck(cv2StatKnobs().length === 5 && cv2StatRowDescs().length === 50, "model-rows");
+const p0 = cv2StatsPatches(bank1, { whip: CV2WHIP_STOCK.slice(), sub: CV2SUB_STOCK.slice(), touch: CV2TOUCH_STOCK.slice() });
+ck(p0.length === 0, "model-patches-stock");
+const w1 = CV2WHIP_STOCK.slice(); w1[0] = 9;
+ck(p1check(bank1, w1), "model-patches-one");
+// ---- F. overlay pack shape (cv2 stats) ----
+const cvPack = { customVersion: 1, id: "c-test", name: "t", baseCrc: "12345678", patches: [], stats: { cv2: { kinds: { "23": { hp: 1, touch: 0 } } } } };
+const cvOk = validateCustomPack(cvPack);
+ck(cvOk.ok && cvOk.stats && cvOk.stats.cv2 && cvOk.stats.cv2.kinds["23"].hp === 1, "overlay-cv2-accept");
+const cvBad = validateCustomPack({ customVersion: 1, id: "c-test", name: "t", baseCrc: "12345678", patches: [], stats: { cv2: { kinds: { "64": { hp: 1 }, "3": { hp: 300 } } } } });
+ck(!cvBad.ok, "overlay-cv2-reject");
+const cvBad2 = validateCustomPack({ customVersion: 1, id: "c-test", name: "t", baseCrc: "12345678", patches: [], stats: { cv2: { kinds: { "3": { dmg: 1 } } } } });
+ck(!cvBad2.ok, "overlay-cv2-reject-key");
 
 // ---- E. live (wasm + flamekill tape, vendor hooks; ~3 min) ----
 // Pure-flamekill timeline (no preamble): contact ~17895 (hp 0x38->0x20 via

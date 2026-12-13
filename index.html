@@ -268,6 +268,20 @@ a{color:#8cf}
 </div>
 <div class="shellRow"><label>pack name <input id="jtsPackName" type="text" size="24" placeholder="my screen edit"></label><button id="jtsSaveBtn">Save as pack</button><button id="jtsExportBtn">Export</button><button id="jtsIpsBtn" title="IPS patch for real hardware/emulators">IPS</button><button id="jtsResetBtn">Reset</button><button id="jtsUndoBtn">Undo</button><button id="jtsRedoBtn">Redo</button><span id="jtsEdStatus"></span></div>
 </div>
+<div id="cv2EditorCtn" hidden>
+<hr>
+<h3>CV2 enemy stats (bank-1 tables + live per-type overrides)</h3>
+<div id="cv2SecStats">
+<div class="shellRow"><span id="cv2StatsInfo"></span></div>
+<div style="overflow:auto;max-height:30vh;border:1px solid #444"><table id="cv2StatsTbl" style="font-size:12px;margin:0 auto"></table></div>
+</div>
+<div id="cv2SecKinds">
+<div class="shellRow"><span id="cv2KindsInfo"></span></div>
+<div class="shellRow"><label>type <input id="cv2KindType" type="text" size="4" style="width:56px"></label><label>hp <input id="cv2KindHp" type="text" size="4" style="width:56px"></label><label>touch <input id="cv2KindTouch" type="text" size="4" style="width:56px"></label><button id="cv2KindSetBtn">set type</button><button id="cv2KindClrBtn">clear</button></div>
+<div style="overflow:auto;max-height:20vh;border:1px solid #444"><table id="cv2KindsTbl" style="font-size:12px;margin:0 auto"></table></div>
+</div>
+<div class="shellRow"><label>pack name <input id="cv2PackName" type="text" size="24" placeholder="my cv2 edit"></label><button id="cv2SaveBtn">Save as pack</button><button id="cv2ExportBtn">Export</button><button id="cv2IpsBtn" title="IPS patch for real hardware and emulators">IPS</button><button id="cv2ResetBtn">Reset</button><span id="cv2EdStatus"></span></div>
+</div>
 <div id="ngEditorCtn" hidden>
 <hr>
 <h3>NG editors (stats/rooms/spawns/timelines/songs/chr)</h3>

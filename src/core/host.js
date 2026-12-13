@@ -164,6 +164,15 @@ GameHost.prototype.spawn = async function (pack, wasmUrl) {
         }
         if (("sword" in ns) && typeof ex.ng_stats_set_sword === "function") ex.ng_stats_set_sword(ns.sword | 0);
       }
+      if (this.game === "cv2" && typeof ex.cv2_stats_reset === "function") {
+        ex.cv2_stats_reset();
+        var cs = stm.cv2 || {};
+        if (cs.kinds) for (var csk in cs.kinds) {
+          var ck = cs.kinds[csk], ckKind = +csk;
+          if (ck && ("hp" in ck) && typeof ex.cv2_kind_set === "function") ex.cv2_kind_set(ckKind, ck.hp | 0);
+          if (ck && ("touch" in ck) && typeof ex.cv2_touch_set === "function") ex.cv2_touch_set(ckKind, ck.touch | 0);
+        }
+      }
     }
   } catch (eStats) {}
 

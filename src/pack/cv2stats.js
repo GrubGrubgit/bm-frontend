@@ -100,11 +100,77 @@ export function isSafeByte(v) { return Number.isInteger(v) && v >= 0 && v <= 255
 // Pack shape (overlay.js checkStats when wired):
 //   { cv2: { whip: [8B], sub: [10B], touch: [32B] } }
 // Omit a table for stock. Values data-safe (subtracted/copied).
-export function cv2StatsDocVals(doc) {
+// ---- CV2 editor support: ROM table patches + live kinds map ----
+// Sweep Dec-13, 47 spawns over 15 tapes: T03 x11 (s30 02, r93 01, HP 02),
+// T13 x14 (s30 02, r93 02, HP 04), T17 x22 (s30 00, r93 01, HP 02).
+// Every HP equals 2x r93: doubling holds, no exception type seen live,
+// no s30 01 seen. doorw1 tape died on VECUNK C5FF (open vec gap, not model).
+// Tables travel as ROM patches (both engines stage patched banks).
+// Live kinds (spawn HP + contact damage per type) have no ROM bytes:
+// wasm-only sticky overrides via cv2_kind_set and cv2_touch_set.
+// Pack shape (overlay.js checkStats cv2): { kinds: { "23": { hp, touch } } }.
+export const CV2KIND_N = 64;
+export function cv2KindKeyOk(k) {
+  if (typeof k !== "string") return false;
+  if (k.length === 0 || k.length > 2) return false;
+  var n = 0;
+  for (var i = 0; i < k.length; i++) {
+    var c = k.charCodeAt(i);
+    if (c < 48 || c > 57) return false;
+    n = n * 10 + (c - 48);
+  }
+  if (n < 0 || n >= 64) return false;
+  return true;
+}
+export function cv2StatsDocVals(kinds) {
   const o = {};
-  if (!doc || typeof doc !== 'object') return o;
-  if (Array.isArray(doc.whip) && doc.whip.length === CV2WHIP_COUNT && doc.whip.every(isSafeByte)) o.whip = doc.whip.map(v => v | 0);
-  if (Array.isArray(doc.sub) && doc.sub.length === CV2SUB_COUNT && doc.sub.every(isSafeByte)) o.sub = doc.sub.map(v => v | 0);
-  if (Array.isArray(doc.touch) && doc.touch.length === CV2TOUCH_COUNT && doc.touch.every(isSafeByte)) o.touch = doc.touch.map(v => v | 0);
+  const ko = {};
+  const src = kinds || {};
+  const keys = Object.keys(src);
+  for (var i = 0; i < keys.length; i++) {
+    var k = keys[i];
+    if (!cv2KindKeyOk(k)) continue;
+    var kv = src[k] || {};
+    var entry = {};
+    if (kv.hp !== undefined && Number.isInteger(kv.hp) && kv.hp >= 0 && kv.hp <= 255) entry.hp = kv.hp | 0;
+    if (kv.touch !== undefined && Number.isInteger(kv.touch) && kv.touch >= 0 && kv.touch <= 255) entry.touch = kv.touch | 0;
+    if (Object.keys(entry).length) ko[k] = entry;
+  }
+  if (Object.keys(ko).length) o.kinds = ko;
   return o;
+}
+export function cv2StatKnobs() {
+  return [
+    { key: "whip", label: "whip damage by level, 8 bytes", def: "stock", min: 0, max: 255, effect: "rom", note: "bank1 0BE2 indexed by level 434, patch only, both engines read patched ROM" },
+    { key: "sub", label: "subweapon damage by type, 10 bytes", def: "stock", min: 0, max: 255, effect: "rom", note: "bank1 0BE7 indexed by weapon type, patch only" },
+    { key: "touch", label: "touch damage nibble bytes, 32 bytes", def: "stock", min: 0, max: 255, effect: "rom", note: "bank1 0BB7, patch only" },
+    { key: "hp", label: "spawn HP per type, live", def: "stock", min: 0, max: 255, effect: "live", note: "wasm cv2_kind_set, final HP byte after doubling, no ROM bytes, wasm only" },
+    { key: "touchlive", label: "contact damage per type, live", def: "stock", min: 0, max: 255, effect: "live", note: "wasm cv2_touch_set, final damage byte after table lookup, no ROM bytes, wasm only" },
+  ];
+}
+export function cv2StatRowDescs() {
+  const rows = [];
+  var i = 0;
+  for (i = 0; i < CV2WHIP_COUNT; i++) rows.push({ tab: "whip", idx: i, stock: CV2WHIP_STOCK[i], note: "whip level " + i });
+  for (i = 0; i < CV2SUB_COUNT; i++) rows.push({ tab: "sub", idx: i, stock: CV2SUB_STOCK[i], note: "sub type " + i });
+  for (i = 0; i < CV2TOUCH_COUNT; i++) rows.push({ tab: "touch", idx: i, stock: CV2TOUCH_STOCK[i], note: "touch byte " + i });
+  return rows;
+}
+export function cv2StatsPatches(stockBank1, edited) {
+  const out = [];
+  if (!(stockBank1 instanceof Uint8Array) || stockBank1.length !== 16384) return out;
+  const e = edited || {};
+  pushTable(e.whip, CV2WHIP_COUNT, CV2WHIP_OFF, CV2WHIP_STOCK);
+  pushTable(e.sub, CV2SUB_COUNT, CV2SUB_OFF, CV2SUB_STOCK);
+  pushTable(e.touch, CV2TOUCH_COUNT, CV2TOUCH_OFF, CV2TOUCH_STOCK);
+  return out;
+  function pushTable(arr, count, off, stock) {
+    if (!Array.isArray(arr) || arr.length !== count) return;
+    for (var i = 0; i < count; i++) {
+      var v = arr[i] | 0;
+      if (v < 0 || v > 255 || v === stock[i]) continue;
+      if (stockBank1[off + i] !== stock[i]) continue;
+      out.push({ bank: 1, off: off + i, bytes: Uint8Array.from([v & 255]) });
+    }
+  }
 }

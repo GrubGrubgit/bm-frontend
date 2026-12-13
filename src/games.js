@@ -10,7 +10,7 @@ export const GAMES = {
   fq: { id: 'fq', title: "Fester's Quest", short: 'FQ', wasm: 'build/fq.wasm', prefix: 'fq', prgBanks: 8, chrBanks: 16, engines: ['wasm', 'mesen'], editor: true },
   jts: { id: 'jts', title: 'Journey to Silius', short: 'JTS', wasm: 'build/jts.wasm', prefix: 'jts', prgBanks: 8, chrBanks: 16, engines: ['wasm', 'mesen'], editor: true },
   ng: { id: 'ng', title: 'Ninja Gaiden', short: 'NG', wasm: 'build/ng.wasm', prefix: 'ng', prgBanks: 8, chrBanks: 16, engines: ['wasm', 'mesen'], editor: true },
-  cv2: { id: 'cv2', title: "Castlevania II: Simon's Quest", short: 'CV2', wasm: 'build/cv2.wasm', prefix: 'cv2', prgBanks: 8, chrBanks: 16, engines: ['wasm'], editor: true },
+  cv2: { id: 'cv2', title: "Castlevania II: Simon's Quest", short: 'CV2', wasm: 'build/cv2.wasm', prefix: 'cv2', prgBanks: 8, chrBanks: 16, engines: ['wasm', 'mesen'], editor: true },
 };
 export const GAME_ORDER = ['bm', 'fq', 'jts', 'ng', 'cv2'];
 export function gameDef(id) { return GAMES[id] || GAMES.bm; }

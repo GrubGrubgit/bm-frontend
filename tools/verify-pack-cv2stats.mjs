@@ -11,7 +11,7 @@ import {
   CV2TYPEPTR_BANK, CV2TYPEPTR_OFF, CV2TYPEPTR_COUNT,
   CV2HBX_BANK, CV2HBX_OFF, CV2HBX_COUNT,
   CV2HBY_BANK, CV2HBY_OFF, CV2HBY_COUNT,
-  CV2_NODBL_TYPES, cv2Doubles,
+  CV2_NODBL_TYPES, cv2Doubles, CV2SPAWN,
   parseWhip, serializeWhip, parseSub, serializeSub,
   parseTouch, serializeTouch, cv2StatsDocVals,
   CV2KIND_N, cv2KindKeyOk, cv2StatKnobs, cv2StatRowDescs, cv2StatsPatches,
@@ -54,11 +54,12 @@ ck(eq(Array.from(serializeSub(CV2SUB_STOCK)), CV2SUB_STOCK), "serialize-sub-roun
 ck(eq(Array.from(serializeTouch(CV2TOUCH_STOCK)), CV2TOUCH_STOCK), "serialize-touch-roundtrip");
 const bad = parseWhip(new Uint8Array(100));
 ck(!bad.ok, "parse-rejects-short-bank");
-ck(JSON.stringify(CV2_NODBL_TYPES) === JSON.stringify([0x21,0x22,0x25,0x28,0x2D,0x30,0x34]), "nodbl-list");
+ck(JSON.stringify(CV2_NODBL_TYPES) === JSON.stringify([0x21,0x22,0x25,0x26,0x27,0x2D,0x2E,0x2F,0x34]), "nodbl-list");
 ck(cv2Doubles(0x17, 0) === true, "doubles-t17");
 ck(cv2Doubles(0x21, 0) === false, "nodouble-t21");
 ck(cv2Doubles(0x17, 1) === false, "nodouble-s30");
-ck(cv2Doubles(0x22, 0) === false && cv2Doubles(0x30, 0) === false, "nodouble-list-rest");
+ck(cv2Doubles(0x22, 0) === false && cv2Doubles(0x34, 0) === false, "nodouble-list-rest");
+ck(cv2Doubles(0x28, 0) === true && cv2Doubles(0x2E, 0) === false && cv2Doubles(0x30, 0) === true && cv2Doubles(0x35, 0) === true, "doubles-code-exact");
 const dv = cv2StatsDocVals({ "23": { hp: 1, touch: 0 }, "7": { hp: 255 }, junk: { hp: 1 }, "64": { hp: 1 }, "3": { hp: 300, touch: -1 } });
 ck(dv.kinds && dv.kinds["23"].hp === 1 && dv.kinds["23"].touch === 0 && dv.kinds["7"].hp === 255, "model-docvals");
 ck(!dv.kinds.junk && !dv.kinds["64"] && !dv.kinds["3"], "model-docvals-reject");
@@ -69,6 +70,27 @@ const p0 = cv2StatsPatches(bank1, { whip: CV2WHIP_STOCK.slice(), sub: CV2SUB_STO
 ck(p0.length === 0, "model-patches-stock");
 const w1 = CV2WHIP_STOCK.slice(); w1[0] = 9;
 ck(p1check(bank1, w1), "model-patches-one");
+// ---- E2. spawn-record table (static RE, ROM cross-checked) ----
+function quadsAt(off) {
+  const q = [];
+  for (let i = 0; i < 44; i++) {
+    const x = bank1[off + 4 * i];
+    if (x === 0xFF) return q;
+    q.push([x, bank1[off + 4 * i + 1], bank1[off + 4 * i + 2], bank1[off + 4 * i + 3]]);
+  }
+  return null;
+}
+const q90ac = quadsAt(0x90AC - 0x8000);
+ck(q90ac && q90ac.some((r) => r[2] === 0x17 && r[3] === 0x01), "rom-spawn-area0-live17");
+const q9fe4 = quadsAt(0x9FE4 - 0x8000);
+ck(q9fe4 && q9fe4.some((r) => r[2] === 0x13 && r[3] === 0x02) && q9fe4.some((r) => r[2] === 0x03 && r[3] === 0x01), "rom-spawn-area2-live");
+ck(Object.keys(CV2SPAWN).sort().join(",") === "0,1,2,3,4", "spawn-areas");
+ck(CV2SPAWN[0][23].hp.indexOf(0x01) >= 0 && CV2SPAWN[0][23].final.indexOf(0x02) >= 0, "spawn-a0-t17");
+ck(CV2SPAWN[2][19].hp.join() === "2" && CV2SPAWN[2][19].final.join() === "4", "spawn-a2-t13");
+ck(CV2SPAWN[2][3].hp.join() === "1,2,15" && CV2SPAWN[2][3].final.join() === "2,4,30", "spawn-a2-t03");
+let a1single = true;
+for (const k of Object.keys(CV2SPAWN[1])) { const e = CV2SPAWN[1][k]; if (e.hp.join() !== e.final.join()) a1single = false; }
+ck(a1single, "spawn-area1-all-single");
 // ---- F. overlay pack shape (cv2 stats) ----
 const cvPack = { customVersion: 1, id: "c-test", name: "t", baseCrc: "12345678", patches: [], stats: { cv2: { kinds: { "23": { hp: 1, touch: 0 } } } } };
 const cvOk = validateCustomPack(cvPack);

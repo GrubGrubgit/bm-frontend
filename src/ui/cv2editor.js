@@ -1,6 +1,6 @@
 // CV2 stats editor (bank-1 tables + live per-type overrides).
 // DOM only inside open/close; pure helpers exported for headless tests.
-import { parseWhip, parseSub, parseTouch, cv2StatRowDescs, cv2StatsPatches, cv2StatsDocVals, cv2KindKeyOk, CV2WHIP_COUNT, CV2WHIP_STOCK, CV2SUB_COUNT, CV2SUB_STOCK, CV2TOUCH_COUNT, CV2TOUCH_STOCK } from "../pack/cv2stats.js";
+import { parseWhip, parseSub, parseTouch, cv2StatRowDescs, cv2StatsPatches, cv2StatsDocVals, cv2KindKeyOk, CV2SPAWN, CV2WHIP_COUNT, CV2WHIP_STOCK, CV2SUB_COUNT, CV2SUB_STOCK, CV2TOUCH_COUNT, CV2TOUCH_STOCK } from "../pack/cv2stats.js";
 import { makePatch, newCustomId } from "../pack/overlay.js";
 import { saveCustomPack } from "../pack/store.js";
 import { downloadPackJson, downloadPackIps } from "../pack/exportdl.js";
@@ -144,6 +144,40 @@ function renderKindsTbl() {
   }
   renderKindsInfo();
 }
+function renderSpawnTbl() {
+  const tbl = el("cv2SpawnTbl");
+  const sel = el("cv2SpawnArea");
+  const info = el("cv2SpawnInfo");
+  if (!tbl || !sel || !S) return;
+  const areas = Object.keys(CV2SPAWN).sort(function (a, b) { return (+a) - (+b); });
+  if (!sel.options.length) {
+    for (var ai = 0; ai < areas.length; ai++) { const o = document.createElement("option"); o.value = areas[ai]; o.textContent = "area " + areas[ai]; sel.appendChild(o); }
+    sel.onchange = renderSpawnTbl;
+  }
+  var area = sel.value || areas[0];
+  if (!CV2SPAWN[area]) area = areas[0];
+  sel.value = area;
+  while (tbl.firstChild) tbl.removeChild(tbl.firstChild);
+  const head = document.createElement("tr");
+  const hh = ["type", "record hp", "final hp", "screens", ""];
+  for (var hi = 0; hi < hh.length; hi++) { const th = document.createElement("th"); th.textContent = hh[hi]; head.appendChild(th); }
+  tbl.appendChild(head);
+  const rows = CV2SPAWN[area];
+  const keys = Object.keys(rows).sort(function (a, b) { return (+a) - (+b); });
+  for (var ki = 0; ki < keys.length; ki++) {
+    (function (k) {
+      const e = rows[k];
+      const tr = document.createElement("tr");
+      const c0 = document.createElement("td"); c0.textContent = "0x" + (+k).toString(16) + " (" + k + ")"; tr.appendChild(c0);
+      const c1 = document.createElement("td"); c1.textContent = e.hp.map(function (v) { return "0x" + v.toString(16); }).join(" "); tr.appendChild(c1);
+      const c2 = document.createElement("td"); c2.textContent = e.final.map(function (v) { return "0x" + v.toString(16); }).join(" "); tr.appendChild(c2);
+      const c3 = document.createElement("td"); c3.textContent = String(e.n); tr.appendChild(c3);
+      const c4 = document.createElement("td"); c4.textContent = e.note || ""; tr.appendChild(c4);
+      tbl.appendChild(tr);
+    })(keys[ki]);
+  }
+  if (info) info.textContent = "stock spawn HP, area " + area + " (" + keys.length + " types; record hp -> final via doubling rule; read-only reference for kinds overrides; areas 6/7 have no ROM data; kinds overrides cover types 0-63 only)";
+}
 function renderKindsInfo() {
   const info = el("cv2KindsInfo");
   if (!info || !S) return;
@@ -171,6 +205,7 @@ export async function openCV2Editor(a, opts) {
   S = { stock: stock, whip: w.values.slice(), sub: s2.values.slice(), touch: t.values.slice(), kinds: {} };
   renderStatsTbl();
   renderKindsTbl();
+  renderSpawnTbl();
   const sv = el("cv2SaveBtn");
   if (sv) sv.onclick = saveAsPack;
   const xj = el("cv2ExportBtn");
@@ -180,7 +215,7 @@ export async function openCV2Editor(a, opts) {
   const r2 = el("cv2ResetBtn");
   if (r2) r2.onclick = function () {
     S.whip = w.values.slice(); S.sub = s2.values.slice(); S.touch = t.values.slice(); S.kinds = {};
-    renderStatsTbl(); renderKindsTbl(); say("reset to stock");
+    renderStatsTbl(); renderKindsTbl(); renderSpawnTbl(); say("reset to stock");
   };
   const ks = el("cv2KindSetBtn");
   if (ks) ks.onclick = function () {

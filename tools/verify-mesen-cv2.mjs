@@ -33,6 +33,9 @@ const MDIR = '/data/data/com.termux/files/home/storage/AiAgent/def7cmrvqe/work/m
 const createMesen = (await import(MDIR + '/mesen.js')).default;
 globalThis.window = { createMesen: () => createMesen({ locateFile: (f) => MDIR + '/' + f }) };
 const { MesenHost } = await import('../src/core/mesen_host.js');
+const { buildPack } = await import('../src/pack/builder.js');
+const { applyOverlay, makePatch } = await import('../src/pack/overlay.js');
+const { CV2WHIP_STOCK, CV2WHIP_OFF, cv2StatsPatches } = await import('../src/pack/cv2stats.js');
 const { GAMES } = await import('../src/games.js');
 let pass = 0, fail = 0;
 const ok = (n, c, x) => { if (c) { pass++; console.log('PASS ' + n); } else { fail++; console.log('FAIL ' + n + (x ? ' :: ' + x : '')); } };
@@ -80,5 +83,21 @@ ok('cv2 mesen snapshot restore exact', C.restored);
 ok('cv2 save key namespaced per game', [...mem.saves.keys()].indexOf('slot-7::cv2::stock') >= 0);
 { const h = new MesenHost(); h.game = 'cv2'; await h.spawn(cv2); let threw = ''; try { await h.load(6); } catch (e) { threw = String((e && e.message) || e); } h.terminate(); ok('cross-game mesen load finds nothing', threw.indexOf('no-save') === 0); }
 { const h = new MesenHost(); h.game = 'cv2'; await h.spawn(cv2); await h.go(560, 0); await h.go(12, 8); await h.go(2500, 0); const n = h.pcmDrain().length; h.terminate(); console.log('INFO cv2 mesen pcm bytes after START+2500f: ' + n + ' (silent title/prologue expected, music starts in gameplay)'); }
+const mFull = new Uint8Array(readFileSync('/data/data/com.termux/files/home/storage/AiAgent/def7cmrvqe/work/roms-new/cv2-usa.nes'));
+const mStock = buildPack(mFull, 'cv2-mtest');
+ok('mesen pack stock builds', mStock.ok);
+const mWE = CV2WHIP_STOCK.slice(); mWE[0] = 9;
+const mRuns = cv2StatsPatches(mStock.pack.prg[1], { whip: mWE });
+const mDoc = { customVersion: 1, id: 'c-mtest', name: 'mtest', baseCrc: mStock.pack.meta.crc32, patches: mRuns.map((r) => makePatch('prg', r.bank, r.off, r.bytes)) };
+const mOv = applyOverlay(mStock.pack, mDoc);
+ok('mesen pack overlay applies', mOv.ok);
+const mProbe = new MesenHost(); mProbe.game = 'cv2';
+const mStaged = mProbe._buildRomBytes(mOv.pack);
+ok('mesen staged ROM carries patch', mStaged[16 + 16384 + CV2WHIP_OFF] === 9);
+mProbe.terminate();
+const MC = await bootCheck(mOv.pack, 'cv2', 8);
+ok('mesen patched pack determinism x2', MC.det);
+ok('mesen patched pack video non-blank', MC.vid);
+ok('mesen patched pack snapshot roundtrip', MC.snapOk && MC.restored);
 console.log(fail ? 'RESULT FAIL ' + pass + ' pass ' + fail + ' fail' : 'RESULT ALL-GREEN ' + pass + ' checks');
 process.exit(fail ? 1 : 0);

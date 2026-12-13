@@ -16,7 +16,8 @@ import {
   parseTouch, serializeTouch, cv2StatsDocVals,
   CV2KIND_N, cv2KindKeyOk, cv2StatKnobs, cv2StatRowDescs, cv2StatsPatches,
 } from "../src/pack/cv2stats.js";
-import { validateCustomPack } from "../src/pack/overlay.js";
+import { validateCustomPack, applyOverlay, makePatch } from "../src/pack/overlay.js";
+import { buildPack } from "../src/pack/builder.js";
 let fail = 0;
 const ck = (ok, name, extra) => { console.log((ok ? "PASS " : "FAIL ") + name + (extra ? " " + extra : "")); if (!ok) fail = 1; };
 const eq = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -160,6 +161,56 @@ if (!process.env.CV2_NOLIVE) {
   ck(rs.rec[17910][1] === 0x36 && rs.rec[17910][2] === 249, "live-sub-kill-first-hit", JSON.stringify(rs.rec[17910]));
   const rb = await liveRun((ex) => { ex.cv2_kind_set(99, 10); ex.cv2_kind_set(-1, 5); ex.cv2_touch_set(64, 0); ex.cv2_whip_set(9, 9); ex.cv2_sub_set(99, 9); ex.cv2_touch_set(3, -1); });
   ck(rb.trap === 0 && sameRec(rb.rec, STOCK), "live-badinput-parity");
+}
+
+// ---- G. custom-pack end-to-end (table edits as ROM patches + kinds) ----
+const g_stock = buildPack(rom, "cv2-gtest");
+ck(g_stock.ok, "g-stock-build", (g_stock.errors || []).join(" "));
+const g_wE = CV2WHIP_STOCK.slice(); g_wE[0] = 9;
+const g_sE = CV2SUB_STOCK.slice(); g_sE[9] = 9;
+const g_runs = cv2StatsPatches(bank1, { whip: g_wE, sub: g_sE });
+const g_patches = g_runs.map((r) => makePatch("prg", r.bank, r.off, r.bytes));
+const g_kinds = cv2StatsDocVals({ "23": { hp: 1 } }).kinds;
+const g_doc = { customVersion: 1, id: "c-gtest", name: "gtest", baseCrc: g_stock.pack.meta.crc32, patches: g_patches, stats: { cv2: { kinds: g_kinds } } };
+const g_ov = applyOverlay(g_stock.pack, g_doc);
+ck(g_ov.ok, "g-apply-ok", g_ov.errors.join(" "));
+const g_b1 = g_ov.pack.prg[1];
+ck(g_b1[CV2WHIP_OFF] === 9 && g_b1[CV2SUB_OFF + 9] === 9, "g-bytes-applied");
+ck(eq(Array.from(parseWhip(g_b1).values), g_wE) && eq(Array.from(parseSub(g_b1).values), g_sE), "g-reparse-edited");
+ck(eq(Array.from(parseTouch(g_b1).values), CV2TOUCH_STOCK), "g-touch-untouched");
+ck(g_ov.pack.custom.stats.cv2.kinds["23"].hp === 1, "g-kinds-carried");
+if (!process.env.CV2_NOLIVE) {
+  const gTape = (() => {
+    const buf = new Uint8Array(65536); let lastm = 0, lastf = 0;
+    for (const ln of readFileSync("../work/cv2traces/flamekill.tape", "utf8").split("\n")) {
+      const m = ln.trim().split(/\s+/); if (m.length < 2) continue;
+      const fr = +m[0], mk = parseInt(m[1], 16);
+      for (let i = lastf; i < fr && i < 65536; i++) buf[i] = lastm; lastm = mk; lastf = fr;
+    }
+    for (let i = lastf; i < 65536; i++) buf[i] = lastm; return buf;
+  })();
+  const gWasm = readFileSync("build/cv2.wasm");
+  const gChr = rom.slice(16 + 131072, 16 + 262144);
+  const gMod = await WebAssembly.compile(gWasm);
+  let gInst; const gRec = {};
+  gInst = await WebAssembly.instantiate(gMod, { env: { host_frame: (f) => {
+    const ex = gInst.exports;
+    if (f === 17910 || f === 17950) gRec[f] = [ex.cv2_ram_rd(0x80), ex.cv2_ram_rd(0x3BA), ex.cv2_ram_rd(0x4C8)];
+    if (f + 1 >= 18000) throw new Error("STOP");
+  } } });
+  const gEx = gInst.exports;
+  const gmem = () => new Uint8Array(gEx.memory.buffer);
+  const gP = new Uint8Array(131072);
+  for (let i = 0; i < 8; i++) gP.set(g_ov.pack.prg[i], i * 16384);
+  gmem().set(gTape, gEx.cv2_tape_ptr());
+  gmem().set(gP, gEx.cv2_stage_ptr()); gEx.cv2_load_prg();
+  gmem().set(gChr, gEx.cv2_stage_ptr()); gEx.cv2_load_chr();
+  gEx.cv2_stats_reset();
+  let gTrap = 0;
+  try { gEx.cv2_boot(); } catch (e) { if (e.message !== "STOP") throw e; }
+  gTrap = gEx.cv2_trap_flag();
+  ck(gTrap === 0, "g-live-patched-trap-free");
+  ck(gRec[17910][1] === 0x36, "g-live-romsub-first-hit-kill", JSON.stringify(gRec[17910]));
 }
 
 console.log(fail ? "RESULT FAIL" : "RESULT ALL-GREEN");

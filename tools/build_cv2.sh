@@ -25,8 +25,8 @@ mkdir -p build/vendor_cv2
 cp "$SRC" build/vendor_cv2/combined_cv2.c
 cp "$RT" build/vendor_cv2/runtime.h
 if [ -z "$O_LEVEL" ]; then O_LEVEL=-O1; fi
-# 309 honest traps (stage-32 census: 109/51/54/29/66 per bank0/1/3/4/7; +5 bank4 C5BB-inline-table wrappers).
-python3 -c "c=open('build/vendor_cv2/combined_cv2.c').read();assert c.count('__builtin_trap();')==309,c.count('__builtin_trap();');c=c.replace('__builtin_trap();','cv2_trap(__func__);');open('build/vendor_cv2/combined_cv2.c','w').write(c);print('traps rewritten: 309')"
+# 313 honest traps (stage-34 census: 309 +4 win_L wrappers 8D12/A7B8/A767/A785 +1 LFFFF/+1 vec-7F84 default +1 dup D96F -2 LA767/LA785 now real).
+python3 -c "c=open('build/vendor_cv2/combined_cv2.c').read();assert c.count('__builtin_trap();')==313,c.count('__builtin_trap();');c=c.replace('__builtin_trap();','cv2_trap(__func__);');open('build/vendor_cv2/combined_cv2.c','w').write(c);print('traps rewritten: 313')"
 python3 tools/cv2_vendor.py
 clang --target=wasm32-unknown-unknown $O_LEVEL -mtail-call -ffreestanding -nostdlib -c -Itools/wasm-shim -Ibuild/vendor_cv2 src/core/cv2_api.c -o build/cv2.o
 wasm-ld --no-entry --export-all --no-gc-sections --allow-undefined build/cv2.o -o build/cv2.wasm

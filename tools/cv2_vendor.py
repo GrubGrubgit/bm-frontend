@@ -1,5 +1,5 @@
 # tools/cv2_vendor.py -- CV2 Phase-A vendor gate (structural, no rewrites yet).
-# The trap rewrite lives in build_cv2.sh (313 honest traps, stage-34 census).
+# The trap rewrite lives in build_cv2.sh (314 honest traps, stage-40 census).
 # Stats/site hooks (FQ fq_vendor.py pattern) are Phase-B editor value; this
 # gate fails loudly on TU drift: reset/NMI entries, bank prefixes, trap shape.
 import pathlib
@@ -14,12 +14,12 @@ stub = "static void b7_entry_D96F(void) { cv2_trap(__func__); }"
 assert s.count(stub) == 1, s.count(stub)
 s = s.replace(stub, "")
 TU.write_text(s)
-assert s.count("cv2_trap(__func__);") == 312, s.count("cv2_trap(__func__);")
+assert s.count("cv2_trap(__func__);") == 313, s.count("cv2_trap(__func__);")
 assert "__builtin_trap" not in s, "unrewritten trap left"
 for pre in ("b0_", "b1_", "b3_", "b4_", "b7_"):
     assert pre in s, pre
 assert '#include "runtime.h"' in s, "TU must include vendored runtime.h"
-print("cv2 vendor gate: reset+NMI present, 313 honest sites (312 linked, D96F stub dropped like mkcombo), banks b0/b1/b3/b4/b7")
+print("cv2 vendor gate: reset+NMI present, 314 honest sites (313 linked, D96F stub dropped like mkcombo), banks b0/b1/b3/b4/b7")
 
 # tools/cv2_vendor.py -- CV2 stats overrides (build-time C rewrite, Phase-B editor value).
 # Runs from build_cv2.sh after the trap rewrite, before clang (same hook idea

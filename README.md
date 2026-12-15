@@ -147,3 +147,17 @@ A layer/suite is DONE only when its checks pass green; see `PLAN.md` and
 - `work/` — local only (SDK, logs, profiles), gitignored. No ROMs, packs,
   or build outputs are ever committed (except the release APK, which is
   tracked so releases can attach it).
+
+## Castlevania II gameplay parity check
+
+Build the CV2 WASM with `sh tools/build_cv2.sh` from the frontend checkout.
+With Node 22+, GCC, Python 3, and a local USA ROM, run:
+
+```sh
+CV2_SCRATCH=$(mktemp -d) node --stack-size=65536 tools/verify-cv2-a.mjs /path/to/cv2-usa.nes ../cv2-recomp/tapes/a02r07-roundtrip-east-takeback-A3E8-trap.tape
+```
+
+The 19,500-frame tape checks three gameplay checkpoints, zero traps, and
+agreement with the native recompile for RAM, VRAM, palette, and PPU/MMC
+state at all 650 sampled frames. CPU debug bytes are reported separately.
+This does not establish parity with the original ROM in Mesen.

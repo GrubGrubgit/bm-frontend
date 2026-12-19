@@ -155,24 +155,6 @@ GameHost.prototype.spawn = async function (pack, wasmUrl) {
         }
         if (("dmg" in fs) && typeof ex.fq_stats_set_dmg === "function") ex.fq_stats_set_dmg(fs.dmg | 0);
       }
-      if (this.game === "ng" && typeof ex.ng_stats_reset === "function") {
-        ex.ng_stats_reset();
-        var ns = stm.ng || {};
-        if (ns.kinds) for (var nsk in ns.kinds) {
-          var nk = ns.kinds[nsk], nkKind = +nsk;
-          ex.ng_kind_set(nkKind, (nk && ("hp" in nk)) ? nk.hp | 0 : -1, (nk && ("dmg" in nk)) ? nk.dmg | 0 : -1);
-        }
-        if (("sword" in ns) && typeof ex.ng_stats_set_sword === "function") ex.ng_stats_set_sword(ns.sword | 0);
-      }
-      if (this.game === "cv2" && typeof ex.cv2_stats_reset === "function") {
-        ex.cv2_stats_reset();
-        var cs = stm.cv2 || {};
-        if (cs.kinds) for (var csk in cs.kinds) {
-          var ck = cs.kinds[csk], ckKind = +csk;
-          if (ck && ("hp" in ck) && typeof ex.cv2_kind_set === "function") ex.cv2_kind_set(ckKind, ck.hp | 0);
-          if (ck && ("touch" in ck) && typeof ex.cv2_touch_set === "function") ex.cv2_touch_set(ckKind, ck.touch | 0);
-        }
-      }
     }
   } catch (eStats) {}
 

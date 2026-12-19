@@ -156,7 +156,7 @@ if (qs.has("headless")) {
 
 // ---- L2: wasm core + C/JS contract (SPEC section 5). ----
 import { GameHost } from "./core/host.js";
-const wasmHosts = { bm: new GameHost(GAMES.bm), fq: new GameHost(GAMES.fq), jts: new GameHost(GAMES.jts), ng: new GameHost(GAMES.ng), cv2: new GameHost(GAMES.cv2) };
+const wasmHosts = { bm: new GameHost(GAMES.bm), fq: new GameHost(GAMES.fq), jts: new GameHost(GAMES.jts) };
 const wasmHost = wasmHosts.bm;
 const mesenHost = new MesenHost();
 let l2host = wasmHost;
@@ -173,7 +173,7 @@ try {
   var __bmMod = String((import.meta && import.meta.url) || "");
   if (/src\/app\.js([?#].*)?$/.test(__bmMod)) window.__BM_BASE = __bmMod.replace(/src\/app\.js([?#].*)?$/, "");
 } catch (eB) {}
-const WASM_PATHS = { bm: "build/game.wasm", fq: "build/fq.wasm", jts: "build/jts.wasm", ng: "build/ng.wasm", cv2: "build/cv2.wasm" };
+const WASM_PATHS = { bm: "build/game.wasm", fq: "build/fq.wasm", jts: "build/jts.wasm" };
 function wasmPath() { return WASM_PATHS[activeGame()] || WASM_PATHS.bm; }
 function wasmURL() {
   const rel = wasmPath();
@@ -286,51 +286,9 @@ async function selfTestL2() {
     document.title = "BM-L2-PASS";
   } catch (e) { fail2("exc:" + String((e && e.message) || e).slice(0, 80)); }
 }
-async function selfTestNG() {
-  document.title = "NG-A-RUNNING";
-  try {
-    prefs.game = "ng";
-    try { savePrefs(prefs); } catch (eP) {}
-    statusEl.textContent = "NG-A: loading pack";
-    const resp = await fetch("testrom-ng.nes");
-    if (!resp.ok) throw new Error("testrom-ng-fetch:" + resp.status);
-    const nbytes = new Uint8Array(await resp.arrayBuffer());
-    const rb = buildPack(nbytes, "testrom-ng");
-    if (!rb.ok) throw new Error("pack:" + rb.errors.join(" "));
-    if (!validatePack(rb.pack).ok) throw new Error("pack-invalid");
-    statusEl.textContent = "NG-A: booting engine";
-    const host = wasmHosts.ng;
-    await host.spawn(rb.pack, WASM_PATHS.ng);
-    const A = await host.go(600, 0);
-    if (host.inst.exports.ng_trap_flag() !== 0) throw new Error("trap-noinput");
-    await host.reset();
-    const B = await host.go(600, 0);
-    if (!eqH(A, B)) throw new Error("reset-determinism");
-    if (host.inst.exports.ng_trap_flag() !== 0) throw new Error("trap-reboot");
-    const ex = host.inst.exports;
-    if (typeof ex.ng_redux_get !== "function" || typeof ex.ng_tw_get !== "function") throw new Error("no-tw-exports");
-    if (ex.ng_redux_get() !== 0) throw new Error("autodetect-base");
-    ex.ng_redux_set(1);
-    if (ex.ng_redux_get() !== 1) throw new Error("redux-on");
-    if (!(ex.ng_tw_get(0) === 1 && ex.ng_tw_get(1) === 0 && ex.ng_tw_get(2) === 1 && ex.ng_tw_get(3) === 18)) throw new Error("redux-values");
-    try { ngCheatState.redux = true; } catch (eC) {}
-    await host.go(5, 0);
-    if (host.inst.exports.ng_redux_get() !== 1) throw new Error("shell-hook-redux");
-    try { ngCheatState.redux = false; } catch (eC2) {}
-    host.inst.exports.ng_tweaks_from_rom();
-    if (!(ex.ng_tw_get(0) === 3 && ex.ng_tw_get(1) === 1 && ex.ng_tw_get(2) === 0 && ex.ng_tw_get(3) === 16)) throw new Error("base-values");
-    const vv = host.videoBytes();
-    let nz = 0;
-    for (let i = 0; i < vv.length; i++) if (vv[i] !== 0) nz++;
-    if (nz < 1000) throw new Error("video-blank nz=" + nz);
-    statusEl.textContent = "NG-A self-test PASS frames=" + host.frame() + " audio=" + host.audioTotal;
-    document.title = "NG-A-PASS";
-  } catch (e) { fail2("exc:" + String((e && e.message) || e).slice(0, 80)); }
-}
-
 if (qs.has("headless")) {
   const t2 = qs.get("test");
-if (t2 === "l2") selfTestL2(); else if (t2 === "ng-a") setTimeout(selfTestNG, 0);
+if (t2 === "l2") selfTestL2();
 }
 
 // ---- L3: WebGL video (SPEC section 6 src/video). ----
@@ -775,7 +733,7 @@ import { makeMovie, makeMovieV2, parseMovie, downloadMovie, downloadPng, replayM
 import { loadPrefs, savePrefs, pushPrefsToEngine, pullEngineToPrefs, NES_BUTTONS, DEFAULT_KEYMAP, DEFAULT_PADMAP } from "./ui/prefs.js";
 import { wireInstall } from "./ui/pwa.js";
 import { makeLog, fmtStatus, toast, wirePadToasts } from "./ui/shell.js";
-import { buildTweaksPanel, applyTweaks, buildFQTweaksPanel, applyFQTweaks, buildJTSTweaksPanel, applyJTSTweaks, buildNGTweaksPanel, applyNGTweaks, ngCheatState } from "./ui/tweaks.js";
+import { buildTweaksPanel, applyTweaks, buildFQTweaksPanel, applyFQTweaks, buildJTSTweaksPanel, applyJTSTweaks } from "./ui/tweaks.js";
 import { buildEnhancePanel, buildFQEnhancePanel } from "./ui/enhance.js";
 const prefs = loadPrefs();
 const shellStatusEl = document.getElementById("shellStatus");
@@ -1966,16 +1924,6 @@ function getJTSMod() {
   if (!jtsEditorModPromise) jtsEditorModPromise = import("./ui/jtseditor.js");
   return jtsEditorModPromise;
 }
-let ngEditorModPromise = null;
-function getNGMod() {
-  if (!ngEditorModPromise) ngEditorModPromise = import("./ui/ngeditor.js");
-  return ngEditorModPromise;
-}
-let cv2EditorModPromise = null;
-function getCV2Mod() {
-  if (!cv2EditorModPromise) cv2EditorModPromise = import("./ui/cv2editor.js");
-  return cv2EditorModPromise;
-}
 function editorApiObj() {
   return {
     log: shellLog,
@@ -2026,13 +1974,13 @@ function ensureEditorHeader() {
   return h;
 }
 function eachPlayEl(fn) {
-  const ids = ["shellGrid", "playCtn", "touchCtn", "gameCanvas", "pickBtn", "romInput", "dropEl", "wipeBtn", "metaEl", "logEl", "shellStatus", "probeEl", "tweaksCtn", "fqTweaksCtn", "jtsTweaksCtn", "ngTweaksCtn", "enhanceCtn", "fqEnhanceCtn", "gameSel", "romStatus"];
+  const ids = ["shellGrid", "playCtn", "touchCtn", "gameCanvas", "pickBtn", "romInput", "dropEl", "wipeBtn", "metaEl", "logEl", "shellStatus", "probeEl", "tweaksCtn", "fqTweaksCtn", "jtsTweaksCtn", "enhanceCtn", "fqEnhanceCtn", "gameSel", "romStatus"];
   for (const id of ids) {
     const e = document.getElementById(id);
     if (e && !e.closest("#editorCtn") && !e.closest("#editorHeader")) fn(e);
   }
   document.querySelectorAll(".shellRow").forEach((e) => {
-    if (!e.closest("#editorCtn") && !e.closest("#fqEditorCtn") && !e.closest("#jtsEditorCtn") && !e.closest("#ngEditorCtn") && !e.closest("#cv2EditorCtn")) fn(e);
+    if (!e.closest("#editorCtn") && !e.closest("#fqEditorCtn") && !e.closest("#jtsEditorCtn")) fn(e);
   });
   document.querySelectorAll("h3").forEach((e) => {
     if (e.closest("#editorCtn")) return;
@@ -2075,31 +2023,19 @@ function setEditorView(on) {
     try {
       if (fqEditorModPromise) getFQMod().then((mod) => { try { mod.closeFQEditor(); } catch (e) {} }).catch(() => {});
       if (jtsEditorModPromise) getJTSMod().then((mod) => { try { mod.closeJTSEditor(); } catch (e) {} }).catch(() => {});
-      if (ngEditorModPromise) getNGMod().then((mod) => { try { mod.closeNGEditor(); } catch (e) {} }).catch(() => {});
-      if (cv2EditorModPromise) getCV2Mod().then((mod) => { try { mod.closeCV2Editor(); } catch (e) {} }).catch(() => {});
     } catch (e2) {}
-    for (const cid of ["editorCtn", "fqEditorCtn", "jtsEditorCtn", "ngEditorCtn", "cv2EditorCtn"]) { try { const ctn = document.getElementById(cid); if (ctn) ctn.hidden = true; } catch (e3) {} }
+    for (const cid of ["editorCtn", "fqEditorCtn", "jtsEditorCtn"]) { try { const ctn = document.getElementById(cid); if (ctn) ctn.hidden = true; } catch (e3) {} }
   }
   try { window.scrollTo(0, 0); } catch (e) {}
 }
 async function openEditorView() {
   const g0 = activeGame();
-  if (g0 === "cv2") {
+  if (g0 === "fq" || g0 === "jts") {
     setEditorView(true);
     try {
-      const mod = await getCV2Mod();
-      const ok = await mod.openCV2Editor(editorApiObj(), { game: g0 });
-      try { const hs = document.getElementById("editorHeaderStatus"); if (hs) hs.textContent = "cv2 stats"; } catch (e) {}
-      if (!ok) shellLog("editor: pick a ROM on the play page first (Back returns)");
-    } catch (e) { shellLog("editor err " + String((e && e.message) || e).slice(0, 120)); }
-    return;
-  }
-  if (g0 === "fq" || g0 === "jts" || g0 === "ng") {
-    setEditorView(true);
-    try {
-      const mod = g0 === "fq" ? await getFQMod() : (g0 === "jts" ? await getJTSMod() : await getNGMod());
-      const ok = g0 === "fq" ? await mod.openFQEditor(editorApiObj(), { game: g0 }) : (g0 === "jts" ? await mod.openJTSEditor(editorApiObj(), { game: g0 }) : await mod.openNGEditor(editorApiObj(), { game: g0 }));
-      try { const hs = document.getElementById("editorHeaderStatus"); if (hs) hs.textContent = g0 === "fq" ? "fq waves" : (g0 === "jts" ? "jts screens" : "ng damage"); } catch (e) {}
+      const mod = g0 === "fq" ? await getFQMod() : await getJTSMod();
+      const ok = g0 === "fq" ? await mod.openFQEditor(editorApiObj(), { game: g0 }) : await mod.openJTSEditor(editorApiObj(), { game: g0 });
+      try { const hs = document.getElementById("editorHeaderStatus"); if (hs) hs.textContent = g0 === "fq" ? "fq waves" : "jts screens"; } catch (e) {}
       if (!ok) shellLog("editor: pick a ROM on the play page first (Back returns)");
     } catch (e) { shellLog("editor err " + String((e && e.message) || e).slice(0, 120)); }
     return;
@@ -2317,7 +2253,6 @@ function syncGameUI() {
     const bm = document.getElementById("tweaksCtn"); if (bm) bm.hidden = !isBM;
     const fq = document.getElementById("fqTweaksCtn"); if (fq) fq.hidden = g !== "fq";
     const jt = document.getElementById("jtsTweaksCtn"); if (jt) jt.hidden = g !== "jts";
-    const ng = document.getElementById("ngTweaksCtn"); if (ng) ng.hidden = g !== "ng";
     const ec = document.getElementById("enhanceCtn"); if (ec) ec.hidden = !isBM;
     const fec = document.getElementById("fqEnhanceCtn"); if (fec) fec.hidden = g !== "fq";
   } catch (e) {}
@@ -2326,7 +2261,6 @@ function syncGameUI() {
       const ec2 = document.getElementById("editorCtn"); if (ec2) ec2.hidden = true;
       const fq2 = document.getElementById("fqEditorCtn"); if (fq2) fq2.hidden = true;
       const jt2 = document.getElementById("jtsEditorCtn"); if (jt2) jt2.hidden = true;
-      const ng2 = document.getElementById("ngEditorCtn"); if (ng2) ng2.hidden = true;
       const eh2 = document.getElementById("editorHeader"); if (eh2) eh2.hidden = true;
       window.__bmEditorView = false;
     }
@@ -2527,12 +2461,6 @@ try {
     log: shellLog,
   });
   wasmHosts.jts.cheatsApply = function (ex) { try { applyJTSTweaks(ex); } catch (e) {} };
-  buildNGTweaksPanel({
-    ram: () => (wasmHosts.ng.inst && wasmHosts.ng.inst.exports && typeof wasmHosts.ng.inst.exports.ng_ram_rd === "function") ? wasmHosts.ng.inst.exports : null,
-    engine: () => prefs.engine,
-    log: shellLog,
-  });
-  wasmHosts.ng.cheatsApply = function (ex) { try { applyNGTweaks(ex); } catch (e) {} };
 try {
   const enhanceApply = buildEnhancePanel({
     pad: () => padBus.getMask(),

@@ -7,7 +7,6 @@
 // identical bytes. Bounds-checked; baseCrc must match the stock pack or the
 // overlay is refused (never silently boot wrong content).
 import { validatePack } from "./reader.js";
-import { cv2KindKeyOk } from "./cv2stats.js";
 import { crc32Hex } from "../rom/crc.js";
 export const CUSTOM_PACK_VERSION = 1;
 export const CUSTOM_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -76,7 +75,7 @@ function checkStats(st, errors) {
   if (!st || typeof st !== "object" || Array.isArray(st)) { errors.push("stats:not-object"); return null; }
   const gkeys = Object.keys(st);
   if (gkeys.length > 4) { errors.push("stats:too-many"); return null; }
-  for (const gk of gkeys) if (gk !== "jts" && gk !== "fq" && gk !== "ng" && gk !== "cv2") { errors.push("stats:bad-game:" + gk); return null; }
+  for (const gk of gkeys) if (gk !== "jts" && gk !== "fq" && gk !== "bm") { errors.push("stats:bad-game:" + gk); return null; }
   const out = {};
   if (st.jts !== undefined) {
     const j = st.jts;
@@ -99,72 +98,8 @@ function checkStats(st, errors) {
     }
     if (Object.keys(o).length) out.jts = o;
   }
-  if (st.ng !== undefined) {
-    const n = st.ng;
-    if (!n || typeof n !== "object" || Array.isArray(n)) { errors.push("stats:ng:not-object"); return null; }
-    for (const k of Object.keys(n)) if (k !== "sword" && k !== "kinds") { errors.push("stats:ng:bad-key:" + k); return null; }
-    const o = {};
-    if (n.sword !== undefined) {
-      if (!Number.isInteger(n.sword) || n.sword < 1 || n.sword > 16) { errors.push("stats:ng:sword"); return null; }
-      o.sword = n.sword | 0;
-    }
-    if (n.kinds !== undefined) {
-      const km = n.kinds;
-      if (!km || typeof km !== "object" || Array.isArray(km)) { errors.push("stats:ng:kinds:not-object"); return null; }
-      const kks = Object.keys(km);
-      if (kks.length > 50) { errors.push("stats:ng:kinds:too-many"); return null; }
-      const ko = {};
-      for (const k of kks) {
-        if (!/^\d+$/.test(k) || +k < 0 || +k > 49) { errors.push("stats:ng:kinds:" + k); return null; }
-        const kv = km[k];
-        if (!kv || typeof kv !== "object" || Array.isArray(kv)) { errors.push("stats:ng:kinds:" + k); return null; }
-        for (const kk of Object.keys(kv)) if (kk !== "hp" && kk !== "dmg") { errors.push("stats:ng:kinds:" + k + ":" + kk); return null; }
-        const entry = {};
-        if (kv.hp !== undefined) {
-          if (!Number.isInteger(kv.hp) || kv.hp < 0 || kv.hp > 255) { errors.push("stats:ng:kinds:" + k + ":hp"); return null; }
-          entry.hp = kv.hp | 0;
-        }
-        if (kv.dmg !== undefined) {
-          if (!Number.isInteger(kv.dmg) || kv.dmg < 0 || kv.dmg > 255) { errors.push("stats:ng:kinds:" + k + ":dmg"); return null; }
-          entry.dmg = kv.dmg | 0;
-        }
-        if (Object.keys(entry).length) ko[k] = entry;
-      }
-      if (Object.keys(ko).length) o.kinds = ko;
-    }
-    if (Object.keys(o).length) out.ng = o;
-  }
-  if (st.cv2 !== undefined) {
-    const c = st.cv2;
-    if (!c || typeof c !== "object" || Array.isArray(c)) { errors.push("stats:cv2:not-object"); return null; }
-    for (const k of Object.keys(c)) if (k !== "kinds") { errors.push("stats:cv2:bad-key:" + k); return null; }
-    const o = {};
-    if (c.kinds !== undefined) {
-      const km = c.kinds;
-      if (!km || typeof km !== "object" || Array.isArray(km)) { errors.push("stats:cv2:kinds:not-object"); return null; }
-      const kks = Object.keys(km);
-      if (kks.length > 64) { errors.push("stats:cv2:kinds:too-many"); return null; }
-      const ko = {};
-      for (const k of kks) {
-        if (!cv2KindKeyOk(k)) { errors.push("stats:cv2:kinds:" + k); return null; }
-        const kv = km[k];
-        if (!kv || typeof kv !== "object" || Array.isArray(kv)) { errors.push("stats:cv2:kinds:" + k); return null; }
-        for (const kk of Object.keys(kv)) if (kk !== "hp" && kk !== "touch") { errors.push("stats:cv2:kinds:" + k + ":" + kk); return null; }
-        const entry = {};
-        if (kv.hp !== undefined) {
-          if (!Number.isInteger(kv.hp) || kv.hp < 0 || kv.hp > 255) { errors.push("stats:cv2:kinds:" + k + ":hp"); return null; }
-          entry.hp = kv.hp | 0;
-        }
-        if (kv.touch !== undefined) {
-          if (!Number.isInteger(kv.touch) || kv.touch < 0 || kv.touch > 255) { errors.push("stats:cv2:kinds:" + k + ":touch"); return null; }
-          entry.touch = kv.touch | 0;
-        }
-        if (Object.keys(entry).length) ko[k] = entry;
-      }
-      if (Object.keys(ko).length) o.kinds = ko;
-    }
-    if (Object.keys(o).length) out.cv2 = o;
-  }
+  
+  
   if (st.fq !== undefined) {
     const f = st.fq;
     if (!f || typeof f !== "object" || Array.isArray(f)) { errors.push("stats:fq:not-object"); return null; }

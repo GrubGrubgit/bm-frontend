@@ -4,7 +4,7 @@
 # copy), and the $4000-$4017 WR logging goes into the vendored nes_runtime.h
 # copy. Canonical fq-recomp/jts-recomp/nes-core sources are never modified.
 # Fails loudly on anchor drift.
-# Usage: python3 tools/apu_vendor.py build/vendor_fq [fq|jts|ng]
+# Usage: python3 tools/apu_vendor.py build/vendor_fq [fq|jts]
 import sys, pathlib
 FE = pathlib.Path(__file__).resolve().parent.parent
 A2 = "    if (a < 0x4020) return;"
@@ -17,8 +17,8 @@ R2 = ("    if (a >= 0x4000 && a < 0x4018) {\n"
       "    if (a < 0x4020) return;")
 def main():
     vdir = pathlib.Path(sys.argv[1])
-    game = sys.argv[2] if len(sys.argv) > 2 else ("fq" if "vendor_fq" in vdir.name else ("ng" if "vendor_ng" in vdir.name else "jts"))
-    assert game in ("fq", "jts", "ng"), game
+    game = sys.argv[2] if len(sys.argv) > 2 else ("fq" if "vendor_fq" in vdir.name else "jts")
+    assert game in ("fq", "jts"), game
     wrapper = (FE.parent / ("%s-recomp" % game) / "tools" / "lift" / "runtime.h").resolve()
     rt = wrapper.read_text()
     assert ('#define GAME_ID "%s"' % game) in rt, "wrapper game drift: %s" % wrapper

@@ -1,7 +1,7 @@
 {
-  "name": "Blaster Master Web Port",
-  "short_name": "BM Web",
-  "description": "Native web port of Blaster Master: WebGL video, live NES APU audio, touch/pad/keyboard input. You supply your own ROM pack in-page.",
+  "name": "Sunsoft MMC1 WASM Engine",
+  "short_name": "Sunsoft",
+  "description": "Sunsoft MMC1 WASM Engine: native web ports of Blaster Master, Fester's Quest and Journey to Silius. WebGL video, live NES APU audio, touch/pad/keyboard input. You supply your own ROM in-page.",
   "id": "./index.html",
   "start_url": "./index.html",
   "scope": "./",

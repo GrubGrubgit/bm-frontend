@@ -1,6 +1,6 @@
-# bm-frontend — Blaster Master web frontend (native port shell)
+# bm-frontend — Sunsoft MMC1 WASM Engine (Blaster Master · Fester's Quest · Journey to Silius)
 
-Plays the statically recompiled Blaster Master engine ([bm-recomp](https://github.com/GrubGrubgit/bm-recomp),
+The Sunsoft MMC1 WASM Engine (0.8 line): native web ports of the Sunsoft MMC1 trio — Blaster Master, Fester's Quest and Journey to Silius — each a statically recompiled engine running in one shell. It plays the statically recompiled Blaster Master engine ([bm-recomp](https://github.com/GrubGrubgit/bm-recomp),
 `recomp/gen/combined_enf.c` + `runtime.h`, pinned in `ENGINE_PIN`) in any
 modern browser. Native port, NOT an emulator: there is no 6502 CPU and no
 PPU/APU emulation — the lifted C IS the game logic; this repo is its

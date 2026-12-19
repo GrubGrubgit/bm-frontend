@@ -1,4 +1,4 @@
-# SPEC — Blaster Master web frontend (native port shell)
+# SPEC — Sunsoft MMC1 WASM Engine frontend (Blaster Master · Fester's Quest · Journey to Silius)
 
 ## 1. Goal
 Play the statically recompiled Blaster Master C engine (GrubGrubgit/bm-recomp,

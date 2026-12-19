@@ -1,5 +1,7 @@
 # PLAN — bottom-up build order (SPEC is authority on conflict)
 
+0.8 line (2026-12-19): the product is the Sunsoft MMC1 trio — Blaster Master, Fester's Quest, Journey to Silius — in one shell. Ninja Gaiden transferred to the ninja session; Castlevania II / Zelda II parked. Layers below remain the acceptance order.
+
 Rule: layers run in order; a layer is DONE only when ALL its acceptance
 checks pass on the phone. No demos, no toy renderers, no placeholders —
 each layer is the finished system its upper layers run on. Newest status in
